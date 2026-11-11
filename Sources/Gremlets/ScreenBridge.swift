@@ -123,7 +123,9 @@ final class ScreenBridge {
         guard let room else { return nil }
         var base = habitat
         if !base.hasSuffix("/") && !base.contains("?") { base += "/" }
-        return "\(base)?room=\(room)&side=\(opposite)" + (terrarium ? "&terrarium=1" : "") + (secret.map { "#k=\($0)" } ?? "")
+        // The Terrarium is its own page next to the habitat (web/terrarium.html).
+        if terrarium, !base.contains("?") { base += "terrarium.html" }
+        return "\(base)?room=\(room)&side=\(opposite)" + (secret.map { "#k=\($0)" } ?? "")
     }
 
     /// The code a friend's Mac pastes: the room, and the secret when the room is sealed.

@@ -62,3 +62,5 @@ body.night .tcard { background: rgba(40, 44, 70, 0.7); color: #e8e4f4; box-shado
 #toffice .wait { position: absolute; left: 0; right: 0; bottom: 12%; text-align: center; color: #5a6a62; font-weight: 600; }
 #toffice.live .wait { display: none; }
 @media (max-width: 700px) { #toffice aside { width: auto; right: 14px; max-height: 40vh; } }
+#toffice .wait .demo { margin-left: 8px; border: 0; border-radius: 10px; padding: 7px 12px; font: inherit; font-weight: 700; background: #5aa54e; color: #fff; }
+#toffice.demo-on aside h2::after { content: ' · demo'; font-weight: 500; opacity: 0.55; }

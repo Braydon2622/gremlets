@@ -1,6 +1,7 @@
 // The Back Office on the iPad: the same pixel building as on the Mac (a port of OfficeArt.swift), big, live from the
 // Mac's office notes. Rooms act out the news (a train car per sale, a pigeon per letter, a car round the rooftop
-// track per farm trade, crates, fish), fireworks on a milestone, a storm cloud on a red day. Read-only.
+// track per trade, crates, fish), fireworks on a milestone, a storm cloud on a red day. Read-only. The Mac sends
+// each event's room only (never where it came from). With no Mac linked, "See a demo" plays a made-up day.
 
 const W = 138, H = 78;
 
@@ -245,7 +246,7 @@ export function cloud(t) {
 }
 
 const money = (v) => (v < 0 ? '-' : '') + '$' + Math.abs(v).toFixed(2);
-const ICON = { amazon: '🚂', crypto: '🐟', discord: '🕊', n8n: '📦', claude: '🛠', farm: '🏁', lucid: '🏁', board: '📌', projects: '📌', artifacts: '📌' };
+const ICON = { workshop: '🛠', railroad: '🚂', aquarium: '🐟', postOffice: '🕊', factory: '📦', board: '📌', farm: '🏁' };
 
 /** The Back Office view: a full-screen layer over the Terrarium, toggled with the 🏢 button. */
 export class OfficeView {
@@ -253,7 +254,7 @@ export class OfficeView {
     this.state = null; this.events = []; this.seen = new Set();
     this.car = null; this.pigeon = null; this.lap = null; this.crates = []; this.fw = []; this.drops = [];
     const root = document.createElement('div'); root.id = 'toffice'; root.hidden = true;
-    root.innerHTML = `<canvas></canvas><aside><h2>Back Office</h2><div class="nums"></div><h3>Reminders</h3><ul class="rem"></ul><h3>Latest</h3><ul class="feed"></ul><button class="rot"></button></aside><p class="wait">Waiting for the Mac… (open the Terrarium link again after linking)</p>`;
+    root.innerHTML = `<canvas></canvas><aside><h2>Back Office</h2><div class="nums"></div><h3>Reminders</h3><ul class="rem"></ul><h3>Latest</h3><ul class="feed"></ul><button class="rot"></button></aside><p class="wait">Waiting for your Mac… (link it from the Gremlets menu) <button class="demo">▶ See a demo</button></p>`;
     document.body.append(root);
     this.root = root; this.cv = root.querySelector('canvas'); this.g = this.cv.getContext('2d');
     this.off = document.createElement('canvas'); this.off.width = W; this.off.height = H;
@@ -268,13 +269,16 @@ export class OfficeView {
     label();
     rot.addEventListener('click', (e) => { e.stopPropagation(); this.rotate = !this.rotate; this.flipAt = performance.now() / 1000 + 120; label(); try { localStorage.setItem('terra.officeRotate', this.rotate ? '1' : '0'); } catch {} });
     root.querySelector('aside').addEventListener('click', (e) => e.stopPropagation());
+    root.querySelector('.demo').addEventListener('click', (e) => { e.stopPropagation(); this.startDemo(); });
+    if (new URLSearchParams(location.search).has('officeDemo')) setTimeout(() => { this.toggle(true); this.startDemo(); }, 300);
     this.flipAt = performance.now() / 1000 + 120;
   }
   get open() { return !this.root.hidden; }
   toggle(on = !this.open) { this.root.hidden = !on; this.btn.textContent = on ? '🌿' : '🏢'; if (on) this.renderSide(); }
 
   /** An office note from the Mac. Returns the new events (for the Terrarium's own sparkle). */
-  update(n) {
+  update(n, fromMac = false) {
+    if (fromMac && this.demoTimer) { clearInterval(this.demoTimer); this.demoTimer = null; this.demoing = false; this.events = []; this.seen.clear(); this.root.classList.remove('demo-on'); }
     if (n.state) { this.state = n.state; this.root.classList.add('live'); }
     const fresh = [];
     for (const e of n.events || []) {
@@ -287,11 +291,11 @@ export class OfficeView {
     this.events = this.events.slice(-12);
     const t = performance.now() / 1000;
     for (const e of fresh) {
-      const src = e.source;
-      if (['amazon', 'railroad', 'azoki'].includes(src) && (e.kind === 'sale' || e.kind === 'return')) this.car = { returning: e.kind === 'return', t0: t };
-      if (['discord', 'postoffice'].includes(src)) this.pigeon = t;
-      if (['farm', 'lucid', 'futures'].includes(src) && (e.kind === 'trade' || e.kind === 'test')) this.lap = { green: (e.amount ?? 0) >= 0, t0: t };
-      if (['n8n', 'factory'].includes(src)) this.crates.push({ ok: e.severity !== 'urgent' && e.severity !== 'warn', t0: t });
+      const room = e.room;
+      if (room === 'railroad' && (e.kind === 'sale' || e.kind === 'return')) this.car = { returning: e.kind === 'return', t0: t };
+      if (room === 'postOffice') this.pigeon = t;
+      if (room === 'farm' && (e.kind === 'trade' || e.kind === 'test')) this.lap = { green: (e.amount ?? 0) >= 0, t0: t };
+      if (room === 'factory') this.crates.push({ ok: e.severity !== 'urgent' && e.severity !== 'warn', t0: t });
       if (e.severity === 'good') this.firework(2);
     }
     const r = this.state?.report;
@@ -299,6 +303,40 @@ export class OfficeView {
     if (r) { this._store = r.salesTotal >= 25; this._farm = r.farmTrades > 0 && r.farmPnl > 0; }
     if (this.open) this.renderSide();
     return fresh;
+  }
+
+  /** No Mac linked: a made-up day in the office, so anyone can see what it does (nothing here is real). */
+  startDemo() {
+    if (this.demoTimer || this.root.classList.contains('live') && !this.demoing) return;
+    this.demoing = true;
+    const now = () => Date.now() / 1000;
+    const report = { sales: 2, salesTotal: 21.49, pnl: 6.2, bots: 3, messages: 4, claudeDone: 5, farmTrades: 1, farmPnl: 96, runs: 3, reminders: 2, updates: 1 };
+    const base = { rooms: ['workshop', 'railroad', 'aquarium', 'postOffice', 'factory', 'board', 'farm'], workers: 2, lantern: false, flag: true, cargo: 2, signal: false,
+      fish: [{ n: 'Trend', p: 4.2, s: 1.4, z: false, e: false }, { n: 'Grid', p: -1.1, s: 0.8, z: false, e: false }, { n: 'Swing', p: 3.1, s: 1.1, z: false, e: false }],
+      letters: 4, unread: 1, notes: [true, false, true, false], reminders: ['Review the pull request', 'Reply to the client'], farmGreen: true, farmOk: true, rain: false, level: 3, report };
+    const script = [
+      { room: 'workshop', kind: 'done', title: 'Website: Claude is done', severity: 'good' },
+      { room: 'postOffice', kind: 'mention', title: 'Text from Sam', severity: 'good' },
+      { room: 'railroad', kind: 'sale', title: 'Pixel mug', severity: 'good', amount: 14.99 },
+      { room: 'farm', kind: 'trade', title: 'Trade · long 1', severity: 'good', amount: 96 },
+      { room: 'factory', kind: 'run', title: 'Nightly build', severity: 'good' },
+      { room: 'aquarium', kind: 'position', title: 'Trend bot', severity: 'info', amount: 4.2 },
+      { room: 'board', kind: 'reminder', title: 'Reply to the client', severity: 'warn' },
+      { room: 'postOffice', kind: 'mention', title: 'Missed call from Mom', severity: 'good' },
+      { room: 'workshop', kind: 'waiting', title: 'App: Claude needs you', severity: 'warn' },
+    ];
+    let i = 0;
+    const events = [];
+    const step = () => {
+      const e = { ...script[i % script.length], at: now() + i * 0.001 };
+      events.push(e); i++;
+      const st = { ...base, rain: i % 18 >= 12, lantern: e.room === 'workshop' && e.kind === 'waiting', unread: 1 + (i % 3) };
+      this.update({ type: 'office', state: st, events: events.slice(-6) });
+    };
+    this.update({ type: 'office', state: base, events: [] });   // history first, then news
+    step();
+    this.demoTimer = setInterval(step, 4000);
+    this.root.classList.add('demo-on');
   }
 
   firework(n) {
@@ -313,7 +351,7 @@ export class OfficeView {
     if (rooms.has('workshop')) rows.push(['🛠', 'Workshop', `${s.workers} at their desks · ${r.claudeDone} task${r.claudeDone === 1 ? '' : 's'} done`]);
     if (rooms.has('railroad')) rows.push(['🚂', 'Railroad', `${r.sales} sale${r.sales === 1 ? '' : 's'} · ${money(r.salesTotal)}`]);
     if (rooms.has('aquarium')) rows.push(['🐟', 'Aquarium', `${r.bots} bot${r.bots === 1 ? '' : 's'} · ${money(r.pnl)}`]);
-    if (rooms.has('farm')) rows.push(['🏁', 'Farm', r.farmTrades ? `${r.farmTrades} trade${r.farmTrades === 1 ? '' : 's'} · ${money(r.farmPnl)}` : 'no trades today']);
+    if (rooms.has('farm')) rows.push(['🏁', 'Racetrack', r.farmTrades ? `${r.farmTrades} trade${r.farmTrades === 1 ? '' : 's'} · ${money(r.farmPnl)}` : 'no trades today']);
     if (rooms.has('postOffice')) rows.push(['🕊', 'Post Office', `${s.letters} letter${s.letters === 1 ? '' : 's'}${s.unread ? ` · ${s.unread} new` : ''}`]);
     if (rooms.has('factory')) rows.push(['📦', 'Factory', `${r.runs} run${r.runs === 1 ? '' : 's'}`]);
     const nums = this.root.querySelector('.nums'); nums.replaceChildren();
@@ -325,7 +363,7 @@ export class OfficeView {
     for (const e of this.events.slice(-6).reverse()) {
       const li = document.createElement('li'); li.className = e.severity;
       const tm = new Date(e.at * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-      li.textContent = `${ICON[e.source] ?? '🏢'} ${tm}  ${e.title}` + (e.amount != null ? `  ${money(e.amount)}` : '');
+      li.textContent = `${ICON[e.room] ?? '🏢'} ${tm}  ${e.title}` + (e.amount != null ? `  ${money(e.amount)}` : '');
       feed.append(li);
     }
   }

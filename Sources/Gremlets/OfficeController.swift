@@ -285,7 +285,7 @@ final class OfficeController: NSObject {
     func mirror() {
         let now = Date().timeIntervalSince1970
         let recent = office.log.suffix(6).map { e -> [String: Any] in
-            var o: [String: Any] = ["source": e.source, "kind": e.kind, "title": String(e.title.prefix(36)), "severity": e.severity.rawValue, "at": e.at]
+            var o: [String: Any] = ["room": OfficeRoom.room(for: e.source)?.rawValue ?? "other", "kind": e.kind, "title": String(e.title.prefix(36)), "severity": e.severity.rawValue, "at": e.at]
             if let a = e.amount { o["amount"] = (a * 100).rounded() / 100 }
             return o
         }

@@ -182,18 +182,18 @@ def main():
         check('reconnects by itself', wait_for(page, 'terra.bridge.connected', 30))
         send(status([{'id': 's3', 'project': 'Project 3', 'state': 'thinking'}]))
         check('and hears the Mac again', wait_for(page, "terra.sessions[0]?.id === 's3'"))
-        send({'type': 'office', 'events': [{'source': 'amazon', 'kind': 'sale', 'title': 'Pixel mug', 'severity': 'good', 'at': time.time()}]})
+        send({'type': 'office', 'events': [{'room': 'railroad', 'kind': 'sale', 'title': 'Pixel mug', 'severity': 'good', 'at': time.time()}]})
         check('Back Office events join the strip', wait_for(page, "[...document.querySelectorAll('#trecent .tcard.office')].some(c => c.textContent.includes('Pixel mug'))"))
         # 5b. The big Back Office view (🏢): the building, today's numbers, a lap, rain, fireworks.
         state = {'rooms': ['workshop', 'railroad', 'aquarium', 'postOffice', 'factory', 'board', 'farm'], 'workers': 2, 'lantern': True, 'flag': True,
                  'cargo': 3, 'signal': False, 'fish': [{'n': 'BTC', 'p': -5.5, 's': 1.5, 'z': False, 'e': False}, {'n': 'PEPE', 'p': 2, 's': 1, 'z': False, 'e': False}],
                  'letters': 3, 'unread': 1, 'notes': [True, False, True], 'reminders': ['Gremlets: publish the portfolio'], 'farmGreen': False, 'farmOk': False, 'rain': True, 'level': 5,
                  'report': {'sales': 1, 'salesTotal': 12.5, 'pnl': -3.5, 'bots': 2, 'messages': 3, 'claudeDone': 4, 'farmTrades': 1, 'farmPnl': -54, 'runs': 0, 'reminders': 1, 'updates': 2}}
-        send({'type': 'office', 'state': state, 'events': [{'source': 'farm', 'kind': 'trade', 'title': 'Lucid 0001 · Long 1 MNQ', 'severity': 'info', 'amount': -54, 'at': time.time() + 1}]})
+        send({'type': 'office', 'state': state, 'events': [{'room': 'farm', 'kind': 'trade', 'title': 'Trade · long 1', 'severity': 'info', 'amount': -54, 'at': time.time() + 1}]})
         check('the office state arrives', wait_for(page, "terra.officeView.state?.report?.farmTrades === 1"))
         page.click('#tofficebtn')
         check('🏢 opens the Back Office view', wait_for(page, "!document.getElementById('toffice').hidden && terra.officeView.lap !== null"))
-        check('it lists today and the reminders', wait_for(page, "document.querySelector('#toffice .nums').textContent.includes('Farm') && document.querySelector('#toffice .rem').textContent.includes('publish')"))
+        check('it lists today and the reminders', wait_for(page, "document.querySelector('#toffice .nums').textContent.includes('Racetrack') && document.querySelector('#toffice .rem').textContent.includes('publish')"))
         time.sleep(1.2)
         page.screenshot(path=f'{SHOTS}/office-view.png')
         check('the building is drawn', page.evaluate("(() => { const c = document.querySelector('#toffice canvas'); const d = c.getContext('2d').getImageData(c.width / 2, c.height * 0.7, 1, 1).data; return d[3] > 0 && !(d[0] === 238 && d[1] === 243); })()"))
@@ -204,6 +204,12 @@ def main():
         old = ctx.new_page()
         old.goto(f'{site}/?terrarium=1&clock=12:00&relay={relay.url}&room={ROOM}&side=left#k={SECRET}')
         check('old Terrarium links open the new page', wait_for(old, "location.pathname.endsWith('terrarium.html')", 10))
+        # 7. No Mac: the Back Office demo shows what it does (made-up events).
+        demo = ctx.new_page()
+        demo.goto(f'{site}/terrarium.html?clock=12:00&debug&officeDemo&relay={relay.url}')
+        check('the office demo plays without a Mac', wait_for(demo, "!document.getElementById('toffice').hidden && terra.officeView.events.length >= 2", 15))
+        time.sleep(1.5)
+        demo.screenshot(path=f'{SHOTS}/office-demo.png')
         browser.close()
     print(f'{passed} passed, {failed} failed  (screenshots in {SHOTS})')
     sys.exit(1 if failed else 0)

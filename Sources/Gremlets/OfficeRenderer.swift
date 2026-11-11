@@ -28,6 +28,8 @@ final class OfficeRenderer {
     private var crates: [(ok: Bool, t0: Double)] = []
     private var factoryFailAt = -1e9
     private var nextSmoke = 0.0
+    private var lap: (pnl: Double, t0: Double)?
+    static let lapSeconds = 3.0, laps = 2.0
 
     init(overlay: OverlayController, world: World, office: Office) { self.overlay = overlay; self.world = world; self.office = office }
 
@@ -82,6 +84,12 @@ final class OfficeRenderer {
         crates.removeAll { t - $0.t0 > 7 }
         s.factoryLantern = office.lanternOn(.factory, now: now) || t - factoryFailAt < 60
         s.notes = office.notes.map(\.reminder)
+        if let l = lap {
+            let u = (t - l.t0) / Self.lapSeconds
+            if u >= Self.laps { lap = office.nextLap().map { ($0, t) } } else { s.racer = (u.truncatingRemainder(dividingBy: 1), l.pnl >= 0) }
+        }
+        s.farmGreen = r.farmTrades > 0 && r.farmPnl > 0
+        s.farmHealthy = office.farmHealthy
         return s
     }
 
@@ -96,8 +104,8 @@ final class OfficeRenderer {
         attach(l, si)
         // Redrawn a few times a second while anything moves (the fish always do), otherwise only on a change.
         let s = scene(now: now, t: t)
-        let moving = !s.fish.isEmpty || s.car != nil || s.pigeon != nil || !s.crates.isEmpty || s.workers > 0
-        let k = moving ? "m\(Int(t * 8))" : "\(s.workers)\(s.lantern)\(s.flag)\(s.cargo)\(s.signalRed)\(s.letters)\(s.unread)\(s.night)\(s.rooms.count)\(s.factoryLantern)"
+        let moving = !s.fish.isEmpty || s.racer != nil || s.car != nil || s.pigeon != nil || !s.crates.isEmpty || s.workers > 0
+        let k = moving ? "m\(Int(t * 8))" : "\(s.workers)\(s.lantern)\(s.flag)\(s.cargo)\(s.signalRed)\(s.letters)\(s.unread)\(s.night)\(s.rooms.count)\(s.factoryLantern)\(s.farmGreen)\(s.farmHealthy)"
         if k != key {
             let img = OfficeArt.building(s)
             l.contents = img
@@ -174,6 +182,7 @@ final class OfficeRenderer {
         switch room {
         case .railroad: if let dir = office.nextTrain() { car = (dir < 0, t) }
         case .postOffice: pigeon = t
+        case .farm: if lap == nil, let p = office.nextLap() { lap = (p, t) }
         case .factory:
             if let ok = office.nextCrate() { crates.append((ok, t)); if !ok { factoryFailAt = t + 5 } }
         default: break
@@ -189,6 +198,7 @@ final class OfficeRenderer {
             case .factory: at = CGPoint(x: pt.x + 96 * Self.k, y: pt.y + 16 * Self.k)
             case .postOffice: at = CGPoint(x: pt.x + 100 * Self.k, y: pt.y + 50 * Self.k)
             case .board: at = CGPoint(x: pt.x + 129 * Self.k, y: pt.y + 30 * Self.k)
+            case .farm: at = CGPoint(x: pt.x + 51 * Self.k, y: pt.y + 74 * Self.k)
             default: at = CGPoint(x: pt.x + 20 * Self.k, y: pt.y + 50 * Self.k)
             }
             overlay.burst([Effects.sparkle, Effects.smallStar], si: si, at: at, count: 6, dx: -30...30, dy: 4...30, duration: 1.0, stagger: 0.08)
@@ -196,6 +206,22 @@ final class OfficeRenderer {
         }
         if room == .aquarium { overlay.burst([Effects.dust], si: si, at: CGPoint(x: pt.x + 60 * Self.k, y: pt.y + 40 * Self.k), count: 3, dx: -10...10, dy: 6...24, duration: 1.0, stagger: 0.15) }
         showCard(e, si: si)
+    }
+
+    /// `gremlet office lap [pnl]`: a car round the track (nothing logged).
+    func runLap(_ pnl: Double) { lap = (pnl, CACurrentMediaTime()) }
+
+    /// Fireworks over the building (a milestone: the store's $25 day, a green day on the farm): rockets up from the
+    /// roof, then bursts of stars, a few seconds in all.
+    func fireworks() {
+        guard visible(), let p = spot, let (si, pt) = local(p) else { return }
+        for i in 0..<5 {
+            let x = pt.x + Double([22, 60, 98, 40, 80][i]) * Self.k
+            let top = pt.y + Double(OfficeArt.height) * Self.k + Double([70, 95, 80, 110, 88][i])
+            let d = Double(i) * 0.55
+            overlay.burst([Effects.sparkle], si: si, at: CGPoint(x: x, y: pt.y + 66 * Self.k), count: 1, dx: -2...2, dy: (top - pt.y - 66 * Self.k)...(top - pt.y - 66 * Self.k + 4), duration: 0.6, delay: d)
+            overlay.burst([Effects.star, Effects.smallStar, Effects.sparkle], si: si, at: CGPoint(x: x, y: top), count: 12, dx: -38...38, dy: -34...30, duration: 1.3, delay: d + 0.6)
+        }
     }
 
     private func showCard(_ e: OfficeEvent, si: Int) {

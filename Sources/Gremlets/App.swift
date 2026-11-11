@@ -169,6 +169,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlay.office = office
         office.onMirror = { [weak self] note in self?.bridge.sendOffice(note) }
         office.say = { [weak self] text in if let self, let id = self.world.say() { self.overlay.showBubble(text, on: id, seconds: 8) } }
+        office.postStandup = { [weak self] text in
+            guard let self else { return }
+            self.world.post(Postcard(project: "Back Office", text: text, at: Date().timeIntervalSince1970))
+            self.saveMoss()
+        }
         overlay.onGardenChange = { [weak self] in self?.rebuildMenu() }
         overlay.onWorkerClicked = { [weak self] c in self?.focusSession(of: c) }
         refreshEnvironment()
@@ -1283,6 +1288,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 office.ingest(OfficeEvent(source: "board", kind: kind, title: String(title.prefix(80)), detail: detail.isEmpty ? nil : String(detail.prefix(200)),
                                           severity: kind == "reminder" ? .warn : .info, link: link.hasPrefix("https://") ? link : nil, at: Date().timeIntervalSince1970))
                 return (200, #"{"ok":true}"#)
+            case "event":
+                // Any room, from a Claude session or a script on this Mac: the same JSON the door takes.
+                let body = Data(Self.decoded(query["json"] ?? "").utf8)
+                guard let e = try? OfficeEvent.parse(body, now: Date().timeIntervalSince1970) else { return (400, #"{"ok":false,"error":"json= one event, like the door takes"}"#) }
+                office.ingest(e)
+                return (200, #"{"ok":true}"#)
+            case "standup":
+                guard world.mailboxSpot != nil else { return (409, #"{"ok":false,"error":"no hanging home showing"}"#) }
+                guard let text = office.standupNow() else { return (404, #"{"ok":false,"error":"nothing happened yesterday"}"#) }
+                return (200, #"{"ok":true,"text":"\#(text.replacingOccurrences(of: "\"", with: "'"))"}"#)
+            case "lap":
+                office.renderer.runLap(Double(query["pnl"] ?? "") ?? 40); return (200, #"{"ok":true}"#)
+            case "fireworks":
+                office.renderer.fireworks(); return (200, #"{"ok":true}"#)
             case "board":
                 let notes = office.office.notes.map { ["title": $0.title, "reminder": $0.reminder, "detail": $0.detail ?? ""] as [String: Any] }
                 let data = (try? JSONSerialization.data(withJSONObject: ["ok": true, "notes": notes])) ?? Data()

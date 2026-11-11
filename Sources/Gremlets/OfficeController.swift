@@ -55,7 +55,14 @@ final class OfficeController: NSObject {
         self.world = world
         self.overlay = overlay
         super.init()
-        if let saved = UserDefaults.standard.array(forKey: "office.rooms") as? [String] { office.rooms = Set(saved.compactMap(OfficeRoom.init)) }
+        if let saved = UserDefaults.standard.array(forKey: "office.rooms") as? [String] {
+            office.rooms = Set(saved.compactMap(OfficeRoom.init))
+            // Rooms built after the list was saved start switched on.
+            let known = Set(UserDefaults.standard.array(forKey: "office.roomsKnown") as? [String] ?? OfficeRoom.allCases.filter { $0 != .farm }.map(\.rawValue))
+            for r in OfficeRoom.allCases where !known.contains(r.rawValue) { office.rooms.insert(r) }
+            UserDefaults.standard.set(office.rooms.map(\.rawValue), forKey: "office.rooms")
+        }
+        UserDefaults.standard.set(OfficeRoom.allCases.map(\.rawValue), forKey: "office.roomsKnown")
         if !demo, let d = try? Data(contentsOf: OfficeController.logURL) { office.loadLog(d, now: Date().timeIntervalSince1970) }
         renderer = OfficeRenderer(overlay: overlay, world: world, office: office)
         renderer.visible = { [weak self] in self?.enabled ?? false }
@@ -105,6 +112,10 @@ final class OfficeController: NSObject {
 
     private func react(_ r: OfficeReaction) {
         renderer.show(r)
+        if !demo {
+            let reached = office.milestones(now: Date().timeIntervalSince1970)
+            if !reached.isEmpty { renderer.fireworks(); for m in reached { say(m) } }
+        }
         mirror()
         if case .urgent(_, let e) = r {
             if let id = world.officeMessenger() { overlay.showBubble("🪧 " + e.title, on: id, seconds: 25) }
@@ -132,14 +143,28 @@ final class OfficeController: NSObject {
     }
 
     /// Once a day after 6pm, with something to report: the day's card goes into Pictures › Gremlets › Back Office.
+    /// And from 9am, the morning standup: yesterday's numbers, as a postcard in the porch mailbox.
     func housekeeping() {
         guard enabled, !demo else { return }
         let now = Date(), hour = Calendar.current.component(.hour, from: now)
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         let day = f.string(from: now)
+        if hour >= 9, UserDefaults.standard.string(forKey: "office.standupDay") != day, world.mailboxSpot != nil {
+            UserDefaults.standard.set(day, forKey: "office.standupDay")
+            if let text = office.standup(now: now.timeIntervalSince1970) { postStandup(text) }
+        }
         guard hour >= 18, UserDefaults.standard.string(forKey: "office.reportDay") != day, !office.today(now: now.timeIntervalSince1970).isEmpty else { return }
         UserDefaults.standard.set(day, forKey: "office.reportDay")
         if OfficeReportCard.make(office, scene: renderer.scene()) != nil { say("Today's Back Office report card is in Pictures › Gremlets › Back Office 🗂") }
+    }
+
+    /// The app posts it (and saves the mailbox).
+    var postStandup: (String) -> Void = { _ in }
+
+    /// `gremlet office standup`: yesterday's card now (or nil when nothing happened yesterday).
+    func standupNow() -> String? {
+        guard let text = office.standup(now: Date().timeIntervalSince1970) else { return nil }
+        postStandup(text); return text
     }
 
     @objc func saveReport() {
@@ -219,6 +244,7 @@ final class OfficeController: NSObject {
         case .postOffice: e = OfficeEvent(source: "discord", kind: "mention", title: "Test letter", detail: "A fake message from Settings", severity: .info, at: now)
         case .factory: e = OfficeEvent(source: "n8n", kind: "run", title: "Test run", detail: "A fake event from Settings", severity: Bool.random() ? .good : .urgent, at: now)
         case .board: e = OfficeEvent(source: "board", kind: "reminder", title: "Test reminder", detail: "A fake note from Settings (gremlet office clear \"Test reminder\")", severity: .info, at: now)
+        case .farm: e = OfficeEvent(source: "farm", kind: "test", title: "Test lap", detail: "A fake trade from Settings (not counted)", amount: Double.random(in: -60...60).rounded(), severity: .info, at: now)
         }
         if let r = office.receive(e, now: now) { react(r) } else { NSSound.beep() }
     }

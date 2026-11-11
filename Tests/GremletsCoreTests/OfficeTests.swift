@@ -108,4 +108,50 @@ import Testing
         o.prune(now: now + Office.textSeconds + 1)
         #expect(o.letters.isEmpty)
     }
+
+    @Test func theFarmRunsLapsAndCountsTrades() {
+        let o = Office()
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        o.receive(OfficeEvent(source: "farm", kind: "trade", title: "Lucid 0001", amount: -120.5, at: now), now: now)
+        o.receive(OfficeEvent(source: "lucid", kind: "trade", title: "Lucid 0001", amount: 200, severity: .good, at: now), now: now)
+        o.receive(OfficeEvent(source: "farm", kind: "test", title: "Test lap", amount: 50, at: now), now: now)
+        #expect(o.nextLap() == -120.5 && o.nextLap() == 200 && o.nextLap() == 50 && o.nextLap() == nil)
+        let r = o.report(now: now, calendar: cal)
+        #expect(r.farmTrades == 2 && r.farmPnl == 79.5, "test laps aren't counted")
+        o.receive(OfficeEvent(source: "farm", kind: "health", title: "Farm check", severity: .warn, at: now), now: now)
+        #expect(!o.farmHealthy)
+        o.receive(OfficeEvent(source: "farm", kind: "health", title: "Farm check", severity: .good, at: now), now: now)
+        #expect(o.farmHealthy)
+    }
+
+    @Test func fireworksOncePerMilestonePerDay() {
+        let o = Office()
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        o.receive(OfficeEvent(source: "amazon", kind: "sale", title: "Mug", amount: 14, at: now), now: now)
+        #expect(o.milestones(now: now, calendar: cal).isEmpty)
+        o.receive(OfficeEvent(source: "amazon", kind: "sale", title: "Mug", amount: 12, at: now + 60), now: now + 60)
+        #expect(o.milestones(now: now + 60, calendar: cal).count == 1, "$26 today")
+        o.receive(OfficeEvent(source: "amazon", kind: "sale", title: "Mug", amount: 12, at: now + 120), now: now + 120)
+        #expect(o.milestones(now: now + 120, calendar: cal).isEmpty, "once a day")
+        o.receive(OfficeEvent(source: "farm", kind: "trade", title: "Lucid", amount: 40, at: now + 180), now: now + 180)
+        #expect(o.milestones(now: now + 180, calendar: cal).count == 1, "a green farm day is its own milestone")
+        // After a restart (the log reloaded), today's milestones don't go off again.
+        let again = Office()
+        again.loadLog(o.encodedLog(), now: now + 240)
+        #expect(again.milestones(now: now + 240).isEmpty)
+    }
+
+    @Test func theStandupIsYesterdayInOneLine() {
+        let o = Office()
+        var cal = Calendar(identifier: .gregorian); cal.timeZone = TimeZone(identifier: "UTC")!
+        let day = cal.startOfDay(for: Date(timeIntervalSince1970: now)).timeIntervalSince1970
+        #expect(o.standup(now: day + 9 * 3600, calendar: cal) == nil, "nothing yesterday, no card")
+        o.receive(OfficeEvent(source: "amazon", kind: "sale", title: "Mug", amount: 12.5, at: day - 3600), now: day - 3600)
+        o.receive(OfficeEvent(source: "farm", kind: "trade", title: "Lucid", amount: -54, at: day - 7200), now: day - 7200)
+        o.receive(OfficeEvent(source: "claude", kind: "done", title: "Gremlets: Claude is done", at: day - 600), now: day - 600)
+        o.receive(OfficeEvent(source: "amazon", kind: "sale", title: "Today's mug", amount: 99, at: day + 3600), now: day + 3600)
+        let text = o.standup(now: day + 9 * 3600, calendar: cal) ?? ""
+        #expect(text.contains("1 Claude task") && text.contains("1 sale +$12.50") && text.contains("farm -$54.00"))
+        #expect(!text.contains("99"), "today's sale isn't yesterday's")
+    }
 }

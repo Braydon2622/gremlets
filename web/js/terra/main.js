@@ -357,7 +357,7 @@ bridge.onClaude = (n) => {
 
 // The Back Office on the Mac: its latest events join the strip, and good news (a sale, a green run) sparkles.
 let office = [];
-const OFFICE_ICON = { amazon: '🚂', railroad: '🚂', crypto: '🐟', aquarium: '🐟', discord: '🕊', postoffice: '🕊', n8n: '📦', factory: '📦', claude: '🛠' };
+const OFFICE_ICON = { amazon: '🚂', railroad: '🚂', crypto: '🐟', aquarium: '🐟', discord: '🕊', postoffice: '🕊', n8n: '📦', factory: '📦', claude: '🛠', farm: '🏁', lucid: '🏁', board: '📌' };
 bridge.onOffice = (n) => {
   const seen = new Set(office.map((e) => e.at + e.title));
   office = n.events.filter((e) => e && typeof e.title === 'string').slice(-5).map((e) => ({ source: String(e.source).slice(0, 16), title: String(e.title).slice(0, 40), severity: e.severity, at: +e.at || 0 }));

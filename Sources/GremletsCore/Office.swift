@@ -63,7 +63,7 @@ public struct OfficeEvent: Codable, Equatable, Sendable {
 
 /// The building's rooms, each optional (switched on in Settings). Step 1 builds the Workshop; the rest come next.
 public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
-    case workshop, railroad, aquarium, postOffice, factory, board
+    case workshop, railroad, aquarium, postOffice, factory, board, farm
 
     public var title: String {
         switch self {
@@ -73,6 +73,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .postOffice: return "Discord Post Office"
         case .factory: return "Factory"
         case .board: return "Notice Board"
+        case .farm: return "Farm Racetrack"
         }
     }
 
@@ -84,6 +85,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .postOffice: return "Mentions in your own servers, carried in by a pigeon."
         case .factory: return "n8n runs, as crates on a conveyor."
         case .board: return "Your projects and pinned Claude pages: updates and reminders, pinned to a cork board."
+        case .farm: return "The futures farm (Lucid): a car laps the rooftop track for every trade, green or red."
         }
     }
 
@@ -99,6 +101,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .postOffice: return #"{"source":"discord","kind":"mention","title":"Sam in #general","detail":"first line only"}  (text kept 24 hours)"#
         case .factory: return #"{"source":"n8n","kind":"run","title":"Nightly sync","severity":"good"}  · severity "urgent" for a failed run"#
         case .board: return #"Automatic for your projects' STATUS.md. {"source":"board","kind":"reminder","title":"…","link":"https://…"} · kind "updated" (48 h) · kind "cleared" takes it down"#
+        case .farm: return #"From the back-office-sync skill (the farm's records live in a Claude page). {"source":"farm","kind":"trade","title":"Lucid 0001 · Long 1 MNQ","amount":-120.5} · kind "health" with severity warn when it needs a look"#
         }
     }
 
@@ -111,6 +114,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case "discord", "postoffice": return .postOffice
         case "n8n", "factory": return .factory
         case "board", "projects", "artifacts", "reminder": return .board
+        case "farm", "lucid", "futures": return .farm
         default: return nil
         }
     }
@@ -179,12 +183,18 @@ public final class Office {
     }
     public private(set) var notes: [Note] = []
     public var reminders: [Note] { notes.filter(\.reminder) }
+    /// The Farm Racetrack: laps still to run (each trade's P&L), and the farm's last health word.
+    public private(set) var laps: [Double] = []
+    public private(set) var farmHealthy = true
+    /// Milestones already celebrated (fireworks), "yyyy-MM-dd name".
+    private var celebrated: Set<String> = []
 
     public init() {}
 
     /// The renderer takes the next train car / crate to animate.
     public func nextTrain() -> Int? { trains.isEmpty ? nil : trains.removeFirst() }
     public func nextCrate() -> Bool? { crates.isEmpty ? nil : crates.removeFirst() }
+    public func nextLap() -> Double? { laps.isEmpty ? nil : laps.removeFirst() }
     public var unreadLetters: Int { letters.filter { !$0.read }.count }
     public func readLetters() { for i in letters.indices { letters[i].read = true } }
     public func signalOn(now: Double) -> Bool { signalRed.map { now - $0 < 2 * 3600 } ?? false }
@@ -229,6 +239,9 @@ public final class Office {
             let n = Note(title: e.title, detail: e.detail, link: e.link, reminder: e.kind == "reminder", at: e.at)
             if let i = notes.firstIndex(where: { $0.title == e.title }) { notes[i] = n } else { notes.append(n) }
             if notes.count > 24 { notes.removeFirst(notes.count - 24) }
+        case .farm:
+            if e.kind == "trade" || e.kind == "test" { laps.append(e.amount ?? 0); if laps.count > 6 { laps.removeFirst(laps.count - 6) } }
+            if e.kind == "health" { farmHealthy = e.severity == .good || e.severity == .info }
         default: break
         }
     }
@@ -241,12 +254,13 @@ public final class Office {
         public var claudeDone = 0
         public var runs = 0, runsFailed = 0
         public var reminders = 0, updates = 0
+        public var farmTrades = 0, farmPnl = 0.0
         public var events = 0
     }
 
     public func report(now: Double, calendar: Calendar = .current) -> Report {
         var r = Report()
-        for e in today(now: now, calendar: calendar) {
+        for e in day(of: now, calendar: calendar) {
             r.events += 1
             switch OfficeRoom.room(for: e.source) {
             case .railroad:
@@ -255,6 +269,7 @@ public final class Office {
             case .postOffice: r.messages += 1
             case .workshop: if e.kind == "done" { r.claudeDone += 1 }
             case .factory: r.runs += 1; if e.severity == .urgent || e.severity == .warn { r.runsFailed += 1 }
+            case .farm: if e.kind == "trade" { r.farmTrades += 1; r.farmPnl += e.amount ?? 0 }
             default: break
             }
         }
@@ -344,16 +359,60 @@ public final class Office {
     /// the signal. (No trains or crates to animate for old news.)
     public func loadLog(_ data: Data, now: Double) {
         log = data.split(separator: 0x0A).compactMap { try? OfficeEvent.parse(Data($0), now: now) }
-        fish = [:]; letters = []; notes = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil
+        fish = [:]; letters = []; notes = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil; farmHealthy = true
         for e in log { track(e, room: OfficeRoom.room(for: e.source), now: e.at) }
-        trains = []; crates = []
+        trains = []; crates = []; laps = []
         prune(now: now)
+        _ = milestones(now: now)   // already reached before a restart: no fireworks again
     }
 
     /// Today's events (for the Settings window, and later the daily report card).
-    public func today(now: Double, calendar: Calendar = .current) -> [OfficeEvent] {
-        let start = calendar.startOfDay(for: Date(timeIntervalSince1970: now)).timeIntervalSince1970
-        return log.filter { $0.at >= start }
+    public func today(now: Double, calendar: Calendar = .current) -> [OfficeEvent] { day(of: now, calendar: calendar) }
+
+    /// The events of the day `at` falls in (yesterday's for the morning standup).
+    public func day(of at: Double, calendar: Calendar = .current) -> [OfficeEvent] {
+        let start = calendar.startOfDay(for: Date(timeIntervalSince1970: at))
+        let end = (calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)).timeIntervalSince1970
+        return log.filter { $0.at >= start.timeIntervalSince1970 && $0.at < end }
+    }
+
+    // MARK: Milestones (fireworks over the building)
+
+    /// The store's best kind of day starts here.
+    public static let storeDayGoal = 25.0
+
+    /// Milestones reached today that haven't been celebrated yet (each once a day): the store taking $25, the farm
+    /// closing the day green. Returns what to say; marks them celebrated.
+    public func milestones(now: Double, calendar: Calendar = .current) -> [String] {
+        let r = report(now: now, calendar: calendar)
+        let f = DateFormatter(); f.calendar = calendar; f.timeZone = calendar.timeZone; f.dateFormat = "yyyy-MM-dd"
+        let day = f.string(from: Date(timeIntervalSince1970: now))
+        var out: [String] = []
+        func reach(_ name: String, _ yes: Bool, _ say: String) {
+            guard yes, !celebrated.contains("\(day) \(name)") else { return }
+            celebrated.insert("\(day) \(name)"); out.append(say)
+        }
+        if rooms.contains(.railroad) { reach("store", r.salesTotal >= Office.storeDayGoal, String(format: "The store took $%.2f today 🎆", r.salesTotal)) }
+        if rooms.contains(.farm) { reach("farm", r.farmTrades > 0 && r.farmPnl > 0, String(format: "The farm is green today: +$%.2f 🏁", r.farmPnl)) }
+        celebrated = celebrated.filter { $0.hasPrefix(day) }
+        return out
+    }
+
+    /// The morning standup postcard: yesterday in the Back Office, in one line (nil if nothing happened).
+    public func standup(now: Double, calendar: Calendar = .current) -> String? {
+        guard let y = calendar.date(byAdding: .day, value: -1, to: Date(timeIntervalSince1970: now))?.timeIntervalSince1970,
+              !day(of: y, calendar: calendar).isEmpty else { return nil }
+        let r = report(now: y, calendar: calendar)
+        func money(_ v: Double) -> String { (v < 0 ? "-" : "+") + String(format: "$%.2f", abs(v)) }
+        var parts: [String] = []
+        if r.claudeDone > 0 { parts.append("\(r.claudeDone) Claude task\(r.claudeDone == 1 ? "" : "s")") }
+        if rooms.contains(.railroad) { parts.append(r.sales == 0 ? "no sales" : "\(r.sales) sale\(r.sales == 1 ? "" : "s") \(money(r.salesTotal))") }
+        if rooms.contains(.farm), r.farmTrades > 0 { parts.append("farm \(money(r.farmPnl))") }
+        if r.messages > 0 { parts.append("\(r.messages) letter\(r.messages == 1 ? "" : "s")") }
+        if r.runs > 0 { parts.append("\(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " (\(r.runsFailed) failed)" : "")) }
+        let waiting = reminders.count
+        if waiting > 0 { parts.append("\(waiting) reminder\(waiting == 1 ? "" : "s") waiting") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
     // MARK: Demo (`--office-demo`): fake events, so it can be filmed without real data.
@@ -379,6 +438,8 @@ public final class Office {
             OfficeEvent(source: "claude", kind: "note", title: "Tests passing", detail: "217 tests, all green", severity: .info, at: now),
             OfficeEvent(source: "claude", kind: "waiting", title: "PhotoToPart: Claude needs you", severity: .warn, at: now),
             OfficeEvent(source: "demo", kind: "ping", title: "A script said hello", severity: .info, at: now),
+            OfficeEvent(source: "farm", kind: "trade", title: "Lucid 0001 · Long 1 MNQ", detail: "Demo: target", amount: 96, severity: .good, at: now),
+            OfficeEvent(source: "farm", kind: "trade", title: "Lucid 0001 · Long 1 MNQ", detail: "Demo: stop", amount: -54, severity: .info, at: now),
             OfficeEvent(source: "claude", kind: "error", title: "Build failed twice", detail: "Demo only", severity: .urgent, at: now),
         ]
         return all

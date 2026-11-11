@@ -71,6 +71,7 @@ final class OfficeWindow: NSObject, NSWindowDelegate {
             lines.append("📌 Notice Board: \(r.reminders) reminder\(r.reminders == 1 ? "" : "s") · \(r.updates) update\(r.updates == 1 ? "" : "s")")
             for n in office.notes.suffix(5).reversed() { lines.append("   " + (n.reminder ? "• " : "✦ ") + n.title) }
         }
+        if office.rooms.contains(.farm) { lines.append("🏁 Farm Racetrack: \(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))" + (office.farmHealthy ? "" : " · 🚧 needs a look")) }
         if office.rooms.contains(.factory) { lines.append("🏭 Factory: \(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : "")) }
         summary?.stringValue = lines.joined(separator: "\n")
         let f = DateFormatter(); f.dateFormat = "h:mm a"
@@ -108,6 +109,7 @@ enum OfficeReportCard {
             ("Sales", "\(r.sales) · \(money(r.salesTotal))"),
             ("Bot P&L", r.bots == 0 ? "—" : money(r.pnl)),
             ("Messages", "\(r.messages)"),
+            ("Farm", r.farmTrades == 0 ? "—" : "\(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))"),
             ("Workflow runs", r.runs == 0 ? "—" : "\(r.runs)" + (r.runsFailed > 0 ? " (\(r.runsFailed) failed)" : "")),
         ]
         var y = Double(H) - 170

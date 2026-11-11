@@ -22,6 +22,10 @@ struct OfficeScene {
     var factoryLantern = false
     // Notice Board: reminders (yellow) and updates (blue), newest last.
     var notes: [Bool] = []
+    // Farm Racetrack: the car's way round (0...1 per lap, nil parked), green or red trade, today green, health.
+    var racer: (u: Double, green: Bool)?
+    var farmGreen = false
+    var farmHealthy = true
 }
 
 /// Pixel art for the Back Office: one building (120 × 78 art pixels), two floors and a mossy roof. Ground floor: the
@@ -162,6 +166,29 @@ enum OfficeArt {
             }
             for (i, y) in (38...40).enumerated() { cv.rect(120 + i, y, 18 - 2 * i, 1, i % 2 == 0 ? 0x6CC04A : 0x4C8A3A) }
         }
+        // ---- Farm Racetrack (on the roof, between the flagpole and the pigeon loft): a little oval with a kerb.
+        if s.rooms.contains(.farm) {
+            let cx = 51.0, cy = 72.0
+            for y in 68...76 { for x in 18...84 {
+                let dx = (Double(x) - cx), dy = (Double(y) - cy)
+                let outer = (dx / 33) * (dx / 33) + (dy / 4.6) * (dy / 4.6)
+                let inner = (dx / 27) * (dx / 27) + (dy / 1.9) * (dy / 1.9)
+                if outer > 1 { continue }
+                if inner <= 1 { cv.set(x, y, 0x8BD66A) }
+                else if outer > 0.8 { cv.set(x, y, (x + y) % 4 < 2 ? 0xE0453A : 0xF6EFDF) }   // the kerb
+                else { cv.set(x, y, 0x5E5E62) }
+            }}
+            for y in 68...70 { cv.set(51, y, (y % 2 == 0) ? 0xFFFFFF : 0x1E1A16); cv.set(52, y, (y % 2 == 0) ? 0x1E1A16 : 0xFFFFFF) }   // start line
+            if s.farmGreen {   // the checkered flag: a green day on the farm
+                cv.rect(80, 70, 1, 7, 0x3A2A1C)
+                for y in 74...76 { for x in 81...84 { cv.set(x, y, (x + y) % 2 == 0 ? 0x1E1A16 : 0xFFFFFF) } }
+            }
+            if !s.farmHealthy { cv.rect(24, 72, 3, 1, 0xF08A2A); cv.set(25, 73, 0xF08A2A); cv.set(25, 74, 0xFFFFFF) }   // a cone: needs a look
+            let (u, col): (Double, UInt32) = s.racer.map { ($0.u, $0.green ? 0x5FD06A : 0xF06A5A) } ?? (0, 0xC9A15A)
+            let a = -Double.pi / 2 + 2 * Double.pi * u
+            let x = Int((cx + 30 * cos(a)).rounded()) - 1, y = Int((cy + 3.2 * sin(a)).rounded())
+            cv.rect(x, y, 3, 2, col); cv.set(cos(a) * -1 >= 0 ? x : x + 2, y + 1, 0x1E1A16)
+        }
         _ = ink
         cv.outline(0.72)
         return cv.image
@@ -201,6 +228,7 @@ enum OfficeArt {
             lines.append(("Notice Board", "\(r.reminders) reminder\(r.reminders == 1 ? "" : "s") · \(r.updates) update\(r.updates == 1 ? "" : "s")")); dots.append(r.reminders > 0 ? .warn : .info)
             for n in board.suffix(4).reversed() { lines.append(((n.reminder ? "  📌 " : "  ✦ ") + n.title, n.detail)); dots.append(n.reminder ? .warn : .info) }
         }
+        if rooms.contains(.farm) { lines.append(("Farm Racetrack", r.farmTrades == 0 ? "no trades today" : "\(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))")); dots.append(r.farmTrades == 0 ? .info : r.farmPnl >= 0 ? .good : .urgent) }
         if rooms.contains(.factory) { lines.append(("Factory", "\(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : ""))); dots.append(r.runsFailed > 0 ? .urgent : .good) }
         return paper(lines: lines, dots: dots, header: "Today in the Back Office", scale: scale, maxWidth: 300)
     }

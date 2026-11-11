@@ -308,6 +308,8 @@ final class OfficeController: NSObject {
         let save = NSButton(title: "Save & Connect", target: self, action: #selector(saveDiscord(_:))); save.bezelStyle = .rounded
         drow.addArrangedSubview(tok); drow.addArrangedSubview(uid); drow.addArrangedSubview(save)
         stack.addArrangedSubview(drow)
+        let paste = NSButton(title: "Paste Token from Clipboard & Connect", target: self, action: #selector(pasteDiscord(_:))); paste.bezelStyle = .rounded
+        stack.addArrangedSubview(paste)
         let every = NSButton(checkboxWithTitle: "Every message in my servers (not only mentions of me and DMs)", target: self, action: #selector(toggleEverything(_:)))
         every.state = discord.everything ? .on : .off
         stack.addArrangedSubview(every)
@@ -321,6 +323,16 @@ final class OfficeController: NSObject {
 
     @objc private func toggleOn(_ b: NSButton) { enabled = b.state == .on }
     @objc private func toggleEverything(_ b: NSButton) { UserDefaults.standard.set(b.state == .on, forKey: "discord.everything") }
+    /// Paste never worked in the token box (no Edit menu): this takes the token straight from the clipboard.
+    @objc private func pasteDiscord(_ sender: NSButton) {
+        let tok = (NSPasteboard.general.string(forType: .string) ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        guard tok.split(separator: ".").count == 3, !tok.contains(" ") else {
+            sender.title = "Clipboard isn't a bot token: copy it again"; return
+        }
+        Secrets.set(tok, for: "discord.token")
+        discord.stop(); if enabled { discord.start() }
+        refreshWindow()
+    }
     @objc private func saveDiscord(_ sender: NSButton) {
         func field(_ id: String) -> NSTextField? {
             var stack: [NSView] = [window?.contentView].compactMap { $0 }

@@ -166,6 +166,26 @@ export function building(s) {
     }
   }
 
+  // Growth: flower boxes, string lights, ivy, a gold sign, a clock tower (OfficeArt.swift).
+  const lv = s.level | 0;
+  if (lv >= 1) for (const [x0, x1] of [[4, 35], [43, 77]]) {
+    cv.rect(x0, 33, x1 - x0, 2, 0x8A5A35);
+    for (let x = x0 + 1; x < x1; x += 3) { cv.set(x, 35, [0xF27BA8, 0xFFD24A, 0xF6EFDF, 0xB07BF2][Math.floor(x / 3) % 4]); cv.set(x + 1, 35, 0x5E9E46); }
+  }
+  if (lv >= 2) for (let x = 3; x < 117; x += 4) {
+    const on = s.night || (Math.floor(s.t * 2) + Math.floor(x / 4)) % 3 !== 0;
+    cv.set(x, 58, on ? [0xFFE45C, 0xF27BA8, 0x7FD4FF, 0x9BEA7A][Math.floor(x / 4) % 4] : 0x6A5A48); cv.set(x + 2, 59, 0x3A2A1C);
+  }
+  if (lv >= 3) for (let y = 3; y < 58; y++) if ((y * 7) % 5 < 3) {
+    cv.set(0, y, y % 3 === 0 ? 0x4C8A3A : 0x5FAF4A); if (y % 4 === 0) cv.set(1, y, 0x6CC04A);
+    if (y < 30 && y % 3 !== 1) { cv.set(119, y, 0x4C8A3A); if (y % 5 === 0) cv.set(118, y, 0x6CC04A); }
+  }
+  if (lv >= 4) { cv.rect(24, 27, 26, 3, 0xD9A82E); cv.rect(25, 28, 24, 1, 0xF5D36A); for (let x = 27; x < 48; x += 4) cv.set(x, 28, 0x8A6A1A); }
+  if (lv >= 5 && has('postOffice')) {
+    cv.rect(91, 74, 10, 4, 0xC9A15A); cv.rect(90, 77, 12, 1, 0x8A5A35); cv.rect(94, 74, 4, 3, 0xF6EFDF);
+    const h = Math.floor(s.t / 3) % 4; cv.set(95 + (h === 1 ? 1 : 0), 75 + (h === 0 ? 1 : 0), 0x1E1A16); cv.set(95, 75, 0x1E1A16);
+  }
+
   if (has('farm')) {
     const cx = 51, cy = 72;
     for (let y = 68; y <= 76; y++) for (let x = 18; x <= 84; x++) {
@@ -290,7 +310,7 @@ export class OfficeView {
     const s = this.state;
     const scene = { rooms: new Set(s.rooms || []), t: now, night, workers: s.workers | 0, lantern: !!s.lantern, flag: !!s.flag,
       cargo: s.cargo | 0, signal: !!s.signal, fish: s.fish || [], letters: s.letters | 0, unread: s.unread | 0, notes: s.notes || [],
-      farmGreen: !!s.farmGreen, farmOk: s.farmOk !== false, rain: !!s.rain, crates: [], car: null, pigeon: null, racer: null };
+      farmGreen: !!s.farmGreen, farmOk: s.farmOk !== false, rain: !!s.rain, level: s.level | 0, crates: [], car: null, pigeon: null, racer: null };
     if (this.car) { const u = Math.min(1, (now - this.car.t0) / 3); scene.car = this.car.returning ? { x: 40 - 52 * u, returning: true } : { x: -12 + 52 * u, returning: false }; if (now - this.car.t0 > 5) this.car = null; }
     if (this.pigeon != null) { const u = (now - this.pigeon) / 2.5; if (u >= 1) this.pigeon = null; else scene.pigeon = u; }
     if (this.lap) { const u = (now - this.lap.t0) / 3; if (u >= 2) this.lap = null; else scene.racer = { u: u % 1, green: this.lap.green }; }

@@ -187,7 +187,7 @@ def main():
         # 5b. The big Back Office view (🏢): the building, today's numbers, a lap, rain, fireworks.
         state = {'rooms': ['workshop', 'railroad', 'aquarium', 'postOffice', 'factory', 'board', 'farm'], 'workers': 2, 'lantern': True, 'flag': True,
                  'cargo': 3, 'signal': False, 'fish': [{'n': 'BTC', 'p': -5.5, 's': 1.5, 'z': False, 'e': False}, {'n': 'PEPE', 'p': 2, 's': 1, 'z': False, 'e': False}],
-                 'letters': 3, 'unread': 1, 'notes': [True, False, True], 'reminders': ['Gremlets: publish the portfolio'], 'farmGreen': False, 'farmOk': False, 'rain': True,
+                 'letters': 3, 'unread': 1, 'notes': [True, False, True], 'reminders': ['Gremlets: publish the portfolio'], 'farmGreen': False, 'farmOk': False, 'rain': True, 'level': 5,
                  'report': {'sales': 1, 'salesTotal': 12.5, 'pnl': -3.5, 'bots': 2, 'messages': 3, 'claudeDone': 4, 'farmTrades': 1, 'farmPnl': -54, 'runs': 0, 'reminders': 1, 'updates': 2}}
         send({'type': 'office', 'state': state, 'events': [{'source': 'farm', 'kind': 'trade', 'title': 'Lucid 0001 · Long 1 MNQ', 'severity': 'info', 'amount': -54, 'at': time.time() + 1}]})
         check('the office state arrives', wait_for(page, "terra.officeView.state?.report?.farmTrades === 1"))

@@ -348,9 +348,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         perf.tick(now: now, rate: currentRate)
 
         var wanted = movingRecently || overlay.isInteracting ? 60 : world.desiredTickRate
-        if overlay.hasBubbles { wanted = max(wanted, 30) }
+        if overlay.hasBubbles { wanted = max(wanted, 24) }
         if world.spectacle != nil || !world.playBalls.isEmpty || world.ferry != nil || world.merchant != nil || showcase.running || world.creatures.contains(where: { $0.grapple != nil || $0.gliding }) { wanted = 60 }
         if overlay.hasProps { wanted = max(wanted, 12) }   // creations follow their window   // keep a speech bubble following its Gremlet smoothly
+        if office?.renderer.animating == true { wanted = max(wanted, 30) }   // the Back Office's hover zoom
         if let cap = presence.maxTickRate(presenceInput()), !overlay.isInteracting { wanted = min(wanted, cap) }
         schedule(rate: wanted)
     }
@@ -444,6 +445,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func rebuildMenu() {
         guard statusItem != nil else { return }      // callbacks can fire during launch, before the menu bar item exists
+        // The menu fills itself in fresh each time it opens (menuWillOpen), so it's only built once here: rebuilding
+        // it on every change cost real CPU (Nov 11).
+        guard statusItem.menu == nil else { return }
         let menu = NSMenu()
         menu.delegate = self
         for item in buildMenuItems() { menu.addItem(item) }
@@ -1311,7 +1315,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (200, String(data: data, encoding: .utf8) ?? "{}")
             default:
                 let o = office.office, now = Date().timeIntervalSince1970
-                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)"}"#)
+                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","level":\#(office.level),"points":\#(office.points)}"#)
             }
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).

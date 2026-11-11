@@ -51,5 +51,14 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 PLIST
 
 # Ad-hoc signature (runs locally). For distribution, replace "-" with a Developer ID and notarize.
-codesign --force --deep --sign - "$APP"
+# A stable identity if Braydon made one (Keychain Access → Certificate Assistant → Create a Certificate…, name
+# "Gremlets Developer", type Code Signing): macOS then keeps its permissions (Automation, Accessibility, Keychain)
+# across rebuilds. Without it, ad-hoc (every build looks like a new app to macOS).
+IDENTITY="${GREMLETS_SIGN:-Gremlets Developer}"
+if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+  codesign --force --deep --sign "$IDENTITY" "$APP"
+  echo "Signed with \"$IDENTITY\""
+else
+  codesign --force --deep --sign - "$APP"
+fi
 echo "Built $APP"

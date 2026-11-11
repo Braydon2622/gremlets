@@ -28,6 +28,8 @@ struct OfficeScene {
     var farmHealthy = true
     /// A red day: a Gremlet sits on the notice board's roof under an umbrella.
     var rain = false
+    /// How far the office has grown (0...5): flower boxes, string lights, ivy, a gold sign, a clock tower.
+    var level = 0
 }
 
 /// Pixel art for the Back Office: one building (120 × 78 art pixels), two floors and a mossy roof. Ground floor: the
@@ -174,6 +176,37 @@ enum OfficeArt {
                 for (i, w) in [11, 9, 5].enumerated() { cv.rect(129 - w / 2, 50 + bob + i, w, 1, i == 0 ? 0x3F9A4A : 0x5FBF5A) }
             }
         }
+        // ---- Growth: the office fills out as the work piles up (OfficeController.levels).
+        if s.level >= 1 {   // flower boxes under the upstairs windows
+            for (x0, x1) in [(4, 35), (43, 77)] {
+                cv.rect(x0, 33, x1 - x0, 2, 0x8A5A35)
+                for x in stride(from: x0 + 1, to: x1, by: 3) { cv.set(x, 35, [0xF27BA8, 0xFFD24A, 0xF6EFDF, 0xB07BF2][(x / 3) % 4]); cv.set(x + 1, 35, 0x5E9E46) }
+            }
+        }
+        if s.level >= 2 {   // string lights along the roof's edge
+            for x in stride(from: 3, to: 117, by: 4) {
+                let on = s.night || (Int(s.t * 2) + x / 4) % 3 != 0
+                cv.set(x, 58, on ? [0xFFE45C, 0xF27BA8, 0x7FD4FF, 0x9BEA7A][(x / 4) % 4] : 0x6A5A48)
+                cv.set(x + 2, 59, 0x3A2A1C)
+            }
+        }
+        if s.level >= 3 {   // ivy up the walls
+            for y in stride(from: 3, to: 58, by: 1) where (y * 7) % 5 < 3 {
+                cv.set(0, y, y % 3 == 0 ? 0x4C8A3A : 0x5FAF4A); if y % 4 == 0 { cv.set(1, y, 0x6CC04A) }
+                if y < 30, y % 3 != 1 { cv.set(119, y, 0x4C8A3A); if y % 5 == 0 { cv.set(118, y, 0x6CC04A) } }
+            }
+        }
+        if s.level >= 4 {   // a gold sign over the station
+            cv.rect(24, 27, 26, 3, 0xD9A82E); cv.rect(25, 28, 24, 1, 0xF5D36A)
+            for x in stride(from: 27, to: 48, by: 4) { cv.set(x, 28, 0x8A6A1A) }
+        }
+        if s.level >= 5, s.rooms.contains(.postOffice) {   // the pigeon loft becomes a clock tower
+            cv.rect(91, 74, 10, 4, 0xC9A15A); cv.rect(90, 77, 12, 1, 0x8A5A35)
+            cv.rect(94, 74, 4, 3, 0xF6EFDF)
+            let h = Int(s.t / 3) % 4
+            cv.set(95 + (h == 1 ? 1 : 0), 75 + (h == 0 ? 1 : 0), 0x1E1A16); cv.set(95, 75, 0x1E1A16)
+        }
+
         // ---- Farm Racetrack (on the roof, between the flagpole and the pigeon loft): a little oval with a kerb.
         if s.rooms.contains(.farm) {
             let cx = 51.0, cy = 72.0

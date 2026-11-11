@@ -30,6 +30,9 @@ final class OfficeController: NSObject {
     private var held: [OfficeReaction] = []
     private var heldFireworks: [String] = []
     private var parading = false
+    /// The mail carrier now on its way (one at a time).
+    private struct MailRun { var id: Int; var phase: Int; var urgent: Bool; var from: String; var link: String?; var t0: Double; var nextWave = 0.0 }
+    private var mail: MailRun?
 
     private static var logURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Gremlets", isDirectory: true)
@@ -71,6 +74,7 @@ final class OfficeController: NSObject {
         if !demo, let d = try? Data(contentsOf: OfficeController.logURL) { office.loadLog(d, now: Date().timeIntervalSince1970) }
         renderer = OfficeRenderer(overlay: overlay, world: world, office: office)
         renderer.visible = { [weak self] in self?.enabled ?? false }
+        renderer.level = { [weak self] in self?.level ?? 0 }
         bigWindow = OfficeWindow(office: office) { [weak self] in self?.renderer.scene() ?? OfficeScene(rooms: [], t: 0, night: false) }
         server = OfficeServer(secret: { [weak self] in self?.secret }, onEvent: { [weak self] body in self?.door(body) ?? (409, "{}") })
         server.onState = { [weak self] in self?.refreshWindow() }
@@ -127,6 +131,8 @@ final class OfficeController: NSObject {
         }
         renderer.show(r)
         if !reached.isEmpty { renderer.fireworks(); for m in reached { say(m) } }
+        if !demo, case let e = r.event, OfficeRoom.room(for: e.source) == .postOffice { startMail(e) }
+        grew(r.event)
         if case .urgent(_, let e) = r {
             if let id = world.officeMessenger() { overlay.showBubble("🪧 " + e.title, on: id, seconds: 25) }
             if notifyUrgent && !demo {
@@ -161,6 +167,8 @@ final class OfficeController: NSObject {
         }
     }
     var heldCount: Int { held.count }
+    /// For `gremlet office status`: where the mail carrier is in its run.
+    var mailState: String { mail.map { "\($0.id):\($0.phase)" } ?? "none" }
 
     /// A click on the building: a letter opens its Discord message, a reminder its page, anywhere else the big window.
     func click(_ spot: OfficeRenderer.Spot) {
@@ -186,7 +194,86 @@ final class OfficeController: NSObject {
         try? office.encodedLog().write(to: OfficeController.logURL, options: .atomic)
     }
 
-    func render() { renderer.render() }
+    func render() { renderer.render(); mailTick() }
+
+    /// A letter came in: someone goes to fetch it from the post office and carries it to the far corner.
+    private func startMail(_ e: OfficeEvent) {
+        guard mail == nil, let r = renderer.rect, let scr = world.screens.first else { return }
+        guard let id = world.startMailRun(pickupX: r.x + 100 * renderer.k) else { return }
+        mail = MailRun(id: id, phase: 0, urgent: e.severity == .good || e.kind == "mention", from: e.title, link: e.link, t0: CACurrentMediaTime())
+        overlay.showBubble("✉️", on: id, seconds: 6)
+        _ = scr
+    }
+
+    private func mailTick() {
+        guard var m = mail else { return }
+        let t = CACurrentMediaTime()
+        guard let r = renderer.rect, let scr = world.screens.first else { mail = nil; return }
+        let pickup = r.x + 100 * renderer.k, corner = scr.minX + 44
+        switch m.phase {
+        case 0:   // to the post office
+            guard let d = world.mailDistance(m.id, to: pickup) else { world.endMailRun(m.id); mail = nil; return }
+            let stopped = t - m.t0 > 3 && world.creatures.first(where: { $0.id == m.id })?.activity != .walk
+            if d < 12 || stopped || t - m.t0 > 30 {
+                m.phase = 1; m.t0 = t
+                renderer.burstAtPostOffice()
+                overlay.showBubble("✉️ \(m.from)", on: m.id, seconds: 30)
+                world.mailWalk(m.id, to: corner)
+            }
+        case 1:   // carrying it to the corner (or as far as its surface goes)
+            guard let d = world.mailDistance(m.id, to: corner) else { world.endMailRun(m.id); mail = nil; return }
+            let stopped = t - m.t0 > 4 && world.creatures.first(where: { $0.id == m.id })?.activity != .walk
+            if d < 12 || stopped || t - m.t0 > 40 {
+                // Couldn't get near the corner (its window ended mid-screen): no waiting in the middle of your work.
+                if d > (scr.maxX - scr.minX) * 0.2 {
+                    overlay.showBubble("✉️ \(m.from) · click the post office to read it", on: m.id, seconds: 10)
+                    world.endMailRun(m.id); mail = nil; return
+                }
+                m.phase = 2; m.t0 = t
+                overlay.showBubble(m.urgent ? "✉️ For you: \(m.from) (click me)" : "✉️ \(m.from) · it can wait", on: m.id, seconds: m.urgent ? 60 : 12)
+            }
+        default:  // waiting with it: waving for a minute, or a nap
+            if t - m.t0 > (m.urgent ? 60 : 90) { world.endMailRun(m.id); mail = nil; return }
+            if t >= m.nextWave { m.nextWave = t + (m.urgent ? 2.0 : 30); world.mailWait(m.id, urgent: m.urgent, toward: world.cursor?.x) }
+        }
+        mail = m
+    }
+
+    // MARK: Growth (the office fills out as the work piles up)
+
+    /// Points needed for each stage: flower boxes, string lights, ivy, a gold sign, a clock tower.
+    static let levels = [20, 60, 150, 300, 600]
+    static let levelNames = ["flower boxes under the windows", "string lights along the roof", "ivy up the walls", "a gold sign over the station", "a clock tower on the roof"]
+    var points: Int {
+        get { UserDefaults.standard.object(forKey: "office.points") as? Int ?? office.log.count }
+        set { UserDefaults.standard.set(newValue, forKey: "office.points") }
+    }
+    var level: Int { Self.levels.filter { points >= $0 }.count }
+
+    /// Every event is a point (a finished Claude task three); a new stage gets fireworks and a word from the crew.
+    private func grew(_ e: OfficeEvent) {
+        guard !demo else { return }
+        let before = level
+        points += e.source == "claude" && e.kind == "done" ? 3 : 1
+        let now = level
+        guard now > before else { return }
+        UserDefaults.standard.set(now, forKey: "office.level")
+        renderer.fireworks()
+        say("The Back Office grew: \(Self.levelNames[now - 1]) 🎉")
+    }
+
+    /// Clicking the carrier opens its letter (and it goes back to its day). False if that isn't the carrier.
+    func carrierClicked(_ id: Int) -> Bool {
+        guard let m = mail, m.id == id, m.phase >= 1 else { return false }
+        mail = nil
+        world.endMailRun(id)
+        if let s = m.link, let url = URL(string: s) {
+            let app = URL(string: s.replacingOccurrences(of: "https://discord.com/", with: "discord://-/"))
+            if let app, NSWorkspace.shared.urlForApplication(toOpen: app) != nil { NSWorkspace.shared.open(app) } else { NSWorkspace.shared.open(url) }
+        } else { showOffice() }
+        office.readLetters()
+        return true
+    }
 
     @objc func showOffice() { bigWindow?.show() }
 
@@ -210,6 +297,7 @@ final class OfficeController: NSObject {
         state["reminders"] = office.reminders.suffix(4).map { String($0.title.prefix(48)) }
         state["farmGreen"] = r.farmTrades > 0 && r.farmPnl > 0; state["farmOk"] = office.farmHealthy; state["rain"] = office.badDay(now: now)
         state["report"] = report
+        state["level"] = level
         let note: [String: Any] = ["type": "office", "events": recent, "state": state]
         let key = (try? JSONSerialization.data(withJSONObject: note, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) } ?? ""
         guard key != lastMirror || now - lastMirrorAt > 300 else { return }

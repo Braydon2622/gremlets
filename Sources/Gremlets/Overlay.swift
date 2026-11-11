@@ -1916,6 +1916,7 @@ final class OverlayController {
         if world.creature(at: vec(p)) == nil, let owner = propOwner(at: vec(p)) { pressedProp = owner; return }
         if world.creature(at: vec(p)) == nil, let owner = platformOwner(at: vec(p)) { pressedPlatform = owner; return }
         guard let c = world.creature(at: vec(p)) else { return }
+        if office?.carrierClicked(c.id) == true { return }   // the mail carrier: open its letter
         pressed = c
         pressStart = vec(p)
         dragging = false

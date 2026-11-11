@@ -1,0 +1,234 @@
+import Foundation
+
+/// The Back Office (docs/plans/BACK-OFFICE.md): everything Braydon's agents and accounts are doing, as one little
+/// pixel building on the Mac. Each source is a room; real events become small animations. Step 1 is the event model,
+/// the local door (a 127.0.0.1 listener, in the app), Settings, and the building with only the Workshop room
+/// (Claude Code, from ClaudeBuddy). Read-only everywhere: the office only ever *shows* things.
+///
+/// One event shape for every source:
+///   { "source": "claude", "kind": "done", "title": "…", "detail": "…", "amount": 12.5,
+///     "severity": "info|good|warn|urgent", "link": "https://…", "at": 1731300000 }
+public struct OfficeEvent: Codable, Equatable, Sendable {
+    public enum Severity: String, Codable, Sendable, CaseIterable { case info, good, warn, urgent }
+    public var source: String
+    public var kind: String
+    public var title: String
+    public var detail: String?
+    public var amount: Double?
+    public var severity: Severity
+    public var link: String?
+    /// Unix seconds.
+    public var at: Double
+
+    public init(source: String, kind: String, title: String, detail: String? = nil, amount: Double? = nil,
+                severity: Severity = .info, link: String? = nil, at: Double) {
+        self.source = source; self.kind = kind; self.title = title; self.detail = detail; self.amount = amount
+        self.severity = severity; self.link = link; self.at = at
+    }
+
+    public enum ParseError: Error, Equatable { case notJSON, missing(String), bad(String) }
+
+    /// Reads an event a script POSTed to the door: checks the fields, trims anything long, keeps only http(s) links,
+    /// and stamps the time if it didn't say.
+    public static func parse(_ data: Data, now: Double) throws -> OfficeEvent {
+        guard data.count <= 8192, let o = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { throw ParseError.notJSON }
+        func text(_ k: String, _ max: Int) -> String? {
+            guard let s = o[k] as? String else { return nil }
+            let t = s.trimmingCharacters(in: .whitespacesAndNewlines).filter { !$0.isNewline || k == "detail" }
+            return t.isEmpty ? nil : String(t.prefix(max))
+        }
+        guard let source = text("source", 24)?.lowercased() else { throw ParseError.missing("source") }
+        guard source.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }) else { throw ParseError.bad("source") }
+        guard let title = text("title", 80) else { throw ParseError.missing("title") }
+        let kind = text("kind", 32)?.lowercased() ?? "event"
+        var severity = Severity.info
+        if let s = o["severity"] { guard let v = (s as? String).flatMap(Severity.init) else { throw ParseError.bad("severity") }; severity = v }
+        var amount: Double?
+        if let a = o["amount"] { guard let n = a as? NSNumber, n.doubleValue.isFinite else { throw ParseError.bad("amount") }; amount = n.doubleValue }
+        var link = text("link", 300)
+        if let l = link, !(l.hasPrefix("https://") || l.hasPrefix("http://")) { link = nil }
+        var at = now
+        if let a = (o["at"] as? NSNumber)?.doubleValue, a.isFinite, abs(a - now) < 7 * 86_400 { at = a }
+        return OfficeEvent(source: source, kind: kind, title: title, detail: text("detail", 280), amount: amount, severity: severity, link: link, at: at)
+    }
+
+    public func json() -> [String: Any] {
+        var o: [String: Any] = ["source": source, "kind": kind, "title": title, "severity": severity.rawValue, "at": at]
+        if let detail { o["detail"] = detail }
+        if let amount { o["amount"] = amount }
+        if let link { o["link"] = link }
+        return o
+    }
+}
+
+/// The building's rooms, each optional (switched on in Settings). Step 1 builds the Workshop; the rest come next.
+public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
+    case workshop, railroad, aquarium, postOffice, factory
+
+    public var title: String {
+        switch self {
+        case .workshop: return "Workshop"
+        case .railroad: return "Amazon Railroad"
+        case .aquarium: return "Crypto Aquarium"
+        case .postOffice: return "Discord Post Office"
+        case .factory: return "Factory"
+        }
+    }
+
+    public var blurb: String {
+        switch self {
+        case .workshop: return "Claude Code: workers at their desks while it thinks, a lantern at the door when it needs you, a flag on the roof when it's done."
+        case .railroad: return "The Azoki Market store: a train car rolls in for every sale."
+        case .aquarium: return "The trading bots, as fish (read-only)."
+        case .postOffice: return "Mentions in your own servers, carried in by a pigeon."
+        case .factory: return "n8n runs, as crates on a conveyor."
+        }
+    }
+
+    /// Built so far.
+    public var built: Bool { self == .workshop }
+
+    /// Which room an event's source belongs to.
+    public static func room(for source: String) -> OfficeRoom? {
+        switch source {
+        case "claude", "workshop": return .workshop
+        case "amazon", "railroad", "azoki": return .railroad
+        case "crypto", "aquarium", "bot", "trading": return .aquarium
+        case "discord", "postoffice": return .postOffice
+        case "n8n", "factory": return .factory
+        default: return nil
+        }
+    }
+}
+
+/// What the building does about an event (the renderer acts it out).
+public enum OfficeReaction: Equatable, Sendable {
+    /// info: a small animation in the room.
+    case animate(OfficeRoom?, OfficeEvent)
+    /// good: the animation, and a sparkle on the room.
+    case sparkle(OfficeRoom?, OfficeEvent)
+    /// warn: the room's lantern lights.
+    case lantern(OfficeRoom?, OfficeEvent)
+    /// urgent: a Gremlet walks to the edge of the screen holding a sign (and maybe a macOS notification).
+    case urgent(OfficeRoom?, OfficeEvent)
+
+    public var event: OfficeEvent {
+        switch self { case .animate(_, let e), .sparkle(_, let e), .lantern(_, let e), .urgent(_, let e): return e }
+    }
+}
+
+public final class Office {
+    public static let keepSeconds = 7 * 86_400.0
+    /// Message text (Discord) is kept no longer than this.
+    public static let textSeconds = 86_400.0
+    /// A lit lantern goes out by itself after this (unless something keeps it lit).
+    public static let lanternSeconds = 20 * 60.0
+    /// The flag stays on the roof this long after Claude finishes.
+    public static let flagSeconds = 30 * 60.0
+
+    public private(set) var log: [OfficeEvent] = []
+    public var rooms: Set<OfficeRoom> = [.workshop]
+
+    /// The Workshop: what each Claude session is doing.
+    private var claude: [String: (state: TerrariumStatus.State, project: String, since: Double)] = [:]
+    /// When each room's lantern was lit (a warn), and its last sparkle.
+    public private(set) var lanternLit: [OfficeRoom: Double] = [:]
+    public private(set) var lastDone: Double?
+
+    public init() {}
+
+    // MARK: Events
+
+    /// An event arrives (from the door, a source adapter, or Claude). Nil if its room is switched off.
+    @discardableResult
+    public func receive(_ e: OfficeEvent, now: Double) -> OfficeReaction? {
+        let room = OfficeRoom.room(for: e.source)
+        if let room, !rooms.contains(room) { return nil }
+        log.append(e)
+        prune(now: now)
+        switch e.severity {
+        case .info: return .animate(room, e)
+        case .good: return .sparkle(room, e)
+        case .warn:
+            if let room { lanternLit[room] = now }
+            return .lantern(room, e)
+        case .urgent:
+            if let room { lanternLit[room] = now }
+            return .urgent(room, e)
+        }
+    }
+
+    /// Drops what's older than a week, and message text older than a day.
+    public func prune(now: Double) {
+        log.removeAll { now - $0.at > Office.keepSeconds }
+        for i in log.indices where log[i].source == "discord" && now - log[i].at > Office.textSeconds && log[i].detail != nil {
+            log[i].detail = nil
+        }
+        for (r, t) in lanternLit where now - t > Office.lanternSeconds { lanternLit[r] = nil }
+    }
+
+    public func lanternOn(_ room: OfficeRoom, now: Double) -> Bool {
+        if room == .workshop, claude.values.contains(where: { $0.state == .waiting }) { return true }
+        return lanternLit[room].map { now - $0 <= Office.lanternSeconds } ?? false
+    }
+
+    /// Put the lantern out (it's been seen to).
+    public func douse(_ room: OfficeRoom) { lanternLit[room] = nil }
+
+    // MARK: The Workshop (Claude Code)
+
+    /// A Claude session changed state (from ClaudeBuddy): the Workshop's desks, lantern and flag follow, and changes
+    /// go in the log as Claude events.
+    @discardableResult
+    public func claudeState(session: String, project: String, state: TerrariumStatus.State?, now: Double) -> OfficeReaction? {
+        guard rooms.contains(.workshop) else { claude = [:]; return nil }
+        guard let state else { claude[session] = nil; return nil }
+        if claude[session]?.state == state { return nil }
+        claude[session] = (state, project, now)
+        switch state {
+        case .thinking:
+            return nil   // the desks fill up; not worth a log line each time
+        case .waiting:
+            return receive(OfficeEvent(source: "claude", kind: "waiting", title: "\(project): Claude needs you", severity: .warn, at: now), now: now)
+        case .done:
+            lastDone = now
+            return receive(OfficeEvent(source: "claude", kind: "done", title: "\(project): Claude is done", severity: .good, at: now), now: now)
+        }
+    }
+
+    /// Workers at their desks (Claude sessions thinking right now).
+    public var workersAtDesks: Int { claude.values.filter { $0.state == .thinking }.count }
+    public func flagUp(now: Double) -> Bool { lastDone.map { now - $0 < Office.flagSeconds } ?? false }
+
+    // MARK: The log on disk (one JSON object per line)
+
+    public func encodedLog() -> Data {
+        var out = Data()
+        for e in log { if let d = try? JSONSerialization.data(withJSONObject: e.json(), options: [.sortedKeys]) { out += d; out += Data([0x0A]) } }
+        return out
+    }
+
+    public func loadLog(_ data: Data, now: Double) {
+        log = data.split(separator: 0x0A).compactMap { try? OfficeEvent.parse(Data($0), now: now) }
+        prune(now: now)
+    }
+
+    /// Today's events (for the Settings window, and later the daily report card).
+    public func today(now: Double, calendar: Calendar = .current) -> [OfficeEvent] {
+        let start = calendar.startOfDay(for: Date(timeIntervalSince1970: now)).timeIntervalSince1970
+        return log.filter { $0.at >= start }
+    }
+
+    // MARK: Demo (`--office-demo`): fake events, so it can be filmed without real data.
+
+    public static func demoEvent(_ n: Int, now: Double) -> OfficeEvent {
+        let all: [OfficeEvent] = [
+            OfficeEvent(source: "claude", kind: "done", title: "Gremlets: Claude is done", severity: .good, at: now),
+            OfficeEvent(source: "claude", kind: "note", title: "Tests passing", detail: "217 tests, all green", severity: .info, at: now),
+            OfficeEvent(source: "claude", kind: "waiting", title: "PhotoToPart: Claude needs you", severity: .warn, at: now),
+            OfficeEvent(source: "demo", kind: "ping", title: "A script said hello", severity: .info, at: now),
+            OfficeEvent(source: "claude", kind: "error", title: "Build failed twice", detail: "Demo only", severity: .urgent, at: now),
+        ]
+        return all[((n % all.count) + all.count) % all.count]
+    }
+}

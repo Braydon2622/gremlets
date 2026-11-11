@@ -99,6 +99,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return b
     }()
 
+    /// The Back Office (docs/plans/BACK-OFFICE.md).
+    private(set) var office: OfficeController!
+
     // MARK: The Terrarium (docs/plans/TERRARIUM.md)
 
     /// What each Claude session is doing, for a Terrarium iPad on the bridge.
@@ -119,6 +122,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
         }
+        office?.claudeState(session: session, project: project, state: state, at: now)
     }
 
     @objc private func makeTerrarium() {
@@ -154,6 +158,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         overlay = OverlayController(world: world, species: species)
+        office = OfficeController(world: world, overlay: overlay)
+        overlay.office = office
         overlay.onGardenChange = { [weak self] in self?.rebuildMenu() }
         overlay.onWorkerClicked = { [weak self] c in self?.focusSession(of: c) }
         refreshEnvironment()
@@ -710,6 +716,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             st.submenu = lm
             menu.addItem(st)
         }
+        let bo = NSMenuItem(title: "Back Office…", action: #selector(OfficeController.showSettings), keyEquivalent: "")
+        bo.target = office
+        bo.toolTip = "Your AI crew and live feeds as one tiny pixel office (Settings, the local door, test events)."
+        menu.addItem(bo)
         let sb = NSMenuItem(title: "Seed Book (\(book.found)/\(PlantKind.allCases.count))", action: nil, keyEquivalent: "")
         let sbMenu = NSMenu()
         for rarity in 0...4 {
@@ -1230,6 +1240,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (409, #"{"ok":false,"error":"nobody free to fly one right now"}"#)
             }
             return (200, #"{"ok":true}"#)
+        case "office":
+            switch query["do"] ?? "status" {
+            case "selftest":
+                office.selfTest { codes in NSLog("Back Office selftest: \(codes)") }
+                return (202, #"{"ok":true,"note":"knocking; see gremlet office status in a second"}"#)
+            case "test":
+                let sev = OfficeEvent.Severity(rawValue: query["severity"] ?? "good") ?? .good
+                return office.fake(sev) ? (200, #"{"ok":true}"#) : (409, #"{"ok":false,"error":"Back Office is off"}"#)
+            case "settings":
+                office.showSettings(); return (200, #"{"ok":true}"#)
+            default:
+                let o = office.office, now = Date().timeIntervalSince1970
+                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)"}"#)
+            }
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).
             guard world.mailboxSpot != nil else { return (409, #"{"ok":false,"error":"no hanging home showing"}"#) }

@@ -58,6 +58,8 @@ final class OverlayController {
     /// The project bonsai, the ivy and ledges on Claude's windows, and the nursery.
     private(set) var bonsaiFX: BonsaiRenderer!
     private(set) var ecoFX: EcoRenderer!
+    /// The Back Office building (OfficeController sets itself here).
+    weak var office: OfficeController?
     /// Whether the linked screen is open right now (the log's hollow glows).
     var peerOnline = false
     struct ScreenRef { let frame: CGRect; let root: CALayer; let scale: CGFloat }
@@ -286,11 +288,13 @@ final class OverlayController {
         if world.compact && screens.count == 1 {
             // Full screen with just the one screen: only what shows there (cheap).
             fx.renderCompact()
+            office?.render()   // (hides itself in full screen)
             updateBubbles(alive: alive)
         } else {
             fx.render()
             bonsaiFX.render()
             ecoFX.render(peerOnline: peerOnline)
+            office?.render()
             updateBubbles(alive: alive)
             updateProps()
             if compactShown, CACurrentMediaTime() - lastCompactSweep > 0.25 { lastCompactSweep = CACurrentMediaTime(); applyCompact() }

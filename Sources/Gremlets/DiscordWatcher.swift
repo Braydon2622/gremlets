@@ -107,6 +107,10 @@ final class DiscordWatcher: NSObject, URLSessionWebSocketDelegate {
             me = user?["id"] as? String
             state = .connected((user?["username"] as? String) ?? "bot")
         case "GUILD_CREATE":
+            // No user id typed yet: the owner of the server he added the bot to is him (the bot is private).
+            if userID == nil, let owner = d["owner_id"] as? String, !owner.isEmpty {
+                UserDefaults.standard.set(owner, forKey: "discord.user")
+            }
             for c in (d["channels"] as? [[String: Any]]) ?? [] { if let id = c["id"] as? String, let n = c["name"] as? String { channels[id] = n } }
         case "MESSAGE_CREATE":
             guard let author = d["author"] as? [String: Any], (author["id"] as? String) != me, author["bot"] as? Bool != true else { return }

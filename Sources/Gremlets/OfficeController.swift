@@ -303,7 +303,7 @@ final class OfficeController: NSObject {
         let drow = NSStackView(); drow.orientation = .horizontal; drow.spacing = 6
         let tok = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 210, height: 22)); tok.placeholderString = discord.token == nil ? "Bot token" : "Bot token (saved)"
         tok.widthAnchor.constraint(equalToConstant: 210).isActive = true; tok.identifier = NSUserInterfaceItemIdentifier("discordToken")
-        let uid = NSTextField(frame: NSRect(x: 0, y: 0, width: 150, height: 22)); uid.placeholderString = "Your Discord user ID"; uid.stringValue = discord.userID ?? ""
+        let uid = NSTextField(frame: NSRect(x: 0, y: 0, width: 150, height: 22)); uid.placeholderString = "Your user ID (optional, found automatically)"; uid.stringValue = discord.userID ?? ""
         uid.widthAnchor.constraint(equalToConstant: 150).isActive = true; uid.identifier = NSUserInterfaceItemIdentifier("discordUser")
         let save = NSButton(title: "Save & Connect", target: self, action: #selector(saveDiscord(_:))); save.bezelStyle = .rounded
         drow.addArrangedSubview(tok); drow.addArrangedSubview(uid); drow.addArrangedSubview(save)

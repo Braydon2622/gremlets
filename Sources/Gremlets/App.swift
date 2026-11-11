@@ -142,6 +142,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     func applicationDidFinishLaunching(_ note: Notification) {
+        // No windows of its own, so macOS's automatic termination thought it could quietly quit it (Nov 11: it kept
+        // vanishing). It's always meant to be running.
+        ProcessInfo.processInfo.disableAutomaticTermination("Gremlets live on the desktop")
+        ProcessInfo.processInfo.disableSuddenTermination()
         // No menu bar of our own, but an Edit menu so ⌘X/⌘C/⌘V/⌘A work in text fields (Settings).
         let main = NSMenu(), editItem = NSMenuItem(), edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
@@ -1318,7 +1322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (200, String(data: data, encoding: .utf8) ?? "{}")
             default:
                 let o = office.office, now = Date().timeIntervalSince1970
-                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","roofs":"\#(world.officeRoofs.map { "\(Int($0.minX))-\(Int($0.maxX))@\(Int($0.y))" }.joined(separator: " "))","floor":"\#(world.surfaces.filter { $0.kind == .floor }.map { "\($0.ownerID):\(Int($0.y))" }.joined(separator: " "))","level":\#(office.level),"points":\#(office.points)}"#)
+                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","phone":"\#(PhoneSource.state)","roofs":"\#(world.officeRoofs.map { "\(Int($0.minX))-\(Int($0.maxX))@\(Int($0.y))" }.joined(separator: " "))","floor":"\#(world.surfaces.filter { $0.kind == .floor }.map { "\($0.ownerID):\(Int($0.y))" }.joined(separator: " "))","level":\#(office.level),"points":\#(office.points)}"#)
             }
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).

@@ -17,6 +17,9 @@ final class OfficeController: NSObject {
     private var demoN = 0, demoEventN = -1
     private(set) var lastSelfTest = ""
     private var bigWindow: OfficeWindow?
+    /// The pull adapters (the store, the bots, the projects) and the Discord listener.
+    let feeds = OfficeFeeds()
+    let discord = DiscordWatcher()
     /// Office events for a Terrarium iPad on the bridge (the app sends them, sealed).
     var onMirror: ([String: Any]) -> Void = { _ in }
     /// A Gremlet says something (the app's bubbles).
@@ -42,10 +45,10 @@ final class OfficeController: NSObject {
     }
 
     /// The local secret scripts send in X-Office-Secret (made on first run; Keychain only).
-    private lazy var secretValue: String? = Keychain.get("office.secret")
+    private lazy var secretValue: String? = Secrets.get("office.secret")
     var secret: String {
         if let s = secretValue { return s }
-        let s = NoteSeal.newSecret(); Keychain.set(s, for: "office.secret"); secretValue = s; return s
+        let s = NoteSeal.newSecret(); Secrets.set(s, for: "office.secret"); secretValue = s; return s
     }
 
     init(world: World, overlay: OverlayController) {
@@ -59,12 +62,15 @@ final class OfficeController: NSObject {
         bigWindow = OfficeWindow(office: office) { [weak self] in self?.renderer.scene() ?? OfficeScene(rooms: [], t: 0, night: false) }
         server = OfficeServer(secret: { [weak self] in self?.secret }, onEvent: { [weak self] body in self?.door(body) ?? (409, "{}") })
         server.onState = { [weak self] in self?.refreshWindow() }
+        feeds.ingest = { [weak self] e in self?.ingest(e) }
+        discord.onLetter = { [weak self] e in self?.ingest(e) }
+        discord.onState = { [weak self] in self?.refreshWindow() }
         apply()
         if demo { startDemo() }
     }
 
     private func apply() {
-        if enabled { server.start() } else { server.stop() }
+        if enabled { server.start(); feeds.start(); discord.start() } else { server.stop(); feeds.stop(); discord.stop() }
         refreshWindow()
     }
 
@@ -82,6 +88,13 @@ final class OfficeController: NSObject {
             switch err { case .notJSON: why = "send a JSON object"; case .missing(let k): why = "missing \(k)"; case .bad(let k): why = "bad \(k)" }
             return (400, #"{"ok":false,"error":"\#(why)"}"#)
         } catch { return (400, #"{"ok":false}"#) }
+    }
+
+    /// An event from a feed (or a `gremlet office pin`).
+    func ingest(_ e: OfficeEvent) {
+        guard enabled, !demo, let r = office.receive(e, now: Date().timeIntervalSince1970) else { return }
+        react(r)
+        save()
     }
 
     /// A Claude session changed state (ClaudeBuddy, via the app).
@@ -205,6 +218,7 @@ final class OfficeController: NSObject {
         case .aquarium: e = OfficeEvent(source: "crypto", kind: "position", title: "Test bot", detail: "size 1", amount: Double.random(in: -5...5), severity: .info, at: now)
         case .postOffice: e = OfficeEvent(source: "discord", kind: "mention", title: "Test letter", detail: "A fake message from Settings", severity: .info, at: now)
         case .factory: e = OfficeEvent(source: "n8n", kind: "run", title: "Test run", detail: "A fake event from Settings", severity: Bool.random() ? .good : .urgent, at: now)
+        case .board: e = OfficeEvent(source: "board", kind: "reminder", title: "Test reminder", detail: "A fake note from Settings (gremlet office clear \"Test reminder\")", severity: .info, at: now)
         }
         if let r = office.receive(e, now: now) { react(r) } else { NSSound.beep() }
     }
@@ -213,7 +227,7 @@ final class OfficeController: NSObject {
 
     @objc func showSettings() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 760), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 600, height: 900), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Back Office"
             w.isReleasedWhenClosed = false
             w.center()
@@ -277,14 +291,49 @@ final class OfficeController: NSObject {
         let notify = NSButton(checkboxWithTitle: "Also send a macOS notification for urgent events", target: self, action: #selector(toggleNotify(_:)))
         notify.state = notifyUrgent ? .on : .off
         stack.addArrangedSubview(notify)
+        stack.addArrangedSubview(label("Discord (Post Office)", bold: true))
+        let dstate: String
+        switch discord.state {
+        case .off: dstate = discord.token == nil ? "Not set up yet: paste your bot's token below." : "Off."
+        case .connecting: dstate = "Connecting…"
+        case .connected(let n): dstate = "Listening as \(n) (never posts)."
+        case .failed(let why): dstate = "Not connected: \(why)"
+        }
+        stack.addArrangedSubview(label(dstate, small: true, color: { if case .connected = discord.state { return .systemGreen }; return .secondaryLabelColor }()))
+        let drow = NSStackView(); drow.orientation = .horizontal; drow.spacing = 6
+        let tok = NSSecureTextField(frame: NSRect(x: 0, y: 0, width: 210, height: 22)); tok.placeholderString = discord.token == nil ? "Bot token" : "Bot token (saved)"
+        tok.widthAnchor.constraint(equalToConstant: 210).isActive = true; tok.identifier = NSUserInterfaceItemIdentifier("discordToken")
+        let uid = NSTextField(frame: NSRect(x: 0, y: 0, width: 150, height: 22)); uid.placeholderString = "Your Discord user ID"; uid.stringValue = discord.userID ?? ""
+        uid.widthAnchor.constraint(equalToConstant: 150).isActive = true; uid.identifier = NSUserInterfaceItemIdentifier("discordUser")
+        let save = NSButton(title: "Save & Connect", target: self, action: #selector(saveDiscord(_:))); save.bezelStyle = .rounded
+        drow.addArrangedSubview(tok); drow.addArrangedSubview(uid); drow.addArrangedSubview(save)
+        stack.addArrangedSubview(drow)
+        let every = NSButton(checkboxWithTitle: "Every message in my servers (not only mentions of me and DMs)", target: self, action: #selector(toggleEverything(_:)))
+        every.state = discord.everything ? .on : .off
+        stack.addArrangedSubview(every)
+        stack.addArrangedSubview(label("Make the bot: discord.com/developers → New Application → Bot → Reset Token (copy it) and switch on Message Content Intent → OAuth2 → URL Generator: scope \"bot\", permission \"Read Message History\" + \"View Channels\" → open the link and add it to your server. Your user ID: Discord Settings → Advanced → Developer Mode on, then right-click your name → Copy User ID.", small: true, color: .secondaryLabelColor))
         stack.addArrangedSubview(label("Keys", bold: true))
-        stack.addArrangedSubview(label("None stored. Every room listens at the door, so your own scripts can report without a key. The Railroad and the Aquarium will connect to your existing store and bot projects (read-only); the Post Office needs a Discord bot you create and add to your own servers. Any key goes in the Keychain, typed by you.", small: true, color: .secondaryLabelColor))
+        stack.addArrangedSubview(label("Connected, read-only: the Railroad reads ~/Desktop/amazon listings/system/data (sales and orders), the Aquarium reads the crypto bot's snapshot and PredictionBot's database, the Notice Board reads every project's STATUS.md. No keys needed for those; the Discord token is the only one, kept in a private file on this Mac (not in the repo).", small: true, color: .secondaryLabelColor))
         let today = office.today(now: Date().timeIntervalSince1970)
         stack.addArrangedSubview(label("Today: \(today.count) event\(today.count == 1 ? "" : "s") · kept 7 days" + (demo ? " · demo mode (nothing saved)" : ""), small: true, color: .secondaryLabelColor))
         w.contentView = stack
     }
 
     @objc private func toggleOn(_ b: NSButton) { enabled = b.state == .on }
+    @objc private func toggleEverything(_ b: NSButton) { UserDefaults.standard.set(b.state == .on, forKey: "discord.everything") }
+    @objc private func saveDiscord(_ sender: NSButton) {
+        func field(_ id: String) -> NSTextField? {
+            var stack: [NSView] = [window?.contentView].compactMap { $0 }
+            while let v = stack.popLast() { if let f = v as? NSTextField, f.identifier?.rawValue == id { return f }; stack += v.subviews }
+            return nil
+        }
+        let tok = field("discordToken")?.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let uid = field("discordUser")?.stringValue.filter(\.isNumber) ?? ""
+        if !tok.isEmpty { Secrets.set(tok, for: "discord.token") }
+        UserDefaults.standard.set(uid, forKey: "discord.user")
+        discord.stop(); if enabled { discord.start() }
+        refreshWindow()
+    }
     @objc private func toggleNotify(_ b: NSButton) { notifyUrgent = b.state == .on }
     @objc private func toggleRoom(_ b: NSButton) {
         guard let room = OfficeRoom(rawValue: b.identifier?.rawValue ?? "") else { return }
@@ -295,7 +344,7 @@ final class OfficeController: NSObject {
         NSPasteboard.general.clearContents(); NSPasteboard.general.setString(secret, forType: .string)
     }
     @objc private func newSecret() {
-        let s = NoteSeal.newSecret(); Keychain.set(s, for: "office.secret"); secretValue = s
+        let s = NoteSeal.newSecret(); Secrets.set(s, for: "office.secret"); secretValue = s
         copySecret()
         refreshWindow()
     }

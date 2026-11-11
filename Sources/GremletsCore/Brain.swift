@@ -212,6 +212,7 @@ struct Brain {
         world.patchChoices(for: c, add: add)
         world.lanternChoices(for: c, add: add)
         world.seasonChoices(for: c, add: add)
+        world.skyChoices(for: c, add: add)
         return choices
     }
 

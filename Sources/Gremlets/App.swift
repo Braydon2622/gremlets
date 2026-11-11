@@ -1264,9 +1264,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 office.saveReport(); return (200, #"{"ok":true}"#)
             case "demo":
                 let on = office.toggleDemo(); return (200, #"{"ok":true,"demo":\#(on)}"#)
+            case "sync":
+                office.feeds.now(); return (200, #"{"ok":true}"#)
+            case "pin", "clear", "update":
+                // From a Claude session (or a script on this Mac): a note on the Notice Board.
+                let title = Self.decoded(query["title"] ?? "").trimmingCharacters(in: .whitespaces)
+                guard !title.isEmpty else { return (400, #"{"ok":false,"error":"title= please"}"#) }
+                let kind = query["do"] == "pin" ? "reminder" : query["do"] == "clear" ? "cleared" : "updated"
+                let link = Self.decoded(query["link"] ?? "")
+                let detail = Self.decoded(query["detail"] ?? "")
+                office.ingest(OfficeEvent(source: "board", kind: kind, title: String(title.prefix(80)), detail: detail.isEmpty ? nil : String(detail.prefix(200)),
+                                          severity: kind == "reminder" ? .warn : .info, link: link.hasPrefix("https://") ? link : nil, at: Date().timeIntervalSince1970))
+                return (200, #"{"ok":true}"#)
+            case "board":
+                let notes = office.office.notes.map { ["title": $0.title, "reminder": $0.reminder, "detail": $0.detail ?? ""] as [String: Any] }
+                let data = (try? JSONSerialization.data(withJSONObject: ["ok": true, "notes": notes])) ?? Data()
+                return (200, String(data: data, encoding: .utf8) ?? "{}")
             default:
                 let o = office.office, now = Date().timeIntervalSince1970
-                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)"}"#)
+                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)"}"#)
             }
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).
@@ -1679,6 +1695,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Anniversaries: a flower crown all day, and a line in the scrapbook.
         if Int(CACurrentMediaTime()) % 20 == 0 {
             let crowned = Set(world.creatures.filter { bonds.isAnniversary($0.species.id) }.map(\.id))
+            world.birthdayIDs = crowned
             for c in world.creatures where crowned.contains(c.id) && !world.crowned.contains(c.id) {
                 let line = "\(c.species.name): \(bonds.daysTogether(c.species.id)) days together"
                 if !(dayLog[Date()].anniversaries ?? []).contains(line) {
@@ -2311,7 +2328,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Ours carry our id; a visitor carries its own home's, so it's recognised there as coming home.
         let owner = guests.removeValue(forKey: c.id) ?? bridge.owner
         guestSince[c.id] = nil
-        bridge.cross(["type": "walk", "species": c.species.id, "y": y, "vx": Int(c.vel.x), "vy": Int(c.vel.y), "air": air, "owner": owner])
+        var note: [String: Any] = ["type": "walk", "species": c.species.id, "y": y, "vx": Int(c.vel.x), "vy": Int(c.vel.y), "air": air, "owner": owner]
+        // Off to a friend's Mac with something from the pantry now and then: a gift from the patch.
+        if bridge.peerIsMac, owner == bridge.owner, world.pantry >= 2, Double.random(in: 0...1) < 0.5 {
+            world.pantry -= 1
+            note["gift"] = (world.seedTin.randomElement() ?? .carrot).rawValue
+            saveMoss()
+        }
+        bridge.cross(note)
         let wasGuest = owner != bridge.owner
         let edgeX = (world.door ?? 1) > 0 ? main.maxX - 14 : main.minX + 14
         overlay.sparkle(at: Vec2(edgeX, c.pos.y + c.size.y * 0.5))
@@ -2378,6 +2402,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             world.postcard = (bridge.peerIsMac ? "a friend's Mac" : "your iPad", w.species)
         }
         // (or a visitor arriving from a friend's Mac: a guest, sent home with its own tag when it leaves).
+        // A friend's Gremlet brought something from their patch: into the pantry with it.
+        if let gift = w.gift, let o = w.owner, o != bridge.owner, world.pantry < World.pantryMax {
+            world.pantry += 1
+            saveMoss()
+            let emoji = ["carrot": "🥕", "radish": "🌱", "peas": "🫛", "strawberry": "🍓", "pumpkin": "🎃", "tomato": "🍅"][gift] ?? "🧺"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.overlay.showBubble("A gift from my patch: \(gift) \(emoji)", on: c.id, seconds: 3.5) }
+        }
         if let o = w.owner, o != bridge.owner {
             guests[c.id] = o
             guestSince[c.id] = CACurrentMediaTime()

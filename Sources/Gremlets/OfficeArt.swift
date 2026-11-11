@@ -20,6 +20,8 @@ struct OfficeScene {
     // Factory: crates on the belt (x in art px, ok?), the last stamp (true green, false smoke), its lantern.
     var crates: [(x: Double, ok: Bool)] = []
     var factoryLantern = false
+    // Notice Board: reminders (yellow) and updates (blue), newest last.
+    var notes: [Bool] = []
 }
 
 /// Pixel art for the Back Office: one building (120 × 78 art pixels), two floors and a mossy roof. Ground floor: the
@@ -27,7 +29,7 @@ struct OfficeScene {
 /// conveyor with crates, a stamp, a chimney). Upstairs: the Workshop (desks), the Aquarium (a tank of fish) and the
 /// Post Office (pigeonholes and a mailbox). A room that's switched off has its windows boarded up.
 enum OfficeArt {
-    static let width = 120, height = 78
+    static let width = 138, height = 78
 
     static func building(_ s: OfficeScene) -> CGImage {
         var cv = PixelCanvas(width, height)
@@ -148,6 +150,18 @@ enum OfficeArt {
             cv.set(px + 1, py - (wing ? 0 : 3), 0x7A808A); cv.set(px - 2, py - 1, 0xF2B640)
             if s.pigeon != nil { cv.rect(px + 1, py - 4, 2, 1, 0xFFFFFF) }
         } else { boarded(&cv, 82, 36, 34, 20) }
+        // ---- Notice Board (outside, by the post office): a cork board on two posts under a little moss roof.
+        if s.rooms.contains(.board) {
+            cv.rect(123, 0, 1, 40, 0x6B4428); cv.rect(135, 0, 1, 40, 0x6B4428)
+            cv.rect(121, 16, 17, 22, 0x6B4428); cv.rect(122, 17, 15, 20, 0xC8965A)
+            for x in stride(from: 123, to: 137, by: 3) { for y in stride(from: 18, to: 37, by: 4) { cv.set(x, y, 0xB0804A) } }
+            for (i, r) in s.notes.suffix(15).enumerated() {
+                let x = 123 + (i % 3) * 5, y = 33 - (i / 3) * 4
+                cv.rect(x, y, 4, 3, r ? 0xFFE45C : 0xBFE6FA); cv.set(x + 1, y + 2, r ? 0xE0453A : 0x3F8CC9)
+                cv.set(x + 1, y, r ? 0xD8B83A : 0x8FB8D8); cv.set(x + 2, y + 1, r ? 0xD8B83A : 0x8FB8D8)
+            }
+            for (i, y) in (38...40).enumerated() { cv.rect(120 + i, y, 18 - 2 * i, 1, i % 2 == 0 ? 0x6CC04A : 0x4C8A3A) }
+        }
         _ = ink
         cv.outline(0.72)
         return cv.image
@@ -172,7 +186,7 @@ enum OfficeArt {
     }
 
     /// Hovering the building: today at a glance, and the letters (sender and first line only).
-    static func summary(_ r: Office.Report, letters: [Office.Letter], rooms: Set<OfficeRoom>, scale: CGFloat) -> CGImage? {
+    static func summary(_ r: Office.Report, letters: [Office.Letter], board: [Office.Note] = [], rooms: Set<OfficeRoom>, scale: CGFloat) -> CGImage? {
         var lines: [(String, String?)] = []
         var dots: [OfficeEvent.Severity] = []
         func money(_ v: Double) -> String { (v < 0 ? "-" : "") + String(format: "$%.2f", abs(v)) }
@@ -182,6 +196,10 @@ enum OfficeArt {
         if rooms.contains(.postOffice) {
             lines.append(("Post Office", letters.isEmpty ? "no letters" : "\(letters.count) letter\(letters.count == 1 ? "" : "s")")); dots.append(.info)
             for l in letters.suffix(3).reversed() { lines.append(("  ✉︎ " + l.from, l.line)); dots.append(l.read ? .info : .good) }
+        }
+        if rooms.contains(.board) {
+            lines.append(("Notice Board", "\(r.reminders) reminder\(r.reminders == 1 ? "" : "s") · \(r.updates) update\(r.updates == 1 ? "" : "s")")); dots.append(r.reminders > 0 ? .warn : .info)
+            for n in board.suffix(4).reversed() { lines.append(((n.reminder ? "  📌 " : "  ✦ ") + n.title, n.detail)); dots.append(n.reminder ? .warn : .info) }
         }
         if rooms.contains(.factory) { lines.append(("Factory", "\(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : ""))); dots.append(r.runsFailed > 0 ? .urgent : .good) }
         return paper(lines: lines, dots: dots, header: "Today in the Back Office", scale: scale, maxWidth: 300)

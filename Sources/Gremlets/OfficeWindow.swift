@@ -20,25 +20,26 @@ final class OfficeWindow: NSObject, NSWindowDelegate {
         if window == nil {
             let k = 5.0
             let artW = Double(OfficeArt.width) * k, artH = Double(OfficeArt.height) * k
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: artW + 300, height: artH + 40), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
+            let H = 640.0
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: artW + 300, height: H), styleMask: [.titled, .closable, .miniaturizable], backing: .buffered, defer: false)
             w.title = "Back Office"
             w.isReleasedWhenClosed = false
             w.delegate = self
             let root = NSView(frame: w.contentRect(forFrameRect: w.frame))
             root.wantsLayer = true
             root.layer?.backgroundColor = NSColor(red: 0.93, green: 0.95, blue: 0.97, alpha: 1).cgColor
-            let host = NSView(frame: NSRect(x: 20, y: 20, width: artW, height: artH))
+            let host = NSView(frame: NSRect(x: 20, y: (H - artH) / 2, width: artW, height: artH))
             host.wantsLayer = true
             let l = CALayer(); l.frame = host.bounds; l.magnificationFilter = .nearest; l.actions = ["contents": NSNull()]
             host.layer?.addSublayer(l)
             art = l
             root.addSubview(host)
             let sum = NSTextField(wrappingLabelWithString: "")
-            sum.frame = NSRect(x: artW + 36, y: artH - 210, width: 250, height: 220)
+            sum.frame = NSRect(x: artW + 36, y: H - 330, width: 250, height: 316)
             sum.font = .systemFont(ofSize: 12); sum.textColor = NSColor(red: 0.2, green: 0.25, blue: 0.22, alpha: 1)
             root.addSubview(sum); summary = sum
             let fd = NSTextField(wrappingLabelWithString: "")
-            fd.frame = NSRect(x: artW + 36, y: 20, width: 250, height: artH - 240)
+            fd.frame = NSRect(x: artW + 36, y: 20, width: 250, height: H - 360)
             fd.font = .systemFont(ofSize: 11); fd.textColor = NSColor(red: 0.35, green: 0.38, blue: 0.36, alpha: 1)
             root.addSubview(fd); feed = fd
             w.contentView = root
@@ -66,6 +67,10 @@ final class OfficeWindow: NSObject, NSWindowDelegate {
         if office.rooms.contains(.railroad) { lines.append("🚂 Railroad: \(r.sales) sale\(r.sales == 1 ? "" : "s") · \(money(r.salesTotal))" + (office.signalOn(now: now) ? " · 🔴 a listing needs a look" : "")) }
         if office.rooms.contains(.aquarium) { lines.append("🐟 Aquarium: \(r.bots) bot\(r.bots == 1 ? "" : "s") · \(money(r.pnl))" + (r.botTrouble > 0 ? " · \(r.botTrouble) paused or erroring" : "")) }
         if office.rooms.contains(.postOffice) { lines.append("🕊 Post Office: \(office.letters.count) letter\(office.letters.count == 1 ? "" : "s")") }
+        if office.rooms.contains(.board) {
+            lines.append("📌 Notice Board: \(r.reminders) reminder\(r.reminders == 1 ? "" : "s") · \(r.updates) update\(r.updates == 1 ? "" : "s")")
+            for n in office.notes.suffix(5).reversed() { lines.append("   " + (n.reminder ? "• " : "✦ ") + n.title) }
+        }
         if office.rooms.contains(.factory) { lines.append("🏭 Factory: \(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : "")) }
         summary?.stringValue = lines.joined(separator: "\n")
         let f = DateFormatter(); f.dateFormat = "h:mm a"

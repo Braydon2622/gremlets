@@ -63,7 +63,7 @@ public struct OfficeEvent: Codable, Equatable, Sendable {
 
 /// The building's rooms, each optional (switched on in Settings). Step 1 builds the Workshop; the rest come next.
 public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
-    case workshop, railroad, aquarium, postOffice, factory
+    case workshop, railroad, aquarium, postOffice, factory, board
 
     public var title: String {
         switch self {
@@ -72,6 +72,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .aquarium: return "Crypto Aquarium"
         case .postOffice: return "Discord Post Office"
         case .factory: return "Factory"
+        case .board: return "Notice Board"
         }
     }
 
@@ -82,6 +83,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .aquarium: return "The trading bots, as fish (read-only)."
         case .postOffice: return "Mentions in your own servers, carried in by a pigeon."
         case .factory: return "n8n runs, as crates on a conveyor."
+        case .board: return "Your projects and pinned Claude pages: updates and reminders, pinned to a cork board."
         }
     }
 
@@ -96,6 +98,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .aquarium: return #"{"source":"crypto","kind":"position","title":"BTC bot","amount":-3.2,"detail":"size 0.4"}  · kinds "paused", "resumed", "error", "ok", "closed""#
         case .postOffice: return #"{"source":"discord","kind":"mention","title":"Sam in #general","detail":"first line only"}  (text kept 24 hours)"#
         case .factory: return #"{"source":"n8n","kind":"run","title":"Nightly sync","severity":"good"}  · severity "urgent" for a failed run"#
+        case .board: return #"Automatic for your projects' STATUS.md. {"source":"board","kind":"reminder","title":"…","link":"https://…"} · kind "updated" (48 h) · kind "cleared" takes it down"#
         }
     }
 
@@ -107,6 +110,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case "crypto", "aquarium", "bot", "trading": return .aquarium
         case "discord", "postoffice": return .postOffice
         case "n8n", "factory": return .factory
+        case "board", "projects", "artifacts", "reminder": return .board
         default: return nil
         }
     }
@@ -165,6 +169,16 @@ public final class Office {
     public private(set) var letters: [Letter] = []
     /// Crates still to go down the conveyor (true: it went fine).
     public private(set) var crates: [Bool] = []
+    /// The Notice Board: reminders (until cleared, at most two weeks) and updates (two days), one per title.
+    public struct Note: Equatable, Sendable {
+        public var title: String
+        public var detail: String?
+        public var link: String?
+        public var reminder: Bool
+        public var at: Double
+    }
+    public private(set) var notes: [Note] = []
+    public var reminders: [Note] { notes.filter(\.reminder) }
 
     public init() {}
 
@@ -192,11 +206,13 @@ public final class Office {
             case "resumed": f.paused = false
             case "error": f.error = true
             case "ok": f.error = false
-            default:
+            case "position", "pnl":
                 if let a = e.amount { f.pnl = a }
                 if let d = e.detail, let r = d.range(of: #"size\s*([0-9.]+)"#, options: .regularExpression),
                    let v = Double(d[r].split(whereSeparator: { $0 == " " || $0 == "\t" }).last ?? "") { f.size = v }
                 else if let a = e.amount { f.size = max(0.5, min(3, abs(a) / 10 + 0.5)) }
+            default:
+                guard fish[name] != nil else { return }   // a trade or a note: news, not a new fish
             }
             f.at = now
             fish[name] = f
@@ -207,6 +223,12 @@ public final class Office {
         case .factory:
             crates.append(e.severity != .urgent && e.severity != .warn)
             if crates.count > 8 { crates.removeFirst(crates.count - 8) }
+        case .board:
+            let key = e.title.trimmingCharacters(in: .whitespaces)
+            if e.kind == "cleared" || e.kind == "done" { notes.removeAll { $0.title.trimmingCharacters(in: .whitespaces) == key }; return }
+            let n = Note(title: e.title, detail: e.detail, link: e.link, reminder: e.kind == "reminder", at: e.at)
+            if let i = notes.firstIndex(where: { $0.title == e.title }) { notes[i] = n } else { notes.append(n) }
+            if notes.count > 24 { notes.removeFirst(notes.count - 24) }
         default: break
         }
     }
@@ -218,6 +240,7 @@ public final class Office {
         public var messages = 0
         public var claudeDone = 0
         public var runs = 0, runsFailed = 0
+        public var reminders = 0, updates = 0
         public var events = 0
     }
 
@@ -238,6 +261,8 @@ public final class Office {
         r.bots = fish.count
         r.pnl = fish.values.reduce(0) { $0 + $1.pnl }
         r.botTrouble = fish.values.filter { $0.error || $0.paused }.count
+        r.reminders = notes.filter(\.reminder).count
+        r.updates = notes.filter { !$0.reminder }.count
         return r
     }
 
@@ -270,6 +295,7 @@ public final class Office {
             log[i].detail = nil
         }
         letters.removeAll { now - $0.at > Office.textSeconds }
+        notes.removeAll { now - $0.at > ($0.reminder ? 14 : 2) * 86_400 }
         for (r, t) in lanternLit where now - t > Office.lanternSeconds { lanternLit[r] = nil }
     }
 
@@ -318,7 +344,7 @@ public final class Office {
     /// the signal. (No trains or crates to animate for old news.)
     public func loadLog(_ data: Data, now: Double) {
         log = data.split(separator: 0x0A).compactMap { try? OfficeEvent.parse(Data($0), now: now) }
-        fish = [:]; letters = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil
+        fish = [:]; letters = []; notes = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil
         for e in log { track(e, room: OfficeRoom.room(for: e.source), now: e.at) }
         trains = []; crates = []
         prune(now: now)

@@ -37,7 +37,9 @@
 #   gremlet jar                  fireflies in the jar on the rain barrel now
 #   gremlet seeds                seeds from a friend for the vegetable patch now
 #   gremlet morningcard          yesterday's postcard in the mailbox now
-#   gremlet office [status|open|report|demo|test [info|good|warn|urgent]|selftest|settings]   the Back Office
+#   gremlet office [status|open|report|demo|sync|board|test [info|good|warn|urgent]|selftest|settings]   the Back Office
+#   gremlet office pin "title" ["detail"] ["https://link"]   a reminder on the Notice Board (clear "title" takes it down;
+#                                                       update "title" … posts an update for two days)
 #   gremlet nudge                the hanging home swings; whoever's inside comes out to wave
 #   gremlet pantry [n]           what's in the pantry (or set it, 0-6), the care points, the house's stage
 #   gremlet ask [idea] [name]    what the right-click menu does: with no idea, lists what each could do now
@@ -108,6 +110,7 @@ case "${1:-}" in
   morningcard) call morningcard; echo ;;
   office)  case "${2:-status}" in
              test) call "office?do=test&severity=${3:-good}" ;;
+             pin|clear|update) curl -s -m 3 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=$2" --data-urlencode "title=${3:-}" --data-urlencode "detail=${4:-}" --data-urlencode "link=${5:-}" "${URL}/office" ;;
              *) call "office?do=${2:-status}" ;;
            esac; echo ;;
   nudge)   call nudge; echo ;;

@@ -13,7 +13,7 @@ final class OfficeRenderer {
     let world: World
     let office: Office
     var visible: () -> Bool = { true }
-    static let k = 2.0
+    static let k = 1.8   // (10% smaller than 2×, Braydon Nov 10)
     private var layer: CALayer?
     private var glows: [CAGradientLayer] = []
     private var card: CALayer?
@@ -81,6 +81,7 @@ final class OfficeRenderer {
         s.crates = crates.map { (x: 76 + 32 * min(1, (t - $0.t0) / 5), ok: $0.ok) }
         crates.removeAll { t - $0.t0 > 7 }
         s.factoryLantern = office.lanternOn(.factory, now: now) || t - factoryFailAt < 60
+        s.notes = office.notes.map(\.reminder)
         return s
     }
 
@@ -150,9 +151,9 @@ final class OfficeRenderer {
         if hoverSince == nil { hoverSince = t }
         guard t - (hoverSince ?? t) > 0.35 else { return }
         let rep = office.report(now: now)
-        let k = "\(rep)\(office.letters.count)\(office.unreadLetters)"
+        let k = "\(rep)\(office.letters.count)\(office.unreadLetters)\(office.notes.count)"
         let scale = overlay.screenRefs[si].scale
-        if summary == nil || k != summaryKey, let img = OfficeArt.summary(rep, letters: office.letters, rooms: office.rooms, scale: scale) {
+        if summary == nil || k != summaryKey, let img = OfficeArt.summary(rep, letters: office.letters, board: office.notes, rooms: office.rooms, scale: scale) {
             let c = summary ?? CALayer()
             c.zPosition = 1.61; c.anchorPoint = CGPoint(x: 1, y: 0); c.actions = ["position": NSNull(), "contents": NSNull(), "bounds": NSNull()]
             c.contents = img
@@ -187,6 +188,7 @@ final class OfficeRenderer {
             case .aquarium: at = CGPoint(x: pt.x + 60 * Self.k, y: pt.y + 50 * Self.k)
             case .factory: at = CGPoint(x: pt.x + 96 * Self.k, y: pt.y + 16 * Self.k)
             case .postOffice: at = CGPoint(x: pt.x + 100 * Self.k, y: pt.y + 50 * Self.k)
+            case .board: at = CGPoint(x: pt.x + 129 * Self.k, y: pt.y + 30 * Self.k)
             default: at = CGPoint(x: pt.x + 20 * Self.k, y: pt.y + 50 * Self.k)
             }
             overlay.burst([Effects.sparkle, Effects.smallStar], si: si, at: at, count: 6, dx: -30...30, dy: 4...30, duration: 1.0, stagger: 0.08)

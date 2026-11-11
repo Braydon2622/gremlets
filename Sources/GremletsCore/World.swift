@@ -277,6 +277,9 @@ public final class World {
     var nextLanternID = 0, nextLanternAt = 0.0, nextPatchAt = 30.0
     /// Seasons on the porch, the firefly jar and the seed tin (Seasons.swift).
     public var porchLeaves = 0.0, roofSnow = 0.0
+    /// Gremlets whose anniversary with Braydon is today (the app sets it): bunting and a cake on the porch.
+    public var birthdayIDs: Set<Int> = []
+    var nextStargazeAt = 0.0
     public var fireflyJar = 0
     public internal(set) var seedTin: [PatchPlot.Crop] = PatchPlot.Crop.home
     var nextSweepAt = 60.0

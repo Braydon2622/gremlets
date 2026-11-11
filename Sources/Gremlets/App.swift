@@ -169,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlay.office = office
         office.onMirror = { [weak self] note in self?.bridge.sendOffice(note) }
         office.say = { [weak self] text in if let self, let id = self.world.say() { self.overlay.showBubble(text, on: id, seconds: 8) } }
+        office.quiet = { [weak self] in guard let self else { return false }; return self.focus.isFocusing || self.presence.isHidden }
         office.postStandup = { [weak self] text in
             guard let self else { return }
             self.world.post(Postcard(project: "Back Office", text: text, at: Date().timeIntervalSince1970))
@@ -1298,6 +1299,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard world.mailboxSpot != nil else { return (409, #"{"ok":false,"error":"no hanging home showing"}"#) }
                 guard let text = office.standupNow() else { return (404, #"{"ok":false,"error":"nothing happened yesterday"}"#) }
                 return (200, #"{"ok":true,"text":"\#(text.replacingOccurrences(of: "\"", with: "'"))"}"#)
+            case "rain":
+                office.renderer.previewRainUntil = CACurrentMediaTime() + 20; return (200, #"{"ok":true}"#)
             case "lap":
                 office.renderer.runLap(Double(query["pnl"] ?? "") ?? 40); return (200, #"{"ok":true}"#)
             case "fireworks":
@@ -1697,6 +1700,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         updatePresence()
         if world.userActive { postMorningCard() }
         office?.housekeeping()
+        office?.checkQuiet()
         if terrariumBoard.prune(now: Date().timeIntervalSince1970) { bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json()) }
         // Where each one spends its time (for its favourite spot); out of full screen only, so it's their own choice.
         if !world.compact && !presence.isHidden {

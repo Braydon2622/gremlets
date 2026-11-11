@@ -124,8 +124,10 @@ final class DiscordWatcher: NSObject, URLSessionWebSocketDelegate {
             let place = dm ? "a direct message" : channels[(d["channel_id"] as? String) ?? ""].map { "#\($0)" } ?? "a channel"
             let content = (d["content"] as? String) ?? ""
             let line = content.split(separator: "\n").first.map { String($0.prefix(120)) }
+            // Where it is, so clicking the letter opens that message in Discord.
+            let link = (d["channel_id"] as? String).map { ch in "https://discord.com/channels/\((d["guild_id"] as? String) ?? "@me")/\(ch)" + ((d["id"] as? String).map { "/\($0)" } ?? "") }
             onLetter(OfficeEvent(source: "discord", kind: forHim || dm ? "mention" : "message", title: "\(who) in \(place)",
-                                 detail: line?.isEmpty == false ? line : nil, severity: forHim || dm ? .good : .info, at: Date().timeIntervalSince1970))
+                                 detail: line?.isEmpty == false ? line : nil, severity: forHim || dm ? .good : .info, link: link, at: Date().timeIntervalSince1970))
         default: break
         }
     }

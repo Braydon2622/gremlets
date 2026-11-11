@@ -26,6 +26,8 @@ struct OfficeScene {
     var racer: (u: Double, green: Bool)?
     var farmGreen = false
     var farmHealthy = true
+    /// A red day: a Gremlet sits on the notice board's roof under an umbrella.
+    var rain = false
 }
 
 /// Pixel art for the Back Office: one building (120 × 78 art pixels), two floors and a mossy roof. Ground floor: the
@@ -165,6 +167,12 @@ enum OfficeArt {
                 cv.set(x + 1, y, r ? 0xD8B83A : 0x8FB8D8); cv.set(x + 2, y + 1, r ? 0xD8B83A : 0x8FB8D8)
             }
             for (i, y) in (38...40).enumerated() { cv.rect(120 + i, y, 18 - 2 * i, 1, i % 2 == 0 ? 0x6CC04A : 0x4C8A3A) }
+            if s.rain {   // keeping you company under a leaf umbrella
+                let bob = Int(s.t * 1.5) % 2
+                cv.rect(127, 41, 5, 4, 0x8BD66A); cv.set(128, 43, 0x2A1A10); cv.set(130, 43, 0x2A1A10); cv.rect(127, 41, 5, 1, 0x5E9E46)
+                cv.rect(129, 45, 1, 5 + bob, 0x6B4428)
+                for (i, w) in [11, 9, 5].enumerated() { cv.rect(129 - w / 2, 50 + bob + i, w, 1, i == 0 ? 0x3F9A4A : 0x5FBF5A) }
+            }
         }
         // ---- Farm Racetrack (on the roof, between the flagpole and the pigeon loft): a little oval with a kerb.
         if s.rooms.contains(.farm) {
@@ -191,6 +199,18 @@ enum OfficeArt {
         }
         _ = ink
         cv.outline(0.72)
+        return cv.image
+    }
+
+    /// The storm cloud that hangs over the building on a red day (64 × 18).
+    static func cloud(_ t: Double) -> CGImage {
+        var cv = PixelCanvas(64, 18)
+        let drift = sin(t * 0.4) * 1.5
+        for (cx, cy, r) in [(12.0, 7.0, 6.5), (24, 10, 8.5), (38, 10, 9), (51, 7, 7)] {
+            cv.blob(cx + drift, cy, r, r * 0.75, base: 0x8C93A3, light: 0xAEB4C2, shade: 0x6A7182)
+        }
+        cv.rect(6, 1, 52, 4, 0x6A7182)
+        cv.outline(0.7)
         return cv.image
     }
 

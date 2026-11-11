@@ -29,6 +29,12 @@ final class OfficeRenderer {
     private var factoryFailAt = -1e9
     private var nextSmoke = 0.0
     private var lap: (pnl: Double, t0: Double)?
+    private var cloud: CALayer?
+    private var cloudKey = -1
+    private var nextDrop = 0.0
+    private var paradeUntil = 0.0
+    /// `gremlet office rain`: the red-day cloud for 20 seconds.
+    var previewRainUntil = 0.0
     static let lapSeconds = 3.0, laps = 2.0
 
     init(overlay: OverlayController, world: World, office: Office) { self.overlay = overlay; self.world = world; self.office = office }
@@ -57,6 +63,7 @@ final class OfficeRenderer {
 
     private func hide() {
         layer?.removeFromSuperlayer(); layer = nil
+        cloud?.removeFromSuperlayer(); cloud = nil
         for g in glows { g.removeFromSuperlayer() }
         glows = []
         card?.removeFromSuperlayer(); card = nil
@@ -90,6 +97,7 @@ final class OfficeRenderer {
         }
         s.farmGreen = r.farmTrades > 0 && r.farmPnl > 0
         s.farmHealthy = office.farmHealthy
+        s.rain = office.badDay(now: now) || t < previewRainUntil
         return s
     }
 
@@ -104,7 +112,7 @@ final class OfficeRenderer {
         attach(l, si)
         // Redrawn a few times a second while anything moves (the fish always do), otherwise only on a change.
         let s = scene(now: now, t: t)
-        let moving = !s.fish.isEmpty || s.racer != nil || s.car != nil || s.pigeon != nil || !s.crates.isEmpty || s.workers > 0
+        let moving = !s.fish.isEmpty || s.rain || s.racer != nil || s.car != nil || s.pigeon != nil || !s.crates.isEmpty || s.workers > 0
         let k = moving ? "m\(Int(t * 8))" : "\(s.workers)\(s.lantern)\(s.flag)\(s.cargo)\(s.signalRed)\(s.letters)\(s.unread)\(s.night)\(s.rooms.count)\(s.factoryLantern)\(s.farmGreen)\(s.farmHealthy)"
         if k != key {
             let img = OfficeArt.building(s)
@@ -130,6 +138,24 @@ final class OfficeRenderer {
             g.position = CGPoint(x: pt.x + ax * Self.k, y: pt.y + ay * Self.k)
             g.opacity = Float(0.8 + 0.2 * sin(t * 5 + Double(i)))
         }
+        // A red day: a storm cloud over the roof, raining on it.
+        if s.rain {
+            let c = cloud ?? {
+                let c = CALayer(); c.magnificationFilter = .nearest; c.anchorPoint = CGPoint(x: 0.5, y: 0); c.zPosition = 1.32
+                c.actions = ["position": NSNull(), "contents": NSNull(), "bounds": NSNull()]
+                return c
+            }()
+            attach(c, si)
+            let ck = Int(t * 4)
+            if ck != cloudKey { let img = OfficeArt.cloud(t); c.contents = img; c.bounds = CGRect(x: 0, y: 0, width: Double(img.width) * Self.k * 1.4, height: Double(img.height) * Self.k * 1.4); cloudKey = ck }
+            c.position = CGPoint(x: pt.x + 60 * Self.k, y: pt.y + 84 * Self.k)
+            cloud = c
+            if t >= nextDrop {
+                nextDrop = t + 0.18
+                let x = pt.x + Double.random(in: 22...100) * Self.k
+                overlay.burst([Effects.rain], si: si, at: CGPoint(x: x, y: pt.y + 86 * Self.k), count: 1, dx: -3...0, dy: (-20 * Self.k)...(-16 * Self.k), duration: 0.55)
+            }
+        } else if let c = cloud { c.removeFromSuperlayer(); cloud = nil }
         // Chimney smoke now and then while the factory's on.
         if s.rooms.contains(.factory), t >= nextSmoke {
             nextSmoke = t + (s.crates.isEmpty ? 4 : 1.2)
@@ -144,7 +170,7 @@ final class OfficeRenderer {
             attach(c, si)
             let half = c.bounds.width / 2, sw = overlay.screenRefs[si].frame.width
             c.position = CGPoint(x: min(max(pt.x + 60 * Self.k, half + 6), sw - half - 6), y: pt.y + 80 * Self.k)
-            if t > cardUntil { c.removeFromSuperlayer(); card = nil }
+            if t > cardUntil { c.removeFromSuperlayer(); card = nil; paradeUntil = 0 }
         }
         hover(si: si, pt: pt, now: now, t: t)
     }
@@ -208,6 +234,33 @@ final class OfficeRenderer {
         showCard(e, si: si)
     }
 
+    /// Which part of the building is at a point (global): the post office, the notice board, or the rest.
+    enum Spot { case postOffice, board, building }
+    func spot(at p: Vec2) -> Spot? {
+        guard visible(), let r = rect, r.contains(p) else { return nil }
+        let ax = (p.x - r.x) / Self.k, ay = (p.y - r.y) / Self.k
+        if ax >= 120 { return office.rooms.contains(.board) ? .board : .building }
+        if ax >= 80, ay >= 32, ay < 60, office.rooms.contains(.postOffice) { return .postOffice }
+        return .building
+    }
+
+    /// "While you were busy": a big card over the building for a while (the quiet-hours parade).
+    func showParade(_ lines: [(String, String?)], dots: [OfficeEvent.Severity]) {
+        guard visible(), let p = spot, let (si, _) = local(p) else { return }
+        let scale = overlay.screenRefs[si].scale
+        guard let img = OfficeArt.paper(lines: lines, dots: dots, header: "While you were busy", scale: scale, maxWidth: 320) else { return }
+        card?.removeFromSuperlayer()
+        let c = CALayer(); c.zPosition = 1.6; c.anchorPoint = CGPoint(x: 0.5, y: 0)
+        c.contents = img
+        c.bounds = CGRect(x: 0, y: 0, width: CGFloat(img.width) / scale, height: CGFloat(img.height) / scale)
+        c.actions = ["position": NSNull()]
+        let a = CABasicAnimation(keyPath: "transform.scale"); a.fromValue = 0.6; a.toValue = 1; a.duration = 0.35; a.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        c.add(a, forKey: "in")
+        card = c
+        cardUntil = CACurrentMediaTime() + 14
+        paradeUntil = cardUntil
+    }
+
     /// `gremlet office lap [pnl]`: a car round the track (nothing logged).
     func runLap(_ pnl: Double) { lap = (pnl, CACurrentMediaTime()) }
 
@@ -225,6 +278,7 @@ final class OfficeRenderer {
     }
 
     private func showCard(_ e: OfficeEvent, si: Int) {
+        guard CACurrentMediaTime() > paradeUntil else { return }   // the parade card stays up
         card?.removeFromSuperlayer()
         guard summary == nil else { return }
         let scale = overlay.screenRefs[si].scale

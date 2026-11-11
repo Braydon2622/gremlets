@@ -37,7 +37,7 @@
 #   gremlet jar                  fireflies in the jar on the rain barrel now
 #   gremlet seeds                seeds from a friend for the vegetable patch now
 #   gremlet morningcard          yesterday's postcard in the mailbox now
-#   gremlet office [status|open|report|demo|sync|board|standup|fireworks|lap [pnl]|test [info|good|warn|urgent]|selftest|settings]   the Back Office
+#   gremlet office [status|open|report|demo|sync|board|standup|fireworks|rain|lap [pnl]|test [info|good|warn|urgent]|selftest|settings]   the Back Office
 #   gremlet office pin "title" ["detail"] ["https://link"]   a reminder on the Notice Board (clear "title" takes it down;
 #                                                       update "title" … posts an update for two days)
 #   gremlet nudge                the hanging home swings; whoever's inside comes out to wave

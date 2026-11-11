@@ -154,4 +154,26 @@ import Testing
         #expect(text.contains("1 Claude task") && text.contains("1 sale +$12.50") && text.contains("farm -$54.00"))
         #expect(!text.contains("99"), "today's sale isn't yesterday's")
     }
+
+    @Test func aRedDayBringsRain() {
+        let o = Office()
+        let t = Date().timeIntervalSince1970
+        #expect(!o.badDay(now: t))
+        // A first look (no bots known yet) starts the day where they are: no rain from nothing.
+        o.receive(OfficeEvent(source: "crypto", kind: "position", title: "BTC", amount: -54, at: t), now: t)
+        #expect(!o.badDay(now: t))
+        o.receive(OfficeEvent(source: "crypto", kind: "position", title: "BTC", amount: -60, at: t + 1), now: t + 1)
+        #expect(!o.badDay(now: t + 1), "a small slip is weather, not rain")
+        o.receive(OfficeEvent(source: "crypto", kind: "position", title: "BTC", amount: -70, at: t + 2), now: t + 2)
+        #expect(o.badDay(now: t + 2), "slipped more than $15 since the day began")
+        let farm = Office()
+        farm.receive(OfficeEvent(source: "farm", kind: "trade", title: "Lucid", amount: -54, at: t), now: t)
+        #expect(farm.badDay(now: t))
+    }
+
+    @Test func lettersKeepTheirDiscordLink() {
+        let o = Office()
+        o.receive(OfficeEvent(source: "discord", kind: "mention", title: "Sam in #general", detail: "hi", link: "https://discord.com/channels/1/2/3", at: now), now: now)
+        #expect(o.letters.last?.link == "https://discord.com/channels/1/2/3")
+    }
 }

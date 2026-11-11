@@ -1879,6 +1879,7 @@ final class OverlayController {
         // (and they hop out of the pointer's way).
         let hot = (world.creature(at: p).map { !World.isNotchOwner($0.groundOwner) && $0.activity != .airborne } ?? false) || propOwner(at: p) != nil || platformOwner(at: p) != nil
             || fx.plant(at: p) != nil || fx.house(at: p) != nil || bonsaiFX.hit(at: p) != nil
+            || (world.creature(at: p) == nil && office?.renderer.spot(at: p) != nil)
         setClickThrough(hot ? screenIndex(for: p) : nil)
     }
 
@@ -1908,6 +1909,9 @@ final class OverlayController {
         }
         if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let n = fx.house(at: vec(p)) {
             fx.describeHouse(n); return
+        }
+        if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let spot = office?.renderer.spot(at: vec(p)) {
+            office?.click(spot); return
         }
         if world.creature(at: vec(p)) == nil, let owner = propOwner(at: vec(p)) { pressedProp = owner; return }
         if world.creature(at: vec(p)) == nil, let owner = platformOwner(at: vec(p)) { pressedPlatform = owner; return }

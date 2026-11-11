@@ -165,7 +165,7 @@ public final class Office {
         public var error = false
         public var at: Double
     }
-    public struct Letter: Equatable, Sendable { public var from: String; public var line: String?; public var at: Double; public var read = false }
+    public struct Letter: Equatable, Sendable { public var from: String; public var line: String?; public var at: Double; public var read = false; public var link: String? = nil }
     /// Train cars still to roll in (+1 a sale) or out (-1 a return), for the renderer; cargo on the platform today.
     public private(set) var trains: [Int] = []
     public private(set) var signalRed: Double?
@@ -188,6 +188,8 @@ public final class Office {
     public private(set) var farmHealthy = true
     /// Milestones already celebrated (fireworks), "yyyy-MM-dd name".
     private var celebrated: Set<String> = []
+    /// The bots' combined P&L when each day began (the first reading of the day), for the bad-day rain.
+    private var botsDay: (day: Double, start: Double)?
 
     public init() {}
 
@@ -208,6 +210,11 @@ public final class Office {
             if e.kind == "problem" { signalRed = now }
             if trains.count > 8 { trains.removeFirst(trains.count - 8) }
         case .aquarium:
+            let dayStart = Calendar.current.startOfDay(for: Date(timeIntervalSince1970: e.at)).timeIntervalSince1970
+            // (With no bots known yet, e.g. a first look, the day starts from this reading instead: no rain from nothing.)
+            let fresh = botsDay?.day != dayStart && fish.isEmpty
+            if botsDay?.day != dayStart, !fresh { botsDay = (dayStart, fish.values.reduce(0) { $0 + $1.pnl }) }
+            defer { if fresh { botsDay = (dayStart, fish.values.reduce(0) { $0 + $1.pnl }) } }
             let name = String(e.title.prefix(24))
             var f = fish[name] ?? Fish(name: name, pnl: 0, size: 1, at: now)
             switch e.kind {
@@ -228,7 +235,7 @@ public final class Office {
             fish[name] = f
             if fish.count > 8, let oldest = fish.min(by: { $0.value.at < $1.value.at })?.key { fish[oldest] = nil }
         case .postOffice:
-            letters.append(Letter(from: String(e.title.prefix(40)), line: e.detail.map { String($0.split(separator: "\n").first ?? "").prefix(80) }.map(String.init), at: e.at))
+            letters.append(Letter(from: String(e.title.prefix(40)), line: e.detail.map { String($0.split(separator: "\n").first ?? "").prefix(80) }.map(String.init), at: e.at, link: e.link))
             if letters.count > 10 { letters.removeFirst(letters.count - 10) }
         case .factory:
             crates.append(e.severity != .urgent && e.severity != .warn)
@@ -359,7 +366,7 @@ public final class Office {
     /// the signal. (No trains or crates to animate for old news.)
     public func loadLog(_ data: Data, now: Double) {
         log = data.split(separator: 0x0A).compactMap { try? OfficeEvent.parse(Data($0), now: now) }
-        fish = [:]; letters = []; notes = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil; farmHealthy = true
+        fish = [:]; letters = []; notes = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil; farmHealthy = true; botsDay = nil
         for e in log { track(e, room: OfficeRoom.room(for: e.source), now: e.at) }
         trains = []; crates = []; laps = []
         prune(now: now)
@@ -374,6 +381,20 @@ public final class Office {
         let start = calendar.startOfDay(for: Date(timeIntervalSince1970: at))
         let end = (calendar.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)).timeIntervalSince1970
         return log.filter { $0.at >= start.timeIntervalSince1970 && $0.at < end }
+    }
+
+    // MARK: Bad days (a rain cloud over the building)
+
+    /// How far the bots may slip in a day before it rains.
+    public static let rainSlip = 15.0
+
+    /// A red day: the farm's trades are down today, or the bots have slipped more than $15 since the day began.
+    public func badDay(now: Double, calendar: Calendar = .current) -> Bool {
+        let r = report(now: now, calendar: calendar)
+        if rooms.contains(.farm), r.farmTrades > 0, r.farmPnl < 0 { return true }
+        let today = calendar.startOfDay(for: Date(timeIntervalSince1970: now)).timeIntervalSince1970
+        if rooms.contains(.aquarium), let b = botsDay, b.day == today, r.pnl < b.start - Office.rainSlip { return true }
+        return false
     }
 
     // MARK: Milestones (fireworks over the building)

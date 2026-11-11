@@ -25,6 +25,11 @@ final class OfficeController: NSObject {
     /// A Gremlet says something (the app's bubbles).
     var say: (String) -> Void = { _ in }
     private(set) var demo = CommandLine.arguments.contains("--office-demo")
+    /// Quiet hours: true while you're focusing or on a call. News waits, then comes as a parade.
+    var quiet: () -> Bool = { false }
+    private var held: [OfficeReaction] = []
+    private var heldFireworks: [String] = []
+    private var parading = false
 
     private static var logURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Gremlets", isDirectory: true)
@@ -111,12 +116,17 @@ final class OfficeController: NSObject {
     }
 
     private func react(_ r: OfficeReaction) {
-        renderer.show(r)
-        if !demo {
-            let reached = office.milestones(now: Date().timeIntervalSince1970)
-            if !reached.isEmpty { renderer.fireworks(); for m in reached { say(m) } }
-        }
+        let reached = demo ? [] : office.milestones(now: Date().timeIntervalSince1970)
         mirror()
+        if quiet() && !demo {
+            // Quiet hours: it's all kept (and on the board, in the window) but nothing moves or speaks until after.
+            held.append(r); if held.count > 30 { held.removeFirst(held.count - 30) }
+            heldFireworks += reached
+            refreshWindow()
+            return
+        }
+        renderer.show(r)
+        if !reached.isEmpty { renderer.fireworks(); for m in reached { say(m) } }
         if case .urgent(_, let e) = r {
             if let id = world.officeMessenger() { overlay.showBubble("🪧 " + e.title, on: id, seconds: 25) }
             if notifyUrgent && !demo {
@@ -125,6 +135,50 @@ final class OfficeController: NSObject {
             }
         }
         refreshWindow()
+    }
+
+    /// Quiet hours are over: a Gremlet comes out with a "while you were busy" sign, the big card goes up, and the
+    /// held news plays out in its rooms one after another (then any fireworks).
+    func checkQuiet() {
+        guard !held.isEmpty || !heldFireworks.isEmpty, !quiet(), !parading else { return }
+        let news = held, fw = heldFireworks
+        held = []; heldFireworks = []; parading = true
+        var lines: [(String, String?)] = [], dots: [OfficeEvent.Severity] = []
+        var counts: [String: Int] = [:]
+        for r in news { counts[OfficeRoom.room(for: r.event.source)?.title ?? "Other", default: 0] += 1 }
+        for (room, n) in counts.sorted(by: { $0.value > $1.value }) { lines.append((room, "\(n) thing\(n == 1 ? "" : "s") happened")); dots.append(.info) }
+        for r in news.suffix(5).reversed() { lines.append(("  " + r.event.title, r.event.detail ?? r.event.amount.map { String(format: "%.2f", $0) })); dots.append(r.event.severity) }
+        renderer.showParade(lines, dots: dots)
+        if let id = world.officeMessenger() { overlay.showBubble("🪧 While you were busy: \(news.count) thing\(news.count == 1 ? "" : "s") in the Back Office", on: id, seconds: 14) }
+        for (i, r) in news.suffix(8).enumerated() {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5 + Double(i) * 1.6) { [weak self] in self?.renderer.show(r) }
+        }
+        let end = 1.5 + Double(min(8, news.count)) * 1.6
+        DispatchQueue.main.asyncAfter(deadline: .now() + end) { [weak self] in
+            guard let self else { return }
+            if !fw.isEmpty { self.renderer.fireworks(); for m in fw { self.say(m) } }
+            self.parading = false
+        }
+    }
+    var heldCount: Int { held.count }
+
+    /// A click on the building: a letter opens its Discord message, a reminder its page, anywhere else the big window.
+    func click(_ spot: OfficeRenderer.Spot) {
+        switch spot {
+        case .postOffice:
+            if let l = office.letters.last(where: { $0.link != nil }), let s = l.link, let url = URL(string: s) {
+                office.readLetters()
+                let app = URL(string: s.replacingOccurrences(of: "https://discord.com/", with: "discord://-/"))
+                if let app, NSWorkspace.shared.urlForApplication(toOpen: app) != nil { NSWorkspace.shared.open(app) } else { NSWorkspace.shared.open(url) }
+                return
+            }
+        case .board:
+            if let n = office.notes.last(where: { $0.reminder && $0.link != nil }) ?? office.notes.last(where: { $0.link != nil }), let s = n.link, let url = URL(string: s) {
+                NSWorkspace.shared.open(url); return
+            }
+        case .building: break
+        }
+        showOffice()
     }
 
     private func save() {
@@ -137,15 +191,38 @@ final class OfficeController: NSObject {
     @objc func showOffice() { bigWindow?.show() }
 
     /// The last few events, for the Terrarium's strip (sealed by the bridge; titles only).
-    private func mirror() {
-        let recent = office.log.suffix(5).map { e -> [String: Any] in ["source": e.source, "kind": e.kind, "title": String(e.title.prefix(40)), "severity": e.severity.rawValue, "at": e.at] }
-        onMirror(["type": "office", "events": recent])
+    func mirror() {
+        let now = Date().timeIntervalSince1970
+        let recent = office.log.suffix(6).map { e -> [String: Any] in
+            var o: [String: Any] = ["source": e.source, "kind": e.kind, "title": String(e.title.prefix(36)), "severity": e.severity.rawValue, "at": e.at]
+            if let a = e.amount { o["amount"] = (a * 100).rounded() / 100 }
+            return o
+        }
+        // The building's state, for the iPad's big Back Office view (titles only, no message text).
+        let r = office.report(now: now)
+        let fish: [[String: Any]] = office.fish.values.sorted { $0.name < $1.name }.prefix(6).map { ["n": String($0.name.prefix(16)), "p": ($0.pnl * 100).rounded() / 100, "s": $0.size, "z": $0.paused, "e": $0.error] }
+        let report: [String: Any] = ["sales": r.sales, "salesTotal": r.salesTotal, "pnl": (r.pnl * 100).rounded() / 100, "bots": r.bots, "messages": r.messages,
+                                     "claudeDone": r.claudeDone, "farmTrades": r.farmTrades, "farmPnl": r.farmPnl, "runs": r.runs, "reminders": r.reminders, "updates": r.updates]
+        var state: [String: Any] = ["rooms": office.rooms.map(\.rawValue), "workers": min(3, office.workersAtDesks), "lantern": office.lanternOn(.workshop, now: now),
+                                    "flag": office.flagUp(now: now), "cargo": max(0, r.sales - r.returns), "signal": office.signalOn(now: now), "fish": fish]
+        state["letters"] = office.letters.count; state["unread"] = office.unreadLetters
+        state["notes"] = office.notes.suffix(15).map(\.reminder)
+        state["reminders"] = office.reminders.suffix(4).map { String($0.title.prefix(48)) }
+        state["farmGreen"] = r.farmTrades > 0 && r.farmPnl > 0; state["farmOk"] = office.farmHealthy; state["rain"] = office.badDay(now: now)
+        state["report"] = report
+        let note: [String: Any] = ["type": "office", "events": recent, "state": state]
+        let key = (try? JSONSerialization.data(withJSONObject: note, options: .sortedKeys)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+        guard key != lastMirror || now - lastMirrorAt > 300 else { return }
+        lastMirror = key; lastMirrorAt = now
+        onMirror(note)
     }
+    private var lastMirror = "", lastMirrorAt = 0.0
 
     /// Once a day after 6pm, with something to report: the day's card goes into Pictures › Gremlets › Back Office.
     /// And from 9am, the morning standup: yesterday's numbers, as a postcard in the porch mailbox.
     func housekeeping() {
         guard enabled, !demo else { return }
+        mirror()   // (only sent when something changed, or every 5 minutes)
         let now = Date(), hour = Calendar.current.component(.hour, from: now)
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         let day = f.string(from: now)

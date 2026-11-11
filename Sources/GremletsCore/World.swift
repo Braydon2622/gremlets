@@ -102,6 +102,8 @@ public final class World {
     public internal(set) var mossBridges: [MossBridge] = []
     public internal(set) var mossPatches: [MossPatch] = []
     var mossPadSurfaces: [Surface] = []
+    /// The Back Office's roofs (OfficeRoof.swift), set by the app.
+    public internal(set) var officeRoofs: [Surface] = []
     var mossEvents: [MossEvent] = []
     var nextPadID = 0, nextPatchID = 0
     /// Little things growing in the moss (Sprouts.swift).
@@ -367,7 +369,7 @@ public final class World {
         rebuildVines()
     }
 
-    func setSurfacesDirty() { surfaces = builtSurfaces + iconSurfaces + groveSurfaces + bridgeSurfaces + stairSurfaces + attachedSurfaces + mossPadSurfaces + notchSurfaces }
+    func setSurfacesDirty() { surfaces = builtSurfaces + iconSurfaces + groveSurfaces + bridgeSurfaces + stairSurfaces + attachedSurfaces + mossPadSurfaces + notchSurfaces + officeRoofs }
 
     // MARK: Creatures
 

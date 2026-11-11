@@ -314,6 +314,7 @@ final class OfficeFeeds {
             CryptoSource(snapshot: home.appendingPathComponent("Documents/crypto-bot/state/snapshot.json")),
             PredictionSource(db: home.appendingPathComponent("PredictionBot/data.db")),
             ProjectsSource(roots: [home, home.appendingPathComponent("Documents"), home.appendingPathComponent("Desktop")]),
+            PhoneSource(home: home),
         ]
     }
 

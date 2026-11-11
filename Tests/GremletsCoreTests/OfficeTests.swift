@@ -176,4 +176,16 @@ import Testing
         o.receive(OfficeEvent(source: "discord", kind: "mention", title: "Sam in #general", detail: "hi", link: "https://discord.com/channels/1/2/3", at: now), now: now)
         #expect(o.letters.last?.link == "https://discord.com/channels/1/2/3")
     }
+
+    @Test func roomsOpenWhenTheyFirstHaveSomethingToShow() {
+        let o = Office()
+        #expect(o.liveRooms == [.workshop], "a fresh office: only the Workshop (Claude) is open")
+        o.receive(OfficeEvent(source: "texts", kind: "mention", title: "Text from Sam", at: now), now: now)
+        #expect(o.liveRooms.contains(.postOffice) && o.letters.last?.from == "Text from Sam")
+        o.rooms.remove(.postOffice)
+        #expect(!o.liveRooms.contains(.postOffice), "switched off still wins")
+        let again = Office()
+        again.loadLog(o.encodedLog(), now: now)
+        #expect(again.everSeen.contains(.postOffice), "remembered from the log")
+    }
 }

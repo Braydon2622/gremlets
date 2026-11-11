@@ -68,7 +68,20 @@ final class OfficeRenderer {
         l.contentsScale = refs[si].scale
     }
 
+    private var roofs: [Surface] = []
+    /// The roofs the Gremlets can stand on (global): the main roof and the notice board's.
+    private func updateRoofs(_ p: Vec2?) {
+        var r: [Surface] = []
+        if let p {
+            let y0 = p.y - 2
+            r.append(Surface(ownerID: World.officeRoofOwner, kind: .plant, y: y0 + 68 * k, minX: p.x + 9 * k, maxX: p.x + 110 * k))
+            if office.liveRooms.contains(.board) { r.append(Surface(ownerID: World.officeBoardOwner, kind: .plant, y: y0 + 41 * k, minX: p.x + 121 * k, maxX: p.x + 136 * k)) }
+        }
+        if r != roofs { roofs = r; world.setOfficeRoofs(r) }
+    }
+
     private func hide() {
+        updateRoofs(nil)
         layer?.removeFromSuperlayer(); layer = nil
         cloud?.removeFromSuperlayer(); cloud = nil
         for g in glows { g.removeFromSuperlayer() }
@@ -79,7 +92,8 @@ final class OfficeRenderer {
 
     /// The scene right now (also used by the big Back Office window).
     func scene(now: Double = Date().timeIntervalSince1970, t: Double = CACurrentMediaTime()) -> OfficeScene {
-        var s = OfficeScene(rooms: office.rooms, t: t, night: world.isNight)
+        var s = OfficeScene(rooms: office.liveRooms, t: t, night: world.isNight)
+        s.dormant = office.rooms.subtracting(office.liveRooms)
         s.workers = min(3, office.workersAtDesks)
         s.lantern = office.lanternOn(.workshop, now: now)
         s.flag = office.flagUp(now: now)
@@ -116,6 +130,7 @@ final class OfficeRenderer {
         let step = min(0.1, tz - zoomLast) * 5; zoomLast = tz
         zoomU = zoomTarget > zoomU ? min(zoomTarget, zoomU + step) : max(zoomTarget, zoomU - step)
         guard visible(), let p = spot, let (si, pt) = local(p) else { hide(); return }
+        updateRoofs(p)
         let t = CACurrentMediaTime(), now = Date().timeIntervalSince1970
         let l = layer ?? {
             let l = CALayer(); l.magnificationFilter = .nearest; l.anchorPoint = .zero; l.zPosition = 1.31   // in front of the floor moss
@@ -201,7 +216,7 @@ final class OfficeRenderer {
         let rep = office.report(now: now)
         let sk = "\(rep)\(office.letters.count)\(office.unreadLetters)\(office.notes.count)"
         let scale = overlay.screenRefs[si].scale
-        if summary == nil || sk != summaryKey, let img = OfficeArt.summary(rep, letters: office.letters, board: office.notes, rooms: office.rooms, scale: scale) {
+        if summary == nil || sk != summaryKey, let img = OfficeArt.summary(rep, letters: office.letters, board: office.notes, rooms: office.liveRooms, scale: scale) {
             let c = summary ?? CALayer()
             c.zPosition = 1.61; c.anchorPoint = CGPoint(x: 1, y: 0); c.actions = ["position": NSNull(), "contents": NSNull(), "bounds": NSNull()]
             c.contents = img
@@ -253,8 +268,8 @@ final class OfficeRenderer {
     func spot(at p: Vec2) -> Spot? {
         guard visible(), let r = rect, r.contains(p) else { return nil }
         let ax = (p.x - r.x) / k, ay = (p.y - r.y) / k
-        if ax >= 120 { return office.rooms.contains(.board) ? .board : .building }
-        if ax >= 80, ay >= 32, ay < 60, office.rooms.contains(.postOffice) { return .postOffice }
+        if ax >= 120 { return office.liveRooms.contains(.board) ? .board : .building }
+        if ax >= 80, ay >= 32, ay < 60, office.liveRooms.contains(.postOffice) { return .postOffice }
         return .building
     }
 

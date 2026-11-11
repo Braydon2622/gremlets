@@ -1303,6 +1303,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 guard world.mailboxSpot != nil else { return (409, #"{"ok":false,"error":"no hanging home showing"}"#) }
                 guard let text = office.standupNow() else { return (404, #"{"ok":false,"error":"nothing happened yesterday"}"#) }
                 return (200, #"{"ok":true,"text":"\#(text.replacingOccurrences(of: "\"", with: "'"))"}"#)
+            case "visit":
+                guard let id = world.floatToOffice() else { return (409, #"{"ok":false,"error":"nobody free to go"}"#) }
+                return (200, #"{"ok":true,"who":\#(id)}"#)
             case "rain":
                 office.renderer.previewRainUntil = CACurrentMediaTime() + 20; return (200, #"{"ok":true}"#)
             case "lap":
@@ -1315,7 +1318,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (200, String(data: data, encoding: .utf8) ?? "{}")
             default:
                 let o = office.office, now = Date().timeIntervalSince1970
-                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","level":\#(office.level),"points":\#(office.points)}"#)
+                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","roofs":"\#(world.officeRoofs.map { "\(Int($0.minX))-\(Int($0.maxX))@\(Int($0.y))" }.joined(separator: " "))","floor":"\#(world.surfaces.filter { $0.kind == .floor }.map { "\($0.ownerID):\(Int($0.y))" }.joined(separator: " "))","level":\#(office.level),"points":\#(office.points)}"#)
             }
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).

@@ -70,7 +70,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .workshop: return "Workshop"
         case .railroad: return "Amazon Railroad"
         case .aquarium: return "Crypto Aquarium"
-        case .postOffice: return "Discord Post Office"
+        case .postOffice: return "Post Office"
         case .factory: return "Factory"
         case .board: return "Notice Board"
         case .farm: return "Farm Racetrack"
@@ -82,7 +82,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .workshop: return "Claude Code: workers at their desks while it thinks, a lantern at the door when it needs you, a flag on the roof when it's done."
         case .railroad: return "The Azoki Market store: a train car rolls in for every sale."
         case .aquarium: return "The trading bots, as fish (read-only)."
-        case .postOffice: return "Mentions in your own servers, carried in by a pigeon."
+        case .postOffice: return "Texts, missed calls and Discord mentions, carried in by a pigeon (who it's from, never what it says)."
         case .factory: return "n8n runs, as crates on a conveyor."
         case .board: return "Your projects and pinned Claude pages: updates and reminders, pinned to a cork board."
         case .farm: return "The futures farm (Lucid): a car laps the rooftop track for every trade, green or red."
@@ -111,7 +111,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case "claude", "workshop": return .workshop
         case "amazon", "railroad", "azoki": return .railroad
         case "crypto", "aquarium", "bot", "trading": return .aquarium
-        case "discord", "postoffice": return .postOffice
+        case "discord", "postoffice", "texts", "messages", "calls", "phone", "mail": return .postOffice
         case "n8n", "factory": return .factory
         case "board", "projects", "artifacts", "reminder": return .board
         case "farm", "lucid", "futures": return .farm
@@ -147,6 +147,11 @@ public final class Office {
 
     public private(set) var log: [OfficeEvent] = []
     public var rooms: Set<OfficeRoom> = Set(OfficeRoom.allCases)
+    /// Rooms that have ever had something to show (kept by the app past the week's log). The office is modular: a
+    /// room stays a quiet, curtained window until its first event, so the building fits whatever you actually use.
+    /// The Workshop (Claude Code) is always open.
+    public var everSeen: Set<OfficeRoom> = [.workshop]
+    public var liveRooms: Set<OfficeRoom> { rooms.intersection(everSeen.union([.workshop])) }
 
     /// The Workshop: what each Claude session is doing.
     private var claude: [String: (state: TerrariumStatus.State, project: String, since: Double)] = [:]
@@ -295,6 +300,7 @@ public final class Office {
     public func receive(_ e: OfficeEvent, now: Double) -> OfficeReaction? {
         let room = OfficeRoom.room(for: e.source)
         if let room, !rooms.contains(room) { return nil }
+        if let room { everSeen.insert(room) }
         log.append(e)
         prune(now: now)
         track(e, room: room, now: now)
@@ -367,7 +373,7 @@ public final class Office {
     public func loadLog(_ data: Data, now: Double) {
         log = data.split(separator: 0x0A).compactMap { try? OfficeEvent.parse(Data($0), now: now) }
         fish = [:]; letters = []; notes = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil; farmHealthy = true; botsDay = nil
-        for e in log { track(e, room: OfficeRoom.room(for: e.source), now: e.at) }
+        for e in log { let r = OfficeRoom.room(for: e.source); if let r { everSeen.insert(r) }; track(e, room: r, now: e.at) }
         trains = []; crates = []; laps = []
         prune(now: now)
         _ = milestones(now: now)   // already reached before a restart: no fireworks again

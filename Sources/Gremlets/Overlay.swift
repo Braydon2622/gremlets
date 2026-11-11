@@ -255,6 +255,11 @@ final class OverlayController {
             // Only touch layer properties that changed; every write dirties the layer tree for the next commit.
             let pos = CGPoint(x: (c.pos.x - origin.x).rounded(), y: (c.pos.y - origin.y).rounded())
             if layer.position != pos { layer.position = pos }
+            // Up on the Back Office's roof (or jumping onto it): in front of the building, not behind it.
+            let overOffice = c.groundOwner == World.officeRoofOwner || c.groundOwner == World.officeBoardOwner
+                || (office?.renderer.rect.map { r in r.contains(c.pos) && c.pos.y > r.y + 30 } ?? false)
+            let z: CGFloat = overOffice ? 1.33 : 0
+            if layer.zPosition != z { layer.zPosition = z }
             let flip: CGFloat = c.facing < 0 ? -1 : 1
             // Squash and stretch: stretch when launching or falling fast, squash on landing; spin when tossed.
             var sy: CGFloat = 1

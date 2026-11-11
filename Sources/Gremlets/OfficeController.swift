@@ -1,6 +1,7 @@
 import AppKit
 import GremletsCore
 import UserNotifications
+import Contacts
 
 /// Runs the Back Office (BACK-OFFICE.md, step 1): the event model in GremletsCore (`Office`), the door on
 /// 127.0.0.1:7777 (`OfficeServer`), the building (`OfficeRenderer`), the Settings window, the week-long event log on
@@ -71,6 +72,7 @@ final class OfficeController: NSObject {
             UserDefaults.standard.set(office.rooms.map(\.rawValue), forKey: "office.rooms")
         }
         UserDefaults.standard.set(OfficeRoom.allCases.map(\.rawValue), forKey: "office.roomsKnown")
+        office.everSeen.formUnion((UserDefaults.standard.array(forKey: "office.seen") as? [String] ?? []).compactMap(OfficeRoom.init))
         if !demo, let d = try? Data(contentsOf: OfficeController.logURL) { office.loadLog(d, now: Date().timeIntervalSince1970) }
         renderer = OfficeRenderer(overlay: overlay, world: world, office: office)
         renderer.visible = { [weak self] in self?.enabled ?? false }
@@ -130,6 +132,7 @@ final class OfficeController: NSObject {
             return
         }
         renderer.show(r)
+        if r.event.severity == .good || !reached.isEmpty { world.officeCheer() }
         if !reached.isEmpty { renderer.fireworks(); for m in reached { say(m) } }
         if !demo, case let e = r.event, OfficeRoom.room(for: e.source) == .postOffice { startMail(e) }
         grew(r.event)
@@ -191,6 +194,7 @@ final class OfficeController: NSObject {
 
     private func save() {
         guard !demo else { return }
+        UserDefaults.standard.set(office.everSeen.map(\.rawValue).sorted(), forKey: "office.seen")
         try? office.encodedLog().write(to: OfficeController.logURL, options: .atomic)
     }
 
@@ -290,7 +294,7 @@ final class OfficeController: NSObject {
         let fish: [[String: Any]] = office.fish.values.sorted { $0.name < $1.name }.prefix(6).map { ["n": String($0.name.prefix(16)), "p": ($0.pnl * 100).rounded() / 100, "s": $0.size, "z": $0.paused, "e": $0.error] }
         let report: [String: Any] = ["sales": r.sales, "salesTotal": r.salesTotal, "pnl": (r.pnl * 100).rounded() / 100, "bots": r.bots, "messages": r.messages,
                                      "claudeDone": r.claudeDone, "farmTrades": r.farmTrades, "farmPnl": r.farmPnl, "runs": r.runs, "reminders": r.reminders, "updates": r.updates]
-        var state: [String: Any] = ["rooms": office.rooms.map(\.rawValue), "workers": min(3, office.workersAtDesks), "lantern": office.lanternOn(.workshop, now: now),
+        var state: [String: Any] = ["rooms": office.liveRooms.map(\.rawValue), "dormant": office.rooms.subtracting(office.liveRooms).map(\.rawValue), "workers": min(3, office.workersAtDesks), "lantern": office.lanternOn(.workshop, now: now),
                                     "flag": office.flagUp(now: now), "cargo": max(0, r.sales - r.returns), "signal": office.signalOn(now: now), "fish": fish]
         state["letters"] = office.letters.count; state["unread"] = office.unreadLetters
         state["notes"] = office.notes.suffix(15).map(\.reminder)
@@ -505,6 +509,22 @@ final class OfficeController: NSObject {
         every.state = discord.everything ? .on : .off
         stack.addArrangedSubview(every)
         stack.addArrangedSubview(label("Make the bot: discord.com/developers → New Application → Bot → Reset Token (copy it) and switch on Message Content Intent → OAuth2 → URL Generator: scope \"bot\", permission \"Read Message History\" + \"View Channels\" → open the link and add it to your server. Your user ID: Discord Settings → Advanced → Developer Mode on, then right-click your name → Copy User ID.", small: true, color: .secondaryLabelColor))
+        stack.addArrangedSubview(label("Texts & calls (Post Office)", bold: true))
+        let phoneState: String
+        switch PhoneSource.state {
+        case "on": phoneState = "On: texts and missed calls come in as letters (who it's from only, never the message)."
+        case "off": phoneState = "Off."
+        case "starting": phoneState = "Looking…"
+        default: phoneState = "Needs Full Disk Access: System Settings → Privacy & Security → Full Disk Access → turn on Gremlets."
+        }
+        stack.addArrangedSubview(label(phoneState, small: true, color: PhoneSource.state == "on" ? .systemGreen : .secondaryLabelColor))
+        let prow = NSStackView(); prow.orientation = .horizontal; prow.spacing = 6
+        let ptoggle = NSButton(checkboxWithTitle: "Texts & missed calls", target: self, action: #selector(togglePhone(_:)))
+        ptoggle.state = (UserDefaults.standard.object(forKey: "office.phone") as? Bool ?? true) ? .on : .off
+        let fda = NSButton(title: "Open Full Disk Access…", target: self, action: #selector(openFullDisk)); fda.bezelStyle = .rounded
+        let names = NSButton(title: "Show names from Contacts", target: self, action: #selector(askContacts)); names.bezelStyle = .rounded
+        prow.addArrangedSubview(ptoggle); prow.addArrangedSubview(fda); prow.addArrangedSubview(names)
+        stack.addArrangedSubview(prow)
         stack.addArrangedSubview(label("Keys", bold: true))
         stack.addArrangedSubview(label("Connected, read-only: the Railroad reads ~/Desktop/amazon listings/system/data (sales and orders), the Aquarium reads the crypto bot's snapshot and PredictionBot's database, the Notice Board reads every project's STATUS.md. No keys needed for those; the Discord token is the only one, kept in a private file on this Mac (not in the repo).", small: true, color: .secondaryLabelColor))
         let today = office.today(now: Date().timeIntervalSince1970)
@@ -536,6 +556,13 @@ final class OfficeController: NSObject {
         UserDefaults.standard.set(uid, forKey: "discord.user")
         discord.stop(); if enabled { discord.start() }
         refreshWindow()
+    }
+    @objc private func togglePhone(_ b: NSButton) { UserDefaults.standard.set(b.state == .on, forKey: "office.phone"); feeds.now() }
+    @objc private func openFullDisk() {
+        if let u = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") { NSWorkspace.shared.open(u) }
+    }
+    @objc private func askContacts() {
+        CNContactStore().requestAccess(for: .contacts) { [weak self] _, _ in DispatchQueue.main.async { self?.refreshWindow() } }
     }
     @objc private func toggleNotify(_ b: NSButton) { notifyUrgent = b.state == .on }
     @objc private func toggleRoom(_ b: NSButton) {

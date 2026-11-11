@@ -63,16 +63,16 @@ final class OfficeWindow: NSObject, NSWindowDelegate {
         let r = office.report(now: now)
         func money(_ v: Double) -> String { (v < 0 ? "-" : "") + String(format: "$%.2f", abs(v)) }
         var lines = ["Today in the Back Office", ""]
-        if office.rooms.contains(.workshop) { lines.append("🛠 Workshop: \(office.workersAtDesks) at their desks · \(r.claudeDone) task\(r.claudeDone == 1 ? "" : "s") done") }
-        if office.rooms.contains(.railroad) { lines.append("🚂 Railroad: \(r.sales) sale\(r.sales == 1 ? "" : "s") · \(money(r.salesTotal))" + (office.signalOn(now: now) ? " · 🔴 a listing needs a look" : "")) }
-        if office.rooms.contains(.aquarium) { lines.append("🐟 Aquarium: \(r.bots) bot\(r.bots == 1 ? "" : "s") · \(money(r.pnl))" + (r.botTrouble > 0 ? " · \(r.botTrouble) paused or erroring" : "")) }
-        if office.rooms.contains(.postOffice) { lines.append("🕊 Post Office: \(office.letters.count) letter\(office.letters.count == 1 ? "" : "s")") }
-        if office.rooms.contains(.board) {
+        if office.liveRooms.contains(.workshop) { lines.append("🛠 Workshop: \(office.workersAtDesks) at their desks · \(r.claudeDone) task\(r.claudeDone == 1 ? "" : "s") done") }
+        if office.liveRooms.contains(.railroad) { lines.append("🚂 Railroad: \(r.sales) sale\(r.sales == 1 ? "" : "s") · \(money(r.salesTotal))" + (office.signalOn(now: now) ? " · 🔴 a listing needs a look" : "")) }
+        if office.liveRooms.contains(.aquarium) { lines.append("🐟 Aquarium: \(r.bots) bot\(r.bots == 1 ? "" : "s") · \(money(r.pnl))" + (r.botTrouble > 0 ? " · \(r.botTrouble) paused or erroring" : "")) }
+        if office.liveRooms.contains(.postOffice) { lines.append("🕊 Post Office: \(office.letters.count) letter\(office.letters.count == 1 ? "" : "s")") }
+        if office.liveRooms.contains(.board) {
             lines.append("📌 Notice Board: \(r.reminders) reminder\(r.reminders == 1 ? "" : "s") · \(r.updates) update\(r.updates == 1 ? "" : "s")")
             for n in office.notes.suffix(5).reversed() { lines.append("   " + (n.reminder ? "• " : "✦ ") + n.title) }
         }
-        if office.rooms.contains(.farm) { lines.append("🏁 Farm Racetrack: \(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))" + (office.farmHealthy ? "" : " · 🚧 needs a look")) }
-        if office.rooms.contains(.factory) { lines.append("🏭 Factory: \(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : "")) }
+        if office.liveRooms.contains(.farm) { lines.append("🏁 Farm Racetrack: \(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))" + (office.farmHealthy ? "" : " · 🚧 needs a look")) }
+        if office.liveRooms.contains(.factory) { lines.append("🏭 Factory: \(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : "")) }
         summary?.stringValue = lines.joined(separator: "\n")
         let f = DateFormatter(); f.dateFormat = "h:mm a"
         let recent = office.log.suffix(14).reversed().map { e in

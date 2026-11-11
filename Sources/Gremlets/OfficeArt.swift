@@ -30,6 +30,8 @@ struct OfficeScene {
     var rain = false
     /// How far the office has grown (0...5): flower boxes, string lights, ivy, a gold sign, a clock tower.
     var level = 0
+    /// Rooms switched on that haven't had anything to show yet: curtained windows, waiting.
+    var dormant: Set<OfficeRoom> = []
 }
 
 /// Pixel art for the Back Office: one building (120 × 78 art pixels), two floors and a mossy roof. Ground floor: the
@@ -55,6 +57,7 @@ enum OfficeArt {
         for (i, y) in (60...67).enumerated() { cv.rect(i, y, 120 - 2 * i, 1, i == 0 ? 0x4C8A3A : (i % 2 == 0 ? 0x6CC04A : 0x7FCB5A)) }
         for x in stride(from: 2, to: 118, by: 7) { cv.set(x, 59, 0x5E9E46); cv.set(x + 1, 58, 0x4C8A3A) }   // moss hanging over the edge
         board(&cv, s.night)
+        dressRoof(&cv)
 
         // ---- Railroad (x 0...70)
         if s.rooms.contains(.railroad) {
@@ -76,7 +79,7 @@ enum OfficeArt {
                 cv.set(x + 1, 6, 0x2A2A2A); cv.set(x + 2, 6, 0x2A2A2A); cv.set(x + 7, 6, 0x2A2A2A); cv.set(x + 8, 6, 0x2A2A2A)
                 if !car.returning { cv.rect(x + 3, 12, 4, 3, 0xF5B82E); cv.set(x + 4, 13, 0xFFE45C) }
             }
-        } else { boarded(&cv, 4, 8, 64, 18) }
+        } else if s.dormant.contains(.railroad) { curtained(&cv, 4, 8, 64, 18, s.night) } else { boarded(&cv, 4, 8, 64, 18) }
 
         // ---- Factory (x 72...119)
         if s.rooms.contains(.factory) {
@@ -92,7 +95,7 @@ enum OfficeArt {
             cv.rect(74, 16, 2, 3, s.factoryLantern ? 0xFFC845 : 0x8A7A58)
             // The chimney, through the roof.
             cv.rect(108, 60, 5, 12, 0xB0603A); cv.rect(107, 71, 7, 1, 0x8A4A2E)
-        } else { boarded(&cv, 78, 8, 36, 16) }
+        } else if s.dormant.contains(.factory) { curtained(&cv, 78, 8, 36, 16, s.night) } else { boarded(&cv, 78, 8, 36, 16) }
 
         // ---- Workshop (x 0...38)
         if s.rooms.contains(.workshop) {
@@ -109,7 +112,7 @@ enum OfficeArt {
             cv.rect(36, 44, 2, 1, 0x3A2A1C); cv.rect(36, 40, 3, 4, s.lantern ? 0xFFC845 : 0x8A7A58); cv.set(37, 42, s.lantern ? 0xFFF0B8 : 0x9A8A68)
             cv.rect(8, 68, 1, 9, 0x6B4428)
             if s.flag { cv.rect(9, 72, 6, 4, 0x5FAF4A); cv.set(9, 75, 0x9BDB6E); cv.set(14, 72, 0x4C8A3A) }
-        } else { boarded(&cv, 4, 36, 31, 19) }
+        } else if s.dormant.contains(.workshop) { curtained(&cv, 4, 36, 31, 19, s.night) } else { boarded(&cv, 4, 36, 31, 19) }
 
         // ---- Aquarium (x 40...78)
         if s.rooms.contains(.aquarium) {
@@ -136,7 +139,7 @@ enum OfficeArt {
                 cv.set(dir > 0 ? x + len - 1 : x, y, 0x1E1A16)                    // the eye
                 if f.paused, Int(s.t) % 2 == 0 { cv.set(x + len / 2, y + 3, 0xDFF4FF) }
             }
-        } else { boarded(&cv, 43, 35, 34, 22) }
+        } else if s.dormant.contains(.aquarium) { curtained(&cv, 43, 35, 34, 22, s.night) } else { boarded(&cv, 43, 35, 34, 22) }
 
         // ---- Post Office (x 80...119)
         if s.rooms.contains(.postOffice) {
@@ -157,7 +160,7 @@ enum OfficeArt {
             cv.rect(px, py - 2, 3, 2, 0x9AA0AA); cv.set(px - 1, py - 1, 0x9AA0AA); cv.set(px - 1, py, 0x6A6E78)
             cv.set(px + 1, py - (wing ? 0 : 3), 0x7A808A); cv.set(px - 2, py - 1, 0xF2B640)
             if s.pigeon != nil { cv.rect(px + 1, py - 4, 2, 1, 0xFFFFFF) }
-        } else { boarded(&cv, 82, 36, 34, 20) }
+        } else if s.dormant.contains(.postOffice) { curtained(&cv, 82, 36, 34, 20, s.night) } else { boarded(&cv, 82, 36, 34, 20) }
         // ---- Notice Board (outside, by the post office): a cork board on two posts under a little moss roof.
         if s.rooms.contains(.board) {
             cv.rect(123, 0, 1, 40, 0x6B4428); cv.rect(135, 0, 1, 40, 0x6B4428)
@@ -230,6 +233,7 @@ enum OfficeArt {
             let x = Int((cx + 30 * cos(a)).rounded()) - 1, y = Int((cy + 3.2 * sin(a)).rounded())
             cv.rect(x, y, 3, 2, col); cv.set(cos(a) * -1 >= 0 ? x : x + 2, y + 1, 0x1E1A16)
         }
+        dressMoss(&cv, s)
         _ = ink
         cv.outline(0.72)
         return cv.image
@@ -247,9 +251,49 @@ enum OfficeArt {
         return cv.image
     }
 
+    /// Polish: roof shingles with a light top edge, moss tufts along the ridge, and sills under the upstairs windows.
+    private static func dressRoof(_ cv: inout PixelCanvas) {
+        for (i, y) in (60...66).enumerated() {
+            for x in stride(from: i + 2 + (y % 2) * 2, to: 118 - i, by: 4) { cv.set(x, y, y % 2 == 0 ? 0x5EAE42 : 0x6FBF50) }
+        }
+        cv.rect(7, 67, 106, 1, 0x9BDB6E)                                         // sunlit ridge
+        for x in stride(from: 8, to: 112, by: 5) { cv.set(x, 68, 0x7FCB5A); if x % 3 == 0 { cv.set(x + 1, 69, 0x6CC04A) } }
+        cv.rect(3, 34, 33, 1, 0xD9B07A); cv.rect(42, 33, 36, 1, 0xD9B07A)        // window sills
+        cv.rect(0, 31, 120, 1, 0x6E4426)                                          // a shadow under the floor beam
+    }
+
+    /// The moss meets the building: a mossy skirt along the foundation (matching the floor moss it stands in), creeping
+    /// up the corners and round the notice board's posts, and trails dripping from the roof's edge.
+    private static func dressMoss(_ cv: inout PixelCanvas, _ s: OfficeScene) {
+        if s.rooms.contains(.workshop) { cv.set(5, 54, 0xFFFFFF); cv.set(6, 53, 0xFFFFFF) }   // glints on the glass
+        if s.rooms.contains(.aquarium) { cv.set(44, 55, 0xFFFFFF); cv.set(45, 54, 0xFFFFFF) }
+        let greens: [UInt32] = [0x4C8A3A, 0x5E9E46, 0x6CC04A, 0x7FCB5A]
+        for x in 0..<120 {
+            let h = 1 + (x * 7 + x / 3) % 3
+            for y in 0..<h { cv.set(x, y, greens[(x + y) % 4]) }
+            if (x * 13) % 11 == 0 { cv.set(x, h, 0x9BDB6E) }                        // a sprig
+            if (x * 17) % 23 == 0 { cv.set(x, h, [0xF6EFDF, 0xFFD24A, 0xF27BA8][x % 3]) }   // a tiny flower
+        }
+        for (x, top) in [(0, 9), (1, 6), (2, 4), (119, 8), (118, 5), (117, 3)] { for y in 2..<top { cv.set(x, y, greens[(x + y) % 4]) } }
+        if s.rooms.contains(.board) { for x in [122, 123, 124, 134, 135, 136] { for y in 0..<(2 + x % 3) { cv.set(x, y, greens[(x + y) % 4]) } } }
+        for (x, len) in [(4, 4), (13, 2), (27, 5), (46, 3), (61, 4), (83, 2), (97, 5), (112, 3)] {
+            for k in 0..<len { cv.set(x + (k % 2), 58 - k, k == len - 1 ? 0x7FCB5A : 0x4C8A3A) }
+        }
+    }
+
     /// The main door between the station and the factory.
     private static func board(_ cv: inout PixelCanvas, _ night: Bool) {
         cv.rect(66, 22, 6, 1, 0x553620)
+    }
+
+    /// A room that's open but has nothing to show yet: a window with drawn curtains (and a warm glow at night).
+    private static func curtained(_ cv: inout PixelCanvas, _ x: Int, _ y: Int, _ w: Int, _ h: Int, _ night: Bool) {
+        cv.rect(x, y, w, h, night ? 0xE8C77A : 0x5A6A88)
+        let cw = max(3, w / 3)
+        for k in 0..<cw { let shade: UInt32 = k % 2 == 0 ? 0xC98A9A : 0xB87888
+            cv.rect(x + k, y, 1, h, shade); cv.rect(x + w - 1 - k, y, 1, h, shade) }
+        cv.rect(x, y + h - 2, w, 2, 0x8A5A35)                                    // the curtain rail
+        cv.rect(x + cw - 1, y + h / 2, 1, 1, 0xF6EFDF); cv.rect(x + w - cw, y + h / 2, 1, 1, 0xF6EFDF)   // tie-backs
     }
 
     /// Planks over a window (that room is switched off).

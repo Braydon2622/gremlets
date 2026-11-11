@@ -41,6 +41,15 @@ function boarded(cv, x, y, w, h) {
   for (let i = 0; i < w; i++) if ((i + y) % 9 === 0) cv.rect(x + i, y, 1, h, 0x6B4A34);
 }
 
+// A room that's open but has nothing to show yet: drawn curtains (OfficeArt.curtained).
+function curtained(cv, x, y, w, h, night) {
+  cv.rect(x, y, w, h, night ? 0xE8C77A : 0x5A6A88);
+  const cw = Math.max(3, Math.floor(w / 3));
+  for (let k = 0; k < cw; k++) { const c = k % 2 === 0 ? 0xC98A9A : 0xB87888; cv.rect(x + k, y, 1, h, c); cv.rect(x + w - 1 - k, y, 1, h, c); }
+  cv.rect(x, y + h - 2, w, 2, 0x8A5A35);
+  cv.set(x + cw - 1, y + (h >> 1), 0xF6EFDF); cv.set(x + w - cw, y + (h >> 1), 0xF6EFDF);
+}
+
 /** The building at one moment. `s`: the scene (rooms Set, t, night, and each room's state). */
 export function building(s) {
   const cv = new Canvas(W, H);
@@ -56,6 +65,12 @@ export function building(s) {
   for (let i = 0, y = 60; y <= 67; i++, y++) cv.rect(i, y, 120 - 2 * i, 1, i === 0 ? 0x4C8A3A : (i % 2 === 0 ? 0x6CC04A : 0x7FCB5A));
   for (let x = 2; x < 118; x += 7) { cv.set(x, 59, 0x5E9E46); cv.set(x + 1, 58, 0x4C8A3A); }
   cv.rect(66, 22, 6, 1, 0x553620);
+  // Polish (OfficeArt.dressRoof): shingles, a sunlit ridge with moss tufts, window sills, a shadow under the beam.
+  for (let i = 0, y = 60; y <= 66; i++, y++) for (let x = i + 2 + (y % 2) * 2; x < 118 - i; x += 4) cv.set(x, y, y % 2 === 0 ? 0x5EAE42 : 0x6FBF50);
+  cv.rect(7, 67, 106, 1, 0x9BDB6E);
+  for (let x = 8; x < 112; x += 5) { cv.set(x, 68, 0x7FCB5A); if (x % 3 === 0) cv.set(x + 1, 69, 0x6CC04A); }
+  cv.rect(3, 34, 33, 1, 0xD9B07A); cv.rect(42, 33, 36, 1, 0xD9B07A);
+  cv.rect(0, 31, 120, 1, 0x6E4426);
   const has = (r) => s.rooms.has(r);
 
   if (has('railroad')) {
@@ -76,7 +91,7 @@ export function building(s) {
       for (const k of [1, 2, 7, 8]) cv.set(x + k, 6, 0x2A2A2A);
       if (!ret) { cv.rect(x + 3, 12, 4, 3, 0xF5B82E); cv.set(x + 4, 13, 0xFFE45C); }
     }
-  } else boarded(cv, 4, 8, 64, 18);
+  } else if (s.dormant?.has('railroad')) curtained(cv, 4, 8, 64, 18, s.night); else boarded(cv, 4, 8, 64, 18);
 
   if (has('factory')) {
     cv.rect(76, 8, 40, 2, 0x3A3A3A);
@@ -90,7 +105,7 @@ export function building(s) {
     cv.rect(104, 18, 6, 3, 0x6B4428); cv.rect(106, 14, 2, 4, 0x8A5A35);
     cv.rect(74, 16, 2, 3, 0x8A7A58);
     cv.rect(108, 60, 5, 12, 0xB0603A); cv.rect(107, 71, 7, 1, 0x8A4A2E);
-  } else boarded(cv, 78, 8, 36, 16);
+  } else if (s.dormant?.has('factory')) curtained(cv, 78, 8, 36, 16, s.night); else boarded(cv, 78, 8, 36, 16);
 
   if (has('workshop')) {
     const glass = s.night ? 0xFFD36B : (s.workers > 0 ? 0xF2E3B0 : 0x5A6A88);
@@ -106,7 +121,7 @@ export function building(s) {
     cv.rect(36, 44, 2, 1, 0x3A2A1C); cv.rect(36, 40, 3, 4, s.lantern ? 0xFFC845 : 0x8A7A58); cv.set(37, 42, s.lantern ? 0xFFF0B8 : 0x9A8A68);
     cv.rect(8, 68, 1, 9, 0x6B4428);
     if (s.flag) { cv.rect(9, 72, 6, 4, 0x5FAF4A); cv.set(9, 75, 0x9BDB6E); cv.set(14, 72, 0x4C8A3A); }
-  } else boarded(cv, 4, 36, 31, 19);
+  } else if (s.dormant?.has('workshop')) curtained(cv, 4, 36, 31, 19, s.night); else boarded(cv, 4, 36, 31, 19);
 
   if (has('aquarium')) {
     const murky = s.fish.some((f) => f.e);
@@ -128,7 +143,7 @@ export function building(s) {
       cv.set(tail, y + 1, shade); cv.set(tail, y - 1, shade);
       cv.set(dir > 0 ? x + len - 1 : x, y, 0x1E1A16);
     });
-  } else boarded(cv, 43, 35, 34, 22);
+  } else if (s.dormant?.has('aquarium')) curtained(cv, 43, 35, 34, 22, s.night); else boarded(cv, 43, 35, 34, 22);
 
   if (has('postOffice')) {
     cv.rect(80, 32, 40, 28, 0xE8DCC2);
@@ -146,7 +161,7 @@ export function building(s) {
     cv.rect(px, py - 2, 3, 2, 0x9AA0AA); cv.set(px - 1, py - 1, 0x9AA0AA); cv.set(px - 1, py, 0x6A6E78);
     cv.set(px + 1, py - (wing ? 0 : 3), 0x7A808A); cv.set(px - 2, py - 1, 0xF2B640);
     if (s.pigeon != null) cv.rect(px + 1, py - 4, 2, 1, 0xFFFFFF);
-  } else boarded(cv, 82, 36, 34, 20);
+  } else if (s.dormant?.has('postOffice')) curtained(cv, 82, 36, 34, 20, s.night); else boarded(cv, 82, 36, 34, 20);
 
   if (has('board')) {
     cv.rect(123, 0, 1, 40, 0x6B4428); cv.rect(135, 0, 1, 40, 0x6B4428);
@@ -204,6 +219,19 @@ export function building(s) {
     const x = Math.round(cx + 30 * Math.cos(a)) - 1, y = Math.round(cy + 3.2 * Math.sin(a));
     cv.rect(x, y, 3, 2, col); cv.set(-Math.cos(a) >= 0 ? x : x + 2, y + 1, 0x1E1A16);
   }
+  // The moss meets the building (OfficeArt.dressMoss).
+  if (has('workshop')) { cv.set(5, 54, 0xFFFFFF); cv.set(6, 53, 0xFFFFFF); }
+  if (has('aquarium')) { cv.set(44, 55, 0xFFFFFF); cv.set(45, 54, 0xFFFFFF); }
+  const greens = [0x4C8A3A, 0x5E9E46, 0x6CC04A, 0x7FCB5A];
+  for (let x = 0; x < 120; x++) {
+    const h = 1 + (x * 7 + Math.floor(x / 3)) % 3;
+    for (let y = 0; y < h; y++) cv.set(x, y, greens[(x + y) % 4]);
+    if ((x * 13) % 11 === 0) cv.set(x, h, 0x9BDB6E);
+    if ((x * 17) % 23 === 0) cv.set(x, h, [0xF6EFDF, 0xFFD24A, 0xF27BA8][x % 3]);
+  }
+  for (const [x, top] of [[0, 9], [1, 6], [2, 4], [119, 8], [118, 5], [117, 3]]) for (let y = 2; y < top; y++) cv.set(x, y, greens[(x + y) % 4]);
+  if (has('board')) for (const x of [122, 123, 124, 134, 135, 136]) for (let y = 0; y < 2 + x % 3; y++) cv.set(x, y, greens[(x + y) % 4]);
+  for (const [x, len] of [[4, 4], [13, 2], [27, 5], [46, 3], [61, 4], [83, 2], [97, 5], [112, 3]]) for (let k = 0; k < len; k++) cv.set(x + (k % 2), 58 - k, k === len - 1 ? 0x7FCB5A : 0x4C8A3A);
   cv.outline(0.72);
   return cv.image();
 }
@@ -310,7 +338,7 @@ export class OfficeView {
     const s = this.state;
     const scene = { rooms: new Set(s.rooms || []), t: now, night, workers: s.workers | 0, lantern: !!s.lantern, flag: !!s.flag,
       cargo: s.cargo | 0, signal: !!s.signal, fish: s.fish || [], letters: s.letters | 0, unread: s.unread | 0, notes: s.notes || [],
-      farmGreen: !!s.farmGreen, farmOk: s.farmOk !== false, rain: !!s.rain, level: s.level | 0, crates: [], car: null, pigeon: null, racer: null };
+      farmGreen: !!s.farmGreen, farmOk: s.farmOk !== false, rain: !!s.rain, level: s.level | 0, dormant: new Set(s.dormant || []), crates: [], car: null, pigeon: null, racer: null };
     if (this.car) { const u = Math.min(1, (now - this.car.t0) / 3); scene.car = this.car.returning ? { x: 40 - 52 * u, returning: true } : { x: -12 + 52 * u, returning: false }; if (now - this.car.t0 > 5) this.car = null; }
     if (this.pigeon != null) { const u = (now - this.pigeon) / 2.5; if (u >= 1) this.pigeon = null; else scene.pigeon = u; }
     if (this.lap) { const u = (now - this.lap.t0) / 3; if (u >= 2) this.lap = null; else scene.racer = { u: u % 1, green: this.lap.green }; }

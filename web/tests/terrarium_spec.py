@@ -122,7 +122,7 @@ def main():
         check('an empty room to start', wait_for(page, "terra.world.creatures.length === 3") and page.evaluate("terra.model.built().length <= 1"))
         check('they plant the first seed and the moss comes in', wait_for(page, "terra.model.done('seed') && terra.model.moss > 0", 30))
         check('they build the first ledge, plank by plank', wait_for(page, "terra.model.done('deck1')", 60))
-        check('the ledge is somewhere to stand, with a vine ladder up', page.evaluate("terra.world.surfaces.some(s => s.owner === 'deck1') && terra.ladders().some(l => l.id === 'deck1')"))
+        check('the ledge is somewhere to stand, with a vine ladder up', wait_for(page, "terra.world.surfaces.some(s => s.owner === 'deck1') && terra.ladders().some(l => l.id === 'deck1')", 5))
         page.screenshot(path=f'{SHOTS}/growing.png')
         # Touch: tapping the moss plants a flower; tapping a Gremlet pokes it.
         n = page.evaluate('terra.plants.length')
@@ -182,6 +182,8 @@ def main():
         check('reconnects by itself', wait_for(page, 'terra.bridge.connected', 30))
         send(status([{'id': 's3', 'project': 'Project 3', 'state': 'thinking'}]))
         check('and hears the Mac again', wait_for(page, "terra.sessions[0]?.id === 's3'"))
+        send({'type': 'office', 'events': [{'source': 'amazon', 'kind': 'sale', 'title': 'Pixel mug', 'severity': 'good', 'at': time.time()}]})
+        check('Back Office events join the strip', wait_for(page, "[...document.querySelectorAll('#trecent .tcard.office')].some(c => c.textContent.includes('Pixel mug'))"))
 
         # 6. Old links (?terrarium=1 on the habitat) land on the new page with their room and secret.
         old = ctx.new_page()

@@ -241,6 +241,9 @@ final class ScreenBridge {
         send(note)
     }
 
+    /// The Back Office's latest events, for a Terrarium (same rules as the status).
+    func sendOffice(_ note: [String: Any]) { sendStatus(note) }
+
     /// Something leaves through our doorway; on the other screen it arrives through the opposite edge.
     func cross(_ note: [String: Any]) {
         var n = note

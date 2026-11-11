@@ -37,7 +37,7 @@
 #   gremlet jar                  fireflies in the jar on the rain barrel now
 #   gremlet seeds                seeds from a friend for the vegetable patch now
 #   gremlet morningcard          yesterday's postcard in the mailbox now
-#   gremlet office [status|test [info|good|warn|urgent]|selftest|settings]   the Back Office
+#   gremlet office [status|open|report|demo|test [info|good|warn|urgent]|selftest|settings]   the Back Office
 #   gremlet nudge                the hanging home swings; whoever's inside comes out to wave
 #   gremlet pantry [n]           what's in the pantry (or set it, 0-6), the care points, the house's stage
 #   gremlet ask [idea] [name]    what the right-click menu does: with no idea, lists what each could do now

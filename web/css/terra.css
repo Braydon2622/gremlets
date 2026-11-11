@@ -38,3 +38,7 @@ body.night .tcard { background: rgba(40, 44, 70, 0.7); color: #e8e4f4; box-shado
 #tintro h2 { margin: 0 0 8px; }
 #tintro p, #tintro li { font-weight: 500; line-height: 1.45; }
 #tintro ol { padding-left: 20px; }
+
+.tcard .ticon { font-size: 13px; width: 18px; text-align: center; }
+.tcard.office.urgent { box-shadow: 0 0 0 2px rgba(224, 69, 58, 0.7); }
+.tcard.office.good { box-shadow: 0 0 0 1px rgba(95, 175, 74, 0.8); }

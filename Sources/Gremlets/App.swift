@@ -160,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlay = OverlayController(world: world, species: species)
         office = OfficeController(world: world, overlay: overlay)
         overlay.office = office
+        office.onMirror = { [weak self] note in self?.bridge.sendOffice(note) }
+        office.say = { [weak self] text in if let self, let id = self.world.say() { self.overlay.showBubble(text, on: id, seconds: 8) } }
         overlay.onGardenChange = { [weak self] in self?.rebuildMenu() }
         overlay.onWorkerClicked = { [weak self] c in self?.focusSession(of: c) }
         refreshEnvironment()
@@ -719,6 +721,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let bo = NSMenuItem(title: "Back Office…", action: #selector(OfficeController.showSettings), keyEquivalent: "")
         bo.target = office
         bo.toolTip = "Your AI crew and live feeds as one tiny pixel office (Settings, the local door, test events)."
+        let bom = NSMenu()
+        for (title, sel) in [("Open the Back Office", #selector(OfficeController.showOffice)), ("Today's Report Card", #selector(OfficeController.saveReport)), ("Settings…", #selector(OfficeController.showSettings))] {
+            let it = NSMenuItem(title: title, action: sel, keyEquivalent: ""); it.target = office; bom.addItem(it)
+        }
+        bo.submenu = bom
+        bo.title = "Back Office"
         menu.addItem(bo)
         let sb = NSMenuItem(title: "Seed Book (\(book.found)/\(PlantKind.allCases.count))", action: nil, keyEquivalent: "")
         let sbMenu = NSMenu()
@@ -1250,6 +1258,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return office.fake(sev) ? (200, #"{"ok":true}"#) : (409, #"{"ok":false,"error":"Back Office is off"}"#)
             case "settings":
                 office.showSettings(); return (200, #"{"ok":true}"#)
+            case "open":
+                office.showOffice(); return (200, #"{"ok":true}"#)
+            case "report":
+                office.saveReport(); return (200, #"{"ok":true}"#)
+            case "demo":
+                let on = office.toggleDemo(); return (200, #"{"ok":true,"demo":\#(on)}"#)
             default:
                 let o = office.office, now = Date().timeIntervalSince1970
                 return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)"}"#)
@@ -1640,6 +1654,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func housekeeping(elapsed: Double) {
         updatePresence()
         if world.userActive { postMorningCard() }
+        office?.housekeeping()
         if terrariumBoard.prune(now: Date().timeIntervalSince1970) { bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json()) }
         // Where each one spends its time (for its favourite spot); out of full screen only, so it's their own choice.
         if !world.compact && !presence.isHidden {

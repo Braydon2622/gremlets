@@ -355,6 +355,20 @@ bridge.onClaude = (n) => {
   applyDim(); renderStrip(); renderLeaf(); save();
 };
 
+// The Back Office on the Mac: its latest events join the strip, and good news (a sale, a green run) sparkles.
+let office = [];
+const OFFICE_ICON = { amazon: '🚂', railroad: '🚂', crypto: '🐟', aquarium: '🐟', discord: '🕊', postoffice: '🕊', n8n: '📦', factory: '📦', claude: '🛠' };
+bridge.onOffice = (n) => {
+  const seen = new Set(office.map((e) => e.at + e.title));
+  office = n.events.filter((e) => e && typeof e.title === 'string').slice(-5).map((e) => ({ source: String(e.source).slice(0, 16), title: String(e.title).slice(0, 40), severity: e.severity, at: +e.at || 0 }));
+  for (const e of office) if (!seen.has(e.at + e.title) && e.severity === 'good') {
+    const x = mossyX() ?? W / 2;
+    particles.burst(FX.sparkle, V(x, FLOOR + 30), { count: 5, dx: [-30, 30], dy: [10, 60], duration: 1.1, stagger: 0.06 });
+    model.played(Date.now() / 1000);
+  }
+  renderStrip();
+};
+
 function celebrateTask(project) {
   const day = now().toDateString();
   flags = flags.filter((f) => f.day === day);
@@ -548,11 +562,13 @@ function renderStrip() {
   const n = Date.now() / 1000;
   const ago = (t) => { const s = Math.max(0, n - t); return s < 90 ? 'now' : s < 3600 ? `${Math.round(s / 60)}m` : `${Math.round(s / 3600)}h`; };
   const words = { thinking: 'thinking', waiting: 'needs you', done: 'done' };
-  strip.replaceChildren(...recent.map((e) => {
-    const el = document.createElement('div'); el.className = 'tcard ' + e.state;
-    const img = Object.assign(document.createElement('img'), { src: icons[e.state], alt: '' });
-    const t = document.createElement('span'); t.textContent = `${e.project} · ${words[e.state]}`;
-    el.append(img, t, Object.assign(document.createElement('small'), { textContent: ago(e.at) }));
+  const items = [...recent.map((e) => ({ ...e, claude: true })), ...office.map((e) => ({ ...e, claude: false }))].sort((a, b) => a.at - b.at).slice(-5);
+  strip.replaceChildren(...items.map((e) => {
+    const el = document.createElement('div'); el.className = 'tcard ' + (e.claude ? e.state : 'office ' + (e.severity || ''));
+    if (e.claude) el.append(Object.assign(document.createElement('img'), { src: icons[e.state], alt: '' }));
+    else el.append(Object.assign(document.createElement('b'), { textContent: OFFICE_ICON[e.source] ?? '🏢', className: 'ticon' }));
+    const t = document.createElement('span'); t.textContent = e.claude ? `${e.project} · ${words[e.state]}` : e.title;
+    el.append(t, Object.assign(document.createElement('small'), { textContent: ago(e.at) }));
     return el;
   }));
 }

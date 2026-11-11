@@ -85,8 +85,19 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         }
     }
 
-    /// Built so far.
-    public var built: Bool { self == .workshop }
+    /// Built so far (all of them; the Railroad and the Aquarium still need connecting to Braydon's own projects).
+    public var built: Bool { true }
+
+    /// How a script reports to this room through the door (shown in Settings).
+    public var howTo: String {
+        switch self {
+        case .workshop: return "Automatic: ClaudeBuddy reports Claude Code. Scripts can add {\"source\":\"claude\",\"title\":\"…\"}."
+        case .railroad: return #"{"source":"amazon","kind":"sale","title":"Pixel mug","amount":12.5}  · kind "return" rolls a car back out · kind "problem" sets the signal red"#
+        case .aquarium: return #"{"source":"crypto","kind":"position","title":"BTC bot","amount":-3.2,"detail":"size 0.4"}  · kinds "paused", "resumed", "error", "ok", "closed""#
+        case .postOffice: return #"{"source":"discord","kind":"mention","title":"Sam in #general","detail":"first line only"}  (text kept 24 hours)"#
+        case .factory: return #"{"source":"n8n","kind":"run","title":"Nightly sync","severity":"good"}  · severity "urgent" for a failed run"#
+        }
+    }
 
     /// Which room an event's source belongs to.
     public static func room(for source: String) -> OfficeRoom? {
@@ -127,7 +138,7 @@ public final class Office {
     public static let flagSeconds = 30 * 60.0
 
     public private(set) var log: [OfficeEvent] = []
-    public var rooms: Set<OfficeRoom> = [.workshop]
+    public var rooms: Set<OfficeRoom> = Set(OfficeRoom.allCases)
 
     /// The Workshop: what each Claude session is doing.
     private var claude: [String: (state: TerrariumStatus.State, project: String, since: Double)] = [:]
@@ -135,7 +146,100 @@ public final class Office {
     public private(set) var lanternLit: [OfficeRoom: Double] = [:]
     public private(set) var lastDone: Double?
 
+    // The other rooms' state (what the building shows).
+    public struct Fish: Equatable, Sendable {
+        public var name: String
+        /// Today's profit or loss.
+        public var pnl: Double
+        /// From "size 0.4" in the detail, else from the P&L.
+        public var size: Double
+        public var paused = false
+        public var error = false
+        public var at: Double
+    }
+    public struct Letter: Equatable, Sendable { public var from: String; public var line: String?; public var at: Double; public var read = false }
+    /// Train cars still to roll in (+1 a sale) or out (-1 a return), for the renderer; cargo on the platform today.
+    public private(set) var trains: [Int] = []
+    public private(set) var signalRed: Double?
+    public private(set) var fish: [String: Fish] = [:]
+    public private(set) var letters: [Letter] = []
+    /// Crates still to go down the conveyor (true: it went fine).
+    public private(set) var crates: [Bool] = []
+
     public init() {}
+
+    /// The renderer takes the next train car / crate to animate.
+    public func nextTrain() -> Int? { trains.isEmpty ? nil : trains.removeFirst() }
+    public func nextCrate() -> Bool? { crates.isEmpty ? nil : crates.removeFirst() }
+    public var unreadLetters: Int { letters.filter { !$0.read }.count }
+    public func readLetters() { for i in letters.indices { letters[i].read = true } }
+    public func signalOn(now: Double) -> Bool { signalRed.map { now - $0 < 2 * 3600 } ?? false }
+
+    /// The rooms' own bookkeeping for an event.
+    private func track(_ e: OfficeEvent, room: OfficeRoom?, now: Double) {
+        switch room {
+        case .railroad:
+            if e.kind == "sale" { trains.append(1); signalRed = nil }
+            if e.kind == "return" { trains.append(-1) }
+            if e.kind == "problem" { signalRed = now }
+            if trains.count > 8 { trains.removeFirst(trains.count - 8) }
+        case .aquarium:
+            let name = String(e.title.prefix(24))
+            var f = fish[name] ?? Fish(name: name, pnl: 0, size: 1, at: now)
+            switch e.kind {
+            case "closed": fish[name] = nil; return
+            case "paused": f.paused = true
+            case "resumed": f.paused = false
+            case "error": f.error = true
+            case "ok": f.error = false
+            default:
+                if let a = e.amount { f.pnl = a }
+                if let d = e.detail, let r = d.range(of: #"size\s*([0-9.]+)"#, options: .regularExpression),
+                   let v = Double(d[r].split(whereSeparator: { $0 == " " || $0 == "\t" }).last ?? "") { f.size = v }
+                else if let a = e.amount { f.size = max(0.5, min(3, abs(a) / 10 + 0.5)) }
+            }
+            f.at = now
+            fish[name] = f
+            if fish.count > 8, let oldest = fish.min(by: { $0.value.at < $1.value.at })?.key { fish[oldest] = nil }
+        case .postOffice:
+            letters.append(Letter(from: String(e.title.prefix(40)), line: e.detail.map { String($0.split(separator: "\n").first ?? "").prefix(80) }.map(String.init), at: e.at))
+            if letters.count > 10 { letters.removeFirst(letters.count - 10) }
+        case .factory:
+            crates.append(e.severity != .urgent && e.severity != .warn)
+            if crates.count > 8 { crates.removeFirst(crates.count - 8) }
+        default: break
+        }
+    }
+
+    /// Today in the Back Office (Settings, the window, the 6pm report card, the iPad).
+    public struct Report: Equatable, Sendable {
+        public var sales = 0, returns = 0, salesTotal = 0.0
+        public var pnl = 0.0, bots = 0, botTrouble = 0
+        public var messages = 0
+        public var claudeDone = 0
+        public var runs = 0, runsFailed = 0
+        public var events = 0
+    }
+
+    public func report(now: Double, calendar: Calendar = .current) -> Report {
+        var r = Report()
+        for e in today(now: now, calendar: calendar) {
+            r.events += 1
+            switch OfficeRoom.room(for: e.source) {
+            case .railroad:
+                if e.kind == "sale" { r.sales += 1; r.salesTotal += e.amount ?? 0 }
+                if e.kind == "return" { r.returns += 1; r.salesTotal -= e.amount ?? 0 }
+            case .postOffice: r.messages += 1
+            case .workshop: if e.kind == "done" { r.claudeDone += 1 }
+            case .factory: r.runs += 1; if e.severity == .urgent || e.severity == .warn { r.runsFailed += 1 }
+            default: break
+            }
+        }
+        r.bots = fish.count
+        r.pnl = fish.values.reduce(0) { $0 + $1.pnl }
+        r.botTrouble = fish.values.filter { $0.error || $0.paused }.count
+        return r
+    }
 
     // MARK: Events
 
@@ -146,6 +250,7 @@ public final class Office {
         if let room, !rooms.contains(room) { return nil }
         log.append(e)
         prune(now: now)
+        track(e, room: room, now: now)
         switch e.severity {
         case .info: return .animate(room, e)
         case .good: return .sparkle(room, e)
@@ -164,6 +269,7 @@ public final class Office {
         for i in log.indices where log[i].source == "discord" && now - log[i].at > Office.textSeconds && log[i].detail != nil {
             log[i].detail = nil
         }
+        letters.removeAll { now - $0.at > Office.textSeconds }
         for (r, t) in lanternLit where now - t > Office.lanternSeconds { lanternLit[r] = nil }
     }
 
@@ -208,8 +314,13 @@ public final class Office {
         return out
     }
 
+    /// Loads the saved week (replacing whatever's in memory) and rebuilds the rooms from it: the fish, the letters,
+    /// the signal. (No trains or crates to animate for old news.)
     public func loadLog(_ data: Data, now: Double) {
         log = data.split(separator: 0x0A).compactMap { try? OfficeEvent.parse(Data($0), now: now) }
+        fish = [:]; letters = []; signalRed = nil; lanternLit = [:]; claude = [:]; lastDone = nil
+        for e in log { track(e, room: OfficeRoom.room(for: e.source), now: e.at) }
+        trains = []; crates = []
         prune(now: now)
     }
 
@@ -221,14 +332,29 @@ public final class Office {
 
     // MARK: Demo (`--office-demo`): fake events, so it can be filmed without real data.
 
+    public static var demoCount: Int { demoEvents(now: 0).count }
     public static func demoEvent(_ n: Int, now: Double) -> OfficeEvent {
+        let all = demoEvents(now: now)
+        return all[((n % all.count) + all.count) % all.count]
+    }
+
+    static func demoEvents(now: Double) -> [OfficeEvent] {
         let all: [OfficeEvent] = [
+            OfficeEvent(source: "amazon", kind: "sale", title: "Pixel mug", amount: 14.99, severity: .good, at: now),
+            OfficeEvent(source: "crypto", kind: "position", title: "Trend bot", detail: "size 1.2", amount: 4.2, severity: .good, at: now),
+            OfficeEvent(source: "discord", kind: "mention", title: "Sam in #builds", detail: "the new terrarium looks amazing", at: now),
+            OfficeEvent(source: "n8n", kind: "run", title: "Nightly sync", severity: .good, at: now),
+            OfficeEvent(source: "amazon", kind: "sale", title: "Sticker pack", amount: 6.5, severity: .good, at: now),
+            OfficeEvent(source: "crypto", kind: "position", title: "Grid bot", detail: "size 0.6", amount: -1.8, severity: .info, at: now),
+            OfficeEvent(source: "n8n", kind: "run", title: "Lead import", detail: "Demo: failed once", severity: .urgent, at: now),
+            OfficeEvent(source: "crypto", kind: "paused", title: "Grid bot", severity: .info, at: now),
+            OfficeEvent(source: "amazon", kind: "return", title: "Sticker pack", amount: 6.5, severity: .info, at: now),
             OfficeEvent(source: "claude", kind: "done", title: "Gremlets: Claude is done", severity: .good, at: now),
             OfficeEvent(source: "claude", kind: "note", title: "Tests passing", detail: "217 tests, all green", severity: .info, at: now),
             OfficeEvent(source: "claude", kind: "waiting", title: "PhotoToPart: Claude needs you", severity: .warn, at: now),
             OfficeEvent(source: "demo", kind: "ping", title: "A script said hello", severity: .info, at: now),
             OfficeEvent(source: "claude", kind: "error", title: "Build failed twice", detail: "Demo only", severity: .urgent, at: now),
         ]
-        return all[((n % all.count) + all.count) % all.count]
+        return all
     }
 }

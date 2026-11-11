@@ -1,0 +1,228 @@
+import AppKit
+import GremletsCore
+
+/// What the building looks like at one moment (OfficeRenderer fills it in from `Office` and its own animations).
+struct OfficeScene {
+    var rooms: Set<OfficeRoom>
+    var t: Double
+    var night: Bool
+    // Workshop
+    var workers = 0, lantern = false, flag = false
+    // Railroad: a car moving (x in art px, carrying a sale or rolling out as a return), cargo on the platform, signal.
+    var car: (x: Double, returning: Bool)?
+    var cargo = 0
+    var signalRed = false
+    // Aquarium
+    var fish: [Office.Fish] = []
+    // Post Office: letters in the pigeonholes (unread first), the pigeon flying in (0...1) or nil.
+    var letters = 0, unread = 0
+    var pigeon: Double?
+    // Factory: crates on the belt (x in art px, ok?), the last stamp (true green, false smoke), its lantern.
+    var crates: [(x: Double, ok: Bool)] = []
+    var factoryLantern = false
+}
+
+/// Pixel art for the Back Office: one building (120 × 78 art pixels), two floors and a mossy roof. Ground floor: the
+/// Railroad (a track through a little station, cargo stacking up on the platform, a signal) and the Factory (a
+/// conveyor with crates, a stamp, a chimney). Upstairs: the Workshop (desks), the Aquarium (a tank of fish) and the
+/// Post Office (pigeonholes and a mailbox). A room that's switched off has its windows boarded up.
+enum OfficeArt {
+    static let width = 120, height = 78
+
+    static func building(_ s: OfficeScene) -> CGImage {
+        var cv = PixelCanvas(width, height)
+        let wood: UInt32 = 0xB8875A, woodDark: UInt32 = 0x8A5A35, woodLine: UInt32 = 0xA5764C, ink: UInt32 = 0x3A2614
+        // Foundation and the two floors' walls.
+        cv.rect(0, 0, 120, 2, 0x8A7A68)
+        cv.rect(0, 2, 72, 28, 0x6B4A34)                       // the station, open at the front
+        cv.rect(72, 2, 48, 28, 0x9E5A44)                      // the factory's brick
+        for y in stride(from: 4, to: 30, by: 3) { for x in stride(from: 72 + (y % 2) * 3, to: 120, by: 6) { cv.set(x, y, 0x844634) } }
+        cv.rect(0, 30, 120, 2, woodDark)                      // the floor beam
+        cv.rect(0, 32, 120, 28, wood)
+        for y in stride(from: 35, to: 60, by: 4) { cv.rect(0, y, 120, 1, woodLine) }
+        cv.rect(39, 32, 1, 28, woodDark); cv.rect(79, 32, 1, 28, woodDark); cv.rect(71, 2, 1, 28, 0x553620)
+        // The moss roof, the pigeon loft and the flagpole.
+        for (i, y) in (60...67).enumerated() { cv.rect(i, y, 120 - 2 * i, 1, i == 0 ? 0x4C8A3A : (i % 2 == 0 ? 0x6CC04A : 0x7FCB5A)) }
+        for x in stride(from: 2, to: 118, by: 7) { cv.set(x, 59, 0x5E9E46); cv.set(x + 1, 58, 0x4C8A3A) }   // moss hanging over the edge
+        board(&cv, s.night)
+
+        // ---- Railroad (x 0...70)
+        if s.rooms.contains(.railroad) {
+            cv.rect(0, 3, 71, 1, 0x5E5A52); cv.rect(0, 5, 71, 1, 0x5E5A52)
+            for x in stride(from: 1, to: 71, by: 3) { cv.rect(x, 2, 1, 5, 0x6B4428) }
+            cv.rect(20, 7, 38, 3, 0xA89C8A); cv.rect(20, 9, 38, 1, 0xC8BCA8)       // the platform
+            for i in 0..<min(12, s.cargo) {
+                let x = 23 + (i % 4) * 8, y = 10 + (i / 4) * 4
+                cv.rect(x, y, 6, 3, i % 3 == 0 ? 0xC9A15A : i % 3 == 1 ? 0xB8924E : 0xD9B46A); cv.set(x + 2, y + 1, 0x8A6A3A)
+            }
+            cv.rect(26, 22, 22, 4, 0xF2E6D0); cv.rect(26, 22, 22, 1, 0xC9A15A)      // the station sign
+            for x in stride(from: 28, to: 46, by: 3) { cv.set(x, 24, 0x8A6A3A) }
+            cv.rect(64, 6, 1, 14, 0x3A3A3A); cv.rect(63, 17, 3, 4, 0x2A2A2A)          // the signal
+            cv.set(64, 19, s.signalRed ? 0xFF4A3A : 0x4A2A2A); cv.set(64, 18, s.signalRed ? 0x2A4A2A : 0x5FE06A)
+            if let car = s.car {
+                let x = Int(car.x.rounded())
+                let body: UInt32 = car.returning ? 0x8A7A68 : 0x3F8CC9
+                cv.rect(x, 7, 10, 5, body); cv.rect(x, 11, 10, 1, car.returning ? 0x6A5A48 : 0x6FB8F0)
+                cv.set(x + 1, 6, 0x2A2A2A); cv.set(x + 2, 6, 0x2A2A2A); cv.set(x + 7, 6, 0x2A2A2A); cv.set(x + 8, 6, 0x2A2A2A)
+                if !car.returning { cv.rect(x + 3, 12, 4, 3, 0xF5B82E); cv.set(x + 4, 13, 0xFFE45C) }
+            }
+        } else { boarded(&cv, 4, 8, 64, 18) }
+
+        // ---- Factory (x 72...119)
+        if s.rooms.contains(.factory) {
+            cv.rect(76, 8, 40, 2, 0x3A3A3A)
+            for x in stride(from: 77, to: 116, by: 4) { cv.set(x, 7, 0x6A6A6A) }
+            cv.rect(76, 4, 1, 4, 0x553620); cv.rect(115, 4, 1, 4, 0x553620)
+            for c in s.crates {
+                let x = Int(c.x.rounded())
+                cv.rect(x, 10, 5, 4, 0xC9A15A); cv.rect(x, 13, 5, 1, 0xA88445); cv.set(x + 2, 11, 0x8A6A3A)
+                if x >= 104 { cv.rect(x + 1, 11, 3, 2, c.ok ? 0x5FAF4A : 0x5A5A5A) }   // stamped (or scorched)
+            }
+            cv.rect(104, 18, 6, 3, 0x6B4428); cv.rect(106, 14, 2, 4, 0x8A5A35)        // the stamp press
+            cv.rect(74, 16, 2, 3, s.factoryLantern ? 0xFFC845 : 0x8A7A58)
+            // The chimney, through the roof.
+            cv.rect(108, 60, 5, 12, 0xB0603A); cv.rect(107, 71, 7, 1, 0x8A4A2E)
+        } else { boarded(&cv, 78, 8, 36, 16) }
+
+        // ---- Workshop (x 0...38)
+        if s.rooms.contains(.workshop) {
+            let glass: UInt32 = s.night ? 0xFFD36B : (s.workers > 0 ? 0xF2E3B0 : 0x5A6A88)
+            cv.rect(3, 35, 33, 21, 0x6B4428); cv.rect(4, 36, 31, 19, glass)
+            for (i, x) in [7, 17, 27].enumerated() {
+                if i < s.workers {
+                    let bob = (Int(s.t * 2.5) + i) % 2
+                    cv.rect(x, 41 + bob, 4, 4, 0x8BD66A); cv.set(x + 1, 45 + bob, 0x5E9E46)
+                    cv.set(x, 43 + bob, 0x2A1A10); cv.set(x + 3, 43 + bob, 0x2A1A10)
+                }
+                cv.rect(x - 2, 38, 8, 3, 0x8A5A35); cv.set(x + 5, 41, 0xF6EFDF)
+            }
+            cv.rect(36, 44, 2, 1, 0x3A2A1C); cv.rect(36, 40, 3, 4, s.lantern ? 0xFFC845 : 0x8A7A58); cv.set(37, 42, s.lantern ? 0xFFF0B8 : 0x9A8A68)
+            cv.rect(8, 68, 1, 9, 0x6B4428)
+            if s.flag { cv.rect(9, 72, 6, 4, 0x5FAF4A); cv.set(9, 75, 0x9BDB6E); cv.set(14, 72, 0x4C8A3A) }
+        } else { boarded(&cv, 4, 36, 31, 19) }
+
+        // ---- Aquarium (x 40...78)
+        if s.rooms.contains(.aquarium) {
+            let murky = s.fish.contains { $0.error }
+            cv.rect(42, 34, 36, 24, 0x6B4428)
+            cv.rect(43, 35, 34, 22, murky ? 0x5A7A5A : (s.night ? 0x2F5C80 : 0x5BA7D9))
+            cv.rect(43, 54, 34, 3, murky ? 0x6A8A6A : (s.night ? 0x4A7AA0 : 0x8FCBEF))
+            cv.rect(43, 35, 34, 2, 0xD8C8A0)                                       // sand
+            for (x, h) in [(46, 6), (49, 4), (70, 7), (73, 5)] { for k in 0..<h { cv.set(x + (k % 2), 37 + k, 0x4C8A3A) } }
+            for i in 0..<3 { let y = 37 + Int((s.t * 6 + Double(i * 7)).truncatingRemainder(dividingBy: 17)); cv.set(52 + i * 7, y, 0xDFF4FF) }
+            for (i, f) in s.fish.prefix(6).enumerated() {
+                let len = 4 + Int((min(3, f.size) * 1.5).rounded())
+                let span = 30.0 - Double(len)
+                let phase = s.t * (f.paused ? 0.05 : 0.25 + 0.05 * Double(i)) + Double(i) * 1.7
+                let u = (sin(phase) + 1) / 2
+                let x = 44 + Int((u * span).rounded())
+                let y = f.paused ? 37 : 39 + (i * 3) % 14 + Int((sin(s.t * 1.3 + Double(i)) * 1).rounded())
+                let dir = cos(phase) >= 0 ? 1 : -1
+                let col: UInt32 = f.paused ? 0x9A9A9A : f.pnl >= 0 ? 0x5FD06A : 0xF06A5A
+                let shade: UInt32 = f.paused ? 0x7A7A7A : f.pnl >= 0 ? 0x3FA04A : 0xC04A3A
+                for k in 0..<len { cv.set(x + k, y, col); if len > 4 && k > 0 && k < len - 1 { cv.set(x + k, y + 1, shade) } }
+                let tail = dir > 0 ? x - 1 : x + len
+                cv.set(tail, y + 1, shade); cv.set(tail, y - 1, shade)
+                cv.set(dir > 0 ? x + len - 1 : x, y, 0x1E1A16)                    // the eye
+                if f.paused, Int(s.t) % 2 == 0 { cv.set(x + len / 2, y + 3, 0xDFF4FF) }
+            }
+        } else { boarded(&cv, 43, 35, 34, 22) }
+
+        // ---- Post Office (x 80...119)
+        if s.rooms.contains(.postOffice) {
+            cv.rect(80, 32, 40, 28, 0xE8DCC2)
+            for y in stride(from: 35, to: 60, by: 4) { cv.rect(80, y, 40, 1, 0xD8CCB0) }
+            for r in 0..<3 { for c in 0..<5 {
+                let x = 83 + c * 4, y = 41 + r * 4, i = r * 5 + c
+                cv.rect(x, y, 4, 4, 0x8A5A35); cv.rect(x + 1, y + 1, 2, 2, 0x5A3A20)
+                if i < s.letters { cv.rect(x + 1, y + 1, 2, 2, i < s.unread ? 0xFFFFFF : 0xD8CCB0) }
+            }}
+            cv.rect(106, 35, 8, 9, 0x3F6CC9); cv.rect(106, 43, 8, 1, 0x2F5099); cv.rect(108, 40, 4, 1, 0x1E2A50)   // mailbox
+            if s.unread > 0 { cv.rect(114, 40, 1, 6, 0x553620); cv.rect(115, 44, 3, 2, 0xE0453A) } else { cv.rect(114, 39, 4, 1, 0xE0453A) }
+            // The pigeon loft on the roof, and the pigeon (at home, or flying in with a letter).
+            cv.rect(90, 68, 12, 6, 0xC9A15A); cv.rect(89, 74, 14, 1, 0x8A5A35); cv.rect(94, 69, 4, 3, 0x3A2614)
+            let (px, py): (Int, Int)
+            if let p = s.pigeon { px = Int(118 - p * 22); py = Int(76 - p * 4) } else { px = 98; py = 75 }
+            let wing = s.pigeon != nil && Int(s.t * 10) % 2 == 0
+            cv.rect(px, py - 2, 3, 2, 0x9AA0AA); cv.set(px - 1, py - 1, 0x9AA0AA); cv.set(px - 1, py, 0x6A6E78)
+            cv.set(px + 1, py - (wing ? 0 : 3), 0x7A808A); cv.set(px - 2, py - 1, 0xF2B640)
+            if s.pigeon != nil { cv.rect(px + 1, py - 4, 2, 1, 0xFFFFFF) }
+        } else { boarded(&cv, 82, 36, 34, 20) }
+        _ = ink
+        cv.outline(0.72)
+        return cv.image
+    }
+
+    /// The main door between the station and the factory.
+    private static func board(_ cv: inout PixelCanvas, _ night: Bool) {
+        cv.rect(66, 22, 6, 1, 0x553620)
+    }
+
+    /// Planks over a window (that room is switched off).
+    private static func boarded(_ cv: inout PixelCanvas, _ x: Int, _ y: Int, _ w: Int, _ h: Int) {
+        cv.rect(x, y, w, h, 0x4A3A2C)
+        for k in stride(from: 0, to: h, by: 4) { cv.rect(x, y + k, w, 2, 0x8A6A48) }
+        for i in 0..<w where (i + y) % 9 == 0 { cv.rect(x + i, y, 1, h, 0x6B4A34) }
+    }
+
+    /// A small paper card: a coloured dot for the severity, the title, and the detail or amount underneath.
+    static func card(_ e: OfficeEvent, scale: CGFloat) -> CGImage? {
+        let sub = e.detail ?? e.amount.map { String(format: "%.2f", $0) }
+        return paper(lines: [(e.title, sub)], dots: [e.severity], header: nil, scale: scale, maxWidth: 260)
+    }
+
+    /// Hovering the building: today at a glance, and the letters (sender and first line only).
+    static func summary(_ r: Office.Report, letters: [Office.Letter], rooms: Set<OfficeRoom>, scale: CGFloat) -> CGImage? {
+        var lines: [(String, String?)] = []
+        var dots: [OfficeEvent.Severity] = []
+        func money(_ v: Double) -> String { (v < 0 ? "-" : "") + String(format: "$%.2f", abs(v)) }
+        if rooms.contains(.workshop) { lines.append(("Workshop", "\(r.claudeDone) Claude task\(r.claudeDone == 1 ? "" : "s") done today")); dots.append(.good) }
+        if rooms.contains(.railroad) { lines.append(("Railroad", "\(r.sales) sale\(r.sales == 1 ? "" : "s") · \(money(r.salesTotal))" + (r.returns > 0 ? " · \(r.returns) returned" : ""))); dots.append(.info) }
+        if rooms.contains(.aquarium) { lines.append(("Aquarium", r.bots == 0 ? "no bots reporting yet" : "\(r.bots) bot\(r.bots == 1 ? "" : "s") · \(money(r.pnl)) today" + (r.botTrouble > 0 ? " · \(r.botTrouble) need a look" : ""))); dots.append(r.botTrouble > 0 ? .warn : r.pnl >= 0 ? .good : .urgent) }
+        if rooms.contains(.postOffice) {
+            lines.append(("Post Office", letters.isEmpty ? "no letters" : "\(letters.count) letter\(letters.count == 1 ? "" : "s")")); dots.append(.info)
+            for l in letters.suffix(3).reversed() { lines.append(("  ✉︎ " + l.from, l.line)); dots.append(l.read ? .info : .good) }
+        }
+        if rooms.contains(.factory) { lines.append(("Factory", "\(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : ""))); dots.append(r.runsFailed > 0 ? .urgent : .good) }
+        return paper(lines: lines, dots: dots, header: "Today in the Back Office", scale: scale, maxWidth: 300)
+    }
+
+    static func paper(lines: [(String, String?)], dots: [OfficeEvent.Severity], header: String?, scale: CGFloat, maxWidth: CGFloat) -> CGImage? {
+        let font = NSFont.systemFont(ofSize: 11, weight: .semibold), small = NSFont.systemFont(ofSize: 10), head = NSFont.systemFont(ofSize: 10, weight: .bold)
+        var w: CGFloat = 120
+        for (a, b) in lines {
+            w = max(w, (a as NSString).size(withAttributes: [.font: font]).width + 30)
+            if let b { w = max(w, (b as NSString).size(withAttributes: [.font: small]).width + 30) }
+        }
+        w = min(maxWidth, w)
+        let rowH: [CGFloat] = lines.map { $0.1 == nil ? 16 : 29 }
+        let h = rowH.reduce(10, +) + (header == nil ? 0 : 16)
+        guard let ctx = CGContext(data: nil, width: Int(w * scale), height: Int(h * scale), bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.scaleBy(x: scale, y: scale)
+        let r = CGRect(x: 1, y: 1, width: w - 2, height: h - 2)
+        ctx.setFillColor(NSColor(red: 0.96, green: 0.93, blue: 0.86, alpha: 0.96).cgColor)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: 7, cornerHeight: 7, transform: nil)); ctx.fillPath()
+        ctx.setStrokeColor(NSColor(red: 0.79, green: 0.63, blue: 0.35, alpha: 1).cgColor); ctx.setLineWidth(1.2)
+        ctx.addPath(CGPath(roundedRect: r, cornerWidth: 7, cornerHeight: 7, transform: nil)); ctx.strokePath()
+        NSGraphicsContext.saveGraphicsState(); NSGraphicsContext.current = NSGraphicsContext(cgContext: ctx, flipped: false)
+        let ink = NSColor(red: 0.29, green: 0.20, blue: 0.13, alpha: 1)
+        let p = NSMutableParagraphStyle(); p.lineBreakMode = .byTruncatingTail
+        var y = h - 6
+        if let header {
+            y -= 14
+            NSAttributedString(string: header.uppercased(), attributes: [.font: head, .foregroundColor: ink.withAlphaComponent(0.55), .kern: 0.6]).draw(in: CGRect(x: 10, y: y, width: w - 16, height: 13))
+            y -= 2
+        }
+        for (i, (a, b)) in lines.enumerated() {
+            y -= rowH[i]
+            let dot: NSColor = [.info: NSColor(red: 0.55, green: 0.62, blue: 0.75, alpha: 1), .good: NSColor(red: 0.37, green: 0.69, blue: 0.29, alpha: 1),
+                                .warn: NSColor(red: 0.95, green: 0.70, blue: 0.20, alpha: 1), .urgent: NSColor(red: 0.88, green: 0.30, blue: 0.25, alpha: 1)][i < dots.count ? dots[i] : .info]!
+            ctx.setFillColor(dot.cgColor); ctx.fillEllipse(in: CGRect(x: 9, y: y + rowH[i] - 13, width: 6, height: 6))
+            NSAttributedString(string: a, attributes: [.font: font, .foregroundColor: ink, .paragraphStyle: p]).draw(in: CGRect(x: 20, y: y + rowH[i] - 17, width: w - 26, height: 15))
+            if let b { NSAttributedString(string: b, attributes: [.font: small, .foregroundColor: ink.withAlphaComponent(0.7), .paragraphStyle: p]).draw(in: CGRect(x: 20, y: y + 2, width: w - 26, height: 14)) }
+        }
+        NSGraphicsContext.restoreGraphicsState()
+        return ctx.makeImage()
+    }
+}

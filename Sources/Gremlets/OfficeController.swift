@@ -14,9 +14,14 @@ final class OfficeController: NSObject {
     private var server: OfficeServer!
     private var window: NSWindow?
     private var demoTimer: Timer?
-    private var demoN = 0
+    private var demoN = 0, demoEventN = -1
     private(set) var lastSelfTest = ""
-    let demo = CommandLine.arguments.contains("--office-demo")
+    private var bigWindow: OfficeWindow?
+    /// Office events for a Terrarium iPad on the bridge (the app sends them, sealed).
+    var onMirror: ([String: Any]) -> Void = { _ in }
+    /// A Gremlet says something (the app's bubbles).
+    var say: (String) -> Void = { _ in }
+    private(set) var demo = CommandLine.arguments.contains("--office-demo")
 
     private static var logURL: URL {
         let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Gremlets", isDirectory: true)
@@ -51,6 +56,7 @@ final class OfficeController: NSObject {
         if !demo, let d = try? Data(contentsOf: OfficeController.logURL) { office.loadLog(d, now: Date().timeIntervalSince1970) }
         renderer = OfficeRenderer(overlay: overlay, world: world, office: office)
         renderer.visible = { [weak self] in self?.enabled ?? false }
+        bigWindow = OfficeWindow(office: office) { [weak self] in self?.renderer.scene() ?? OfficeScene(rooms: [], t: 0, night: false) }
         server = OfficeServer(secret: { [weak self] in self?.secret }, onEvent: { [weak self] body in self?.door(body) ?? (409, "{}") })
         server.onState = { [weak self] in self?.refreshWindow() }
         apply()
@@ -86,6 +92,7 @@ final class OfficeController: NSObject {
 
     private func react(_ r: OfficeReaction) {
         renderer.show(r)
+        mirror()
         if case .urgent(_, let e) = r {
             if let id = world.officeMessenger() { overlay.showBubble("🪧 " + e.title, on: id, seconds: 25) }
             if notifyUrgent && !demo {
@@ -102,6 +109,41 @@ final class OfficeController: NSObject {
     }
 
     func render() { renderer.render() }
+
+    @objc func showOffice() { bigWindow?.show() }
+
+    /// The last few events, for the Terrarium's strip (sealed by the bridge; titles only).
+    private func mirror() {
+        let recent = office.log.suffix(5).map { e -> [String: Any] in ["source": e.source, "kind": e.kind, "title": String(e.title.prefix(40)), "severity": e.severity.rawValue, "at": e.at] }
+        onMirror(["type": "office", "events": recent])
+    }
+
+    /// Once a day after 6pm, with something to report: the day's card goes into Pictures › Gremlets › Back Office.
+    func housekeeping() {
+        guard enabled, !demo else { return }
+        let now = Date(), hour = Calendar.current.component(.hour, from: now)
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
+        let day = f.string(from: now)
+        guard hour >= 18, UserDefaults.standard.string(forKey: "office.reportDay") != day, !office.today(now: now.timeIntervalSince1970).isEmpty else { return }
+        UserDefaults.standard.set(day, forKey: "office.reportDay")
+        if OfficeReportCard.make(office, scene: renderer.scene()) != nil { say("Today's Back Office report card is in Pictures › Gremlets › Back Office 🗂") }
+    }
+
+    @objc func saveReport() {
+        guard let url = OfficeReportCard.make(office, scene: renderer.scene()) else { NSSound.beep(); return }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
+    }
+
+    /// `gremlet office demo`: the demo events, for a minute or two, without relaunching (nothing saved meanwhile).
+    func toggleDemo() -> Bool {
+        if demoTimer != nil {
+            // Back to the real thing: the demo's events go, and the saved week comes back.
+            demoTimer?.invalidate(); demoTimer = nil; demo = false
+            office.loadLog((try? Data(contentsOf: OfficeController.logURL)) ?? Data(), now: Date().timeIntervalSince1970)
+            return false
+        }
+        demo = true; startDemo(); return true
+    }
 
     /// `gremlet office selftest`: knocks on the door the way a script would, with the real secret (it never leaves the
     /// app), with none and with a wrong one. Calls back with the three status codes.
@@ -134,11 +176,11 @@ final class OfficeController: NSObject {
         let now = Date().timeIntervalSince1970
         office.claudeState(session: "demo-1", project: "Gremlets", state: .thinking, now: now)
         office.claudeState(session: "demo-2", project: "PhotoToPart", state: .thinking, now: now)
-        demoTimer = Timer.scheduledTimer(withTimeInterval: 6, repeats: true) { [weak self] _ in
+        demoTimer = Timer.scheduledTimer(withTimeInterval: 4, repeats: true) { [weak self] _ in
             guard let self else { return }
             let now = Date().timeIntervalSince1970
             self.demoN += 1
-            switch self.demoN % 6 {
+            switch self.demoN % 8 {
             case 2: if let r = self.office.claudeState(session: "demo-2", project: "PhotoToPart", state: .waiting, now: now) { self.react(r) }
             case 4: if let r = self.office.claudeState(session: "demo-1", project: "Gremlets", state: .done, now: now) { self.react(r) }
             case 5:
@@ -146,7 +188,8 @@ final class OfficeController: NSObject {
                 self.office.claudeState(session: "demo-2", project: "PhotoToPart", state: .thinking, now: now)
                 self.office.douse(.workshop)
             default:
-                if let r = self.office.receive(Office.demoEvent(self.demoN, now: now), now: now) { self.react(r) }
+                self.demoEventN += 1
+                if let r = self.office.receive(Office.demoEvent(self.demoEventN, now: now), now: now) { self.react(r) }
             }
         }
     }
@@ -155,8 +198,14 @@ final class OfficeController: NSObject {
     @objc private func test(_ sender: NSButton) {
         guard let room = OfficeRoom(rawValue: sender.identifier?.rawValue ?? "") else { return }
         let now = Date().timeIntervalSince1970
-        let sev: OfficeEvent.Severity = [.info, .good, .warn, .urgent][Int.random(in: 0..<4)]
-        let e = OfficeEvent(source: room == .workshop ? "claude" : room.rawValue, kind: "test", title: "Test: \(room.title) (\(sev.rawValue))", detail: "A fake event from Settings", severity: sev, at: now)
+        let e: OfficeEvent
+        switch room {
+        case .workshop: e = OfficeEvent(source: "claude", kind: "test", title: "Test: Workshop", detail: "A fake event from Settings", severity: .good, at: now)
+        case .railroad: e = OfficeEvent(source: "amazon", kind: "sale", title: "Test sale", detail: "A fake event from Settings", amount: 9.99, severity: .good, at: now)
+        case .aquarium: e = OfficeEvent(source: "crypto", kind: "position", title: "Test bot", detail: "size 1", amount: Double.random(in: -5...5), severity: .info, at: now)
+        case .postOffice: e = OfficeEvent(source: "discord", kind: "mention", title: "Test letter", detail: "A fake message from Settings", severity: .info, at: now)
+        case .factory: e = OfficeEvent(source: "n8n", kind: "run", title: "Test run", detail: "A fake event from Settings", severity: Bool.random() ? .good : .urgent, at: now)
+        }
         if let r = office.receive(e, now: now) { react(r) } else { NSSound.beep() }
     }
 
@@ -164,7 +213,7 @@ final class OfficeController: NSObject {
 
     @objc func showSettings() {
         if window == nil {
-            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 520), styleMask: [.titled, .closable], backing: .buffered, defer: false)
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 560, height: 760), styleMask: [.titled, .closable], backing: .buffered, defer: false)
             w.title = "Back Office"
             w.isReleasedWhenClosed = false
             w.center()
@@ -188,7 +237,12 @@ final class OfficeController: NSObject {
         let on = NSButton(checkboxWithTitle: "Back Office on (the building in the bottom-right corner, and the door below)", target: self, action: #selector(toggleOn(_:)))
         on.state = enabled ? .on : .off
         stack.addArrangedSubview(on)
-        stack.addArrangedSubview(label("Rooms", bold: true))
+        let top = NSStackView(); top.orientation = .horizontal; top.spacing = 8
+        for (title, sel) in [("Open the Back Office", #selector(showOffice)), ("Today's Report Card", #selector(saveReport))] {
+            let b = NSButton(title: title, target: self, action: sel); b.bezelStyle = .rounded; top.addArrangedSubview(b)
+        }
+        stack.addArrangedSubview(top)
+        stack.addArrangedSubview(label("Rooms (all built; each one wakes up when its events arrive)", bold: true))
         for room in OfficeRoom.allCases {
             let row = NSStackView(); row.orientation = .horizontal; row.spacing = 8
             let box = NSButton(checkboxWithTitle: room.title + (room.built ? "" : " (coming next)"), target: self, action: #selector(toggleRoom(_:)))
@@ -203,6 +257,9 @@ final class OfficeController: NSObject {
                 row.addArrangedSubview(t)
             }
             stack.addArrangedSubview(row)
+            let how = label(room.howTo, small: true, color: .secondaryLabelColor)
+            how.font = .monospacedSystemFont(ofSize: 9.5, weight: .regular)
+            stack.addArrangedSubview(how)
         }
         stack.addArrangedSubview(label("The door", bold: true))
         let state = server.listening ? "Open on http://127.0.0.1:\(OfficeServer.defaultPort)/event (this Mac only)." : enabled ? "Closed: \(server.failure ?? "starting…")" : "Closed (Back Office is off)."
@@ -221,7 +278,7 @@ final class OfficeController: NSObject {
         notify.state = notifyUrgent ? .on : .off
         stack.addArrangedSubview(notify)
         stack.addArrangedSubview(label("Keys", bold: true))
-        stack.addArrangedSubview(label("None needed yet: the Workshop reads Claude Code from this Mac. Rooms that need a key will ask for it here, and it goes in the Keychain.", small: true, color: .secondaryLabelColor))
+        stack.addArrangedSubview(label("None stored. Every room listens at the door, so your own scripts can report without a key. The Railroad and the Aquarium will connect to your existing store and bot projects (read-only); the Post Office needs a Discord bot you create and add to your own servers. Any key goes in the Keychain, typed by you.", small: true, color: .secondaryLabelColor))
         let today = office.today(now: Date().timeIntervalSince1970)
         stack.addArrangedSubview(label("Today: \(today.count) event\(today.count == 1 ? "" : "s") · kept 7 days" + (demo ? " · demo mode (nothing saved)" : ""), small: true, color: .secondaryLabelColor))
         w.contentView = stack

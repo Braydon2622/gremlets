@@ -493,6 +493,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard !members.isEmpty else { continue }
             let famItem = NSMenuItem(title: "\(title) (\(members.count))", action: nil, keyEquivalent: "")
             let famMenu = NSMenu()
+            let addAll = NSMenuItem(title: "Add All \(title) (\(members.count))", action: #selector(addFamily(_:)), keyEquivalent: "")
+            addAll.target = self
+            addAll.representedObject = members.map(\.info.id)
+            addAll.toolTip = "Every \(title) Gremlet that isn't out yet drops in at once."
+            famMenu.addItem(addAll)
+            famMenu.addItem(.separator())
             for sp in members {
                 let kind = access.kind(sp.info.id)
                 let item = NSMenuItem(title: "\(sp.info.name)  ·  \(sp.info.element)\(kind == .demo ? "  ·  demo" : "")", action: #selector(addCreature(_:)), keyEquivalent: "")
@@ -524,6 +530,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             remove.submenu = rsub
             menu.addItem(remove)
+            let all = NSMenuItem(title: "Send Everyone Home", action: #selector(sendEveryoneHome), keyEquivalent: "")
+            all.target = self
+            all.toolTip = "Everyone waves goodbye and leaves the screen. Add them back any time from Add a Gremlet."
+            menu.addItem(all)
         }
 
         // Your Gremlets: bond with each one that's out.
@@ -869,11 +879,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         moreItem.submenu = more
         menu.addItem(moreItem)
         menu.addItem(.separator())
-        let home = NSMenuItem(title: world.everyoneSentHome ? "Wake Everyone Up" : "Send Everyone Home", action: #selector(sendEveryoneHome), keyEquivalent: "")
-        home.target = self
-        home.toolTip = world.everyoneSentHome ? "Home time is over: everyone wakes up and comes out."
-            : "Every Gremlet heads home (a village house, the hanging home or the notch hammock), or naps where it is if no home is free. They stay in for 15 minutes or until you wake them."
-        menu.addItem(home)
         menu.addItem(pause)
         menu.addItem(hide)
         menu.addItem(.separator())
@@ -1411,14 +1416,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard world.spawnBird() else { return (409, #"{"ok":false,"error":"one's already here"}"#) }
             schedule(rate: 60)
             return (200, #"{"ok":true}"#)
+        case "family":
+            // gremlet family <key>: Add a Gremlet ▸ <family> ▸ Add All (key: animal, guardian, versiontwo, …).
+            let key = query["name"] ?? ""
+            let ids = species.values.filter { $0.info.family == key }.map(\.info.id).sorted()
+            guard !ids.isEmpty else { return (404, #"{"ok":false,"error":"no family by that name"}"#) }
+            let n = addAll(ids)
+            return (200, #"{"ok":true,"added":\#(n)}"#)
         case "home":
-            // gremlet home [back]: everyone heads home (or naps nearby), same as the menu's Send Everyone Home.
-            if query["back"] != nil { world.callEveryoneBack(); rebuildMenu(); return (200, #"{"ok":true}"#) }
-            let n = world.sendEveryoneHome()
-            rebuildMenu()
-            overlay.ecoFX.handle(world.drainEcoEvents())
-            schedule(rate: 60)
-            return (200, #"{"ok":true,"sent":\#(n),"of":\#(world.creatures.count)}"#)
+            // gremlet home: everyone waves goodbye and leaves the screen, same as the menu's Send Everyone Home.
+            let n = sendAllHome()
+            return (200, #"{"ok":true,"sent":\#(n)}"#)
         case "nudge":
             guard world.nudgeHome() else { return (409, #"{"ok":false,"error":"no hanging home showing (or just nudged)"}"#) }
             schedule(rate: 60)
@@ -1757,11 +1765,52 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    @objc private func sendEveryoneHome() {
-        if world.everyoneSentHome { world.callEveryoneBack() } else { world.sendEveryoneHome() }
-        rebuildMenu()
-        overlay.ecoFX.handle(world.drainEcoEvents())
+    @objc private func sendEveryoneHome() { sendAllHome() }
+
+    /// Everyone waves goodbye, then leaves the screen (like Send One Home, all at once). Returns how many.
+    @discardableResult
+    private func sendAllHome() -> Int {
+        let leaving = world.creatures.map(\.id)
+        guard !leaving.isEmpty else { return 0 }
+        for id in leaving { world.sayGoodbye(id) }
         schedule(rate: 60)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+            guard let self else { return }
+            for id in leaving where self.world.creatures.contains(where: { $0.id == id }) { self.world.remove(id) }
+            self.overlay.render()
+            self.saveRoster()
+            self.rebuildMenu()
+        }
+        return leaving.count
+    }
+
+    /// Add a Gremlet ▸ <family> ▸ Add All: every one in the family that isn't out yet drops in, spread across the screen.
+    @objc private func addFamily(_ sender: NSMenuItem) {
+        guard let ids = sender.representedObject as? [String] else { return }
+        addAll(ids)
+    }
+
+    @discardableResult
+    private func addAll(_ ids: [String]) -> Int {
+        let out = Set(world.creatures.map(\.species.id))
+        let todo = ids.filter { !out.contains($0) && species[$0] != nil }
+        guard !todo.isEmpty else { return 0 }
+        let m = NSEvent.mouseLocation
+        let vf = (NSScreen.screens.first { $0.frame.contains(m) } ?? NSScreen.main)?.visibleFrame ?? .zero
+        var added = 0
+        for (i, id) in todo.enumerated() {
+            guard let sp = species[id], admit(id) else { break }
+            let x = Double(vf.minX) + Double(vf.width) * (Double(i) + 0.5) / Double(todo.count)
+            world.spawn(sp.info, at: Vec2(x, Double(vf.maxY) - sp.info.pointSize.y - 4))
+            bonds.markSeenToday(id)
+            world.setBond(bonds.bond(id).strength, forSpecies: id)
+            added += 1
+        }
+        guard added > 0 else { return 0 }
+        saveRoster()
+        rebuildMenu()
+        schedule(rate: 60)
+        return added
     }
 
     @objc private func toggleHidden() {

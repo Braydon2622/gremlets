@@ -211,8 +211,6 @@ public final class World {
     /// Seeds in flight in games of catch.
     public internal(set) var playBalls: [PlayBall] = []
     public internal(set) var kite: Kite?
-    /// "Send Everyone Home": until then, anyone who lands or frees up heads home too.
-    var homeCallUntil = 0.0
     var nextKiteAt = 240.0   // the first kite goes up after a few minutes of life, then every ten to twenty-five
     var pendingThrows: [(at: Double, from: Int, to: Int)] = []
     public var eventsAllowed = true
@@ -515,7 +513,6 @@ public final class World {
         updateWeather(dt)
         checkHammock()
         updateHomeLine()
-        if clock < homeCallUntil { answerHomeCall() }
         let working = creatures.contains { $0.job?.kind == .claude && $0.job?.phase == .working && clock - ($0.job?.lastToolTime ?? -999) < 90 }
         if let t = creatures.compactMap({ $0.job?.kind == .claude ? $0.job?.lastToolTime : nil }).max(), t > lastClaudeWorkAt { lastClaudeWorkAt = t }
         // Moss keeps growing: a minute a minute while Claude works, slowly otherwise. The Gremlets trim it back where

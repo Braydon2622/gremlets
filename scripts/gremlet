@@ -41,7 +41,8 @@
 #   gremlet office [status|open|report|demo|sync|board|standup|fireworks|rain|visit|lap [pnl]|test [info|good|warn|urgent]|selftest|settings]   the Back Office
 #   gremlet office pin "title" ["detail"] ["https://link"]   a reminder on the Notice Board (clear "title" takes it down;
 #                                                       update "title" … posts an update for two days)
-#   gremlet home [back]          everyone heads home or naps nearby for 15 min / wake everyone up
+#   gremlet home                 everyone waves goodbye and leaves the screen
+#   gremlet family <name>        add every Gremlet in a family (animal, insect, dragon, dino, mythic, spirit, guardian, versionone, versiontwo)
 #   gremlet nudge                the hanging home swings; whoever's inside comes out to wave
 #   gremlet pantry [n]           what's in the pantry (or set it, 0-6), the care points, the house's stage
 #   gremlet ask [idea] [name]    what the right-click menu does: with no idea, lists what each could do now
@@ -117,7 +118,8 @@ case "${1:-}" in
              pin|clear|update) curl -s -m 3 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=$2" --data-urlencode "title=${3:-}" --data-urlencode "detail=${4:-}" --data-urlencode "link=${5:-}" "${URL}/office" ;;
              *) call "office?do=${2:-status}" ;;
            esac; echo ;;
-  home)    if [ "${2:-}" = back ]; then call "home?back=1"; else call home; fi; echo ;;
+  home)    call home; echo ;;
+  family)  call "family?name=${2:-}"; echo ;;
   nudge)   call nudge; echo ;;
   pantry)  if [ -n "${2:-}" ]; then call "pantry?n=${2}"; else call pantry; fi; echo ;;
   ask)     curl -s -m 2 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "idea=${2:-}" --data-urlencode "name=${3:-}" "${URL}/ask"; echo ;;

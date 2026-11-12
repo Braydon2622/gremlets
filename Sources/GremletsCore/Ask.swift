@@ -121,44 +121,6 @@ extension World {
         return startAsked(c, idea.choices)
     }
 
-    /// The menu's "Send Everyone Home": each Gremlet heads for a home (a village house, the hanging home or the
-    /// notch hammock) if one is free from where it stands, and otherwise curls up for a nap nearby. Home time lasts
-    /// until `callEveryoneBack()` or 15 minutes; anyone who wakes early (or lands, or finishes a Claude job) goes back
-    /// to bed. Returns how many are home or asleep right away.
-    @discardableResult
-    public func sendEveryoneHome(minutes: Double = 15) -> Int {
-        homeCallUntil = clock + minutes * 60
-        answerHomeCall()
-        return creatures.filter { $0.homeUntil != nil || $0.isAsleep || $0.groveTask != nil || $0.expedition != nil }.count
-    }
-
-    /// Whether home time is on (the menu shows "Wake Everyone Up" instead).
-    public var everyoneSentHome: Bool { clock < homeCallUntil }
-
-    /// Ends home time: everyone at home or asleep wakes up and comes out.
-    public func callEveryoneBack() {
-        homeCallUntil = 0
-        for c in creatures where c.homeUntil != nil || c.isAsleep { ask(c, .wakeUp) }
-    }
-
-    func answerHomeCall() {
-        for c in creatures {
-            if let until = c.homeUntil { c.homeUntil = max(until, homeCallUntil); continue }
-            if c.isAsleep { c.energy = min(c.energy, 0.5); continue }
-            // On its way home already: leave it be.
-            if c.groveTask != nil || c.expedition != nil || c.targetX != nil { continue }
-            guard askable(c), c.activity == .idle || c.activity == .wake || c.activity == .walk || c.activity == .work || c.activity == .follow else { continue }
-            // Bedtime: make them sleepy so the home choices are on offer even mid-afternoon.
-            c.energy = min(c.energy, 0.35)
-            if startAsked(c, ["goHome", "goInside", "notchNap"]) { continue }
-            // No home free from here: curl up where it stands.
-            endSocial(c)
-            c.mossTask = nil; c.groveTask = nil; c.carrying = nil; c.targetX = nil
-            if c.job?.kind == .hobby { c.job = nil }
-            c.set(.sleep, duration: rng.range(60, 180)); emit(.fellAsleep(c.id))
-        }
-    }
-
     private func startAsked(_ c: Creature, _ choices: Set<String>) -> Bool {
         guard askable(c) else { return false }
         let picks = askChoices(c).filter { choices.contains($0.name) }

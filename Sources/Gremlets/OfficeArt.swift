@@ -210,28 +210,46 @@ enum OfficeArt {
             cv.set(95 + (h == 1 ? 1 : 0), 75 + (h == 0 ? 1 : 0), 0x1E1A16); cv.set(95, 75, 0x1E1A16)
         }
 
-        // ---- Farm Racetrack (on the roof, between the flagpole and the pigeon loft): a little oval with a kerb.
+        // ---- Rooftop Farm (on the roof, between the flagpole and the pigeon loft): two planter boxes of crops.
+        // A trade in progress = the little farmer walking the rows (green sprout: a winning trade, red: a losing one);
+        // a green day = the sunflower in bloom; the farm needing a look = a wilted crop with a small sign.
         if s.rooms.contains(.farm) {
-            let cx = 51.0, cy = 72.0
-            for y in 68...76 { for x in 18...84 {
-                let dx = (Double(x) - cx), dy = (Double(y) - cy)
-                let outer = (dx / 33) * (dx / 33) + (dy / 4.6) * (dy / 4.6)
-                let inner = (dx / 27) * (dx / 27) + (dy / 1.9) * (dy / 1.9)
-                if outer > 1 { continue }
-                if inner <= 1 { cv.set(x, y, 0x8BD66A) }
-                else if outer > 0.8 { cv.set(x, y, (x + y) % 4 < 2 ? 0xE0453A : 0xF6EFDF) }   // the kerb
-                else { cv.set(x, y, 0x5E5E62) }
-            }}
-            for y in 68...70 { cv.set(51, y, (y % 2 == 0) ? 0xFFFFFF : 0x1E1A16); cv.set(52, y, (y % 2 == 0) ? 0x1E1A16 : 0xFFFFFF) }   // start line
-            if s.farmGreen {   // the checkered flag: a green day on the farm
-                cv.rect(80, 70, 1, 7, 0x3A2A1C)
-                for y in 74...76 { for x in 81...84 { cv.set(x, y, (x + y) % 2 == 0 ? 0x1E1A16 : 0xFFFFFF) } }
+            let soil: UInt32 = 0x5A3A22, plank: UInt32 = 0x9A6A3C, plankDark: UInt32 = 0x6B4428
+            for (x0, x1) in [(18, 48), (54, 84)] {
+                cv.rect(x0, 68, x1 - x0, 3, plank); cv.rect(x0, 68, x1 - x0, 1, plankDark)
+                cv.rect(x0, 70, x1 - x0, 1, 0xB8875A)
+                cv.rect(x0 + 1, 71, x1 - x0 - 2, 1, soil)
+                for x in stride(from: x0 + 2, to: x1 - 1, by: 4) { cv.set(x, 68, plankDark) }
+                for (i, x) in stride(from: x0 + 2, to: x1 - 2, by: 3).enumerated() {
+                    switch (i + x0) % 3 {
+                    case 0:   // leafy greens
+                        cv.set(x, 72, 0x4C8A3A); cv.set(x + 1, 72, 0x6CC04A); cv.set(x, 73, 0x7FCB5A)
+                    case 1:   // carrot tops
+                        cv.set(x, 72, 0x5E9E46); cv.set(x, 73, 0x7FCB5A); cv.set(x + 1, 74, 0x5E9E46); cv.set(x, 71, 0xF08A2A)
+                    default:  // a little tomato vine
+                        cv.set(x, 72, 0x4C8A3A); cv.set(x, 73, 0x5E9E46); cv.set(x + 1, 73, 0xE0453A)
+                    }
+                }
             }
-            if !s.farmHealthy { cv.rect(24, 72, 3, 1, 0xF08A2A); cv.set(25, 73, 0xF08A2A); cv.set(25, 74, 0xFFFFFF) }   // a cone: needs a look
-            let (u, col): (Double, UInt32) = s.racer.map { ($0.u, $0.green ? 0x5FD06A : 0xF06A5A) } ?? (0, 0xC9A15A)
-            let a = -Double.pi / 2 + 2 * Double.pi * u
-            let x = Int((cx + 30 * cos(a)).rounded()) - 1, y = Int((cy + 3.2 * sin(a)).rounded())
-            cv.rect(x, y, 3, 2, col); cv.set(cos(a) * -1 >= 0 ? x : x + 2, y + 1, 0x1E1A16)
+            // the sunflower at the end of the second box: blooms on a green day, a closed bud otherwise
+            cv.rect(87, 68, 1, 8, 0x4C8A3A); cv.set(86, 71, 0x6CC04A); cv.set(85, 72, 0x6CC04A); cv.set(88, 73, 0x6CC04A)
+            if s.farmGreen {
+                for dy in -2...2 { for dx in -2...2 where abs(dx) + abs(dy) <= 3 && !(abs(dx) == 2 && abs(dy) == 2) { cv.set(87 + dx, 78 + dy, (dx + dy) % 2 == 0 ? 0xFFD24A : 0xF2B640) } }
+                cv.rect(86, 77, 2, 2, 0x7A4A1A)
+            } else {
+                cv.rect(86, 76, 2, 2, 0x6CC04A); cv.set(87, 78, 0x5E9E46)
+            }
+            if !s.farmHealthy {   // a wilted crop and a little sign: needs a look
+                cv.set(22, 72, 0xA88A3A); cv.set(23, 73, 0xA88A3A)
+                cv.rect(25, 72, 1, 3, plankDark); cv.rect(23, 75, 5, 3, 0xF6EFDF); cv.set(25, 76, 0xE0453A)
+            }
+            if let r = s.racer {   // the farmer, walking the rows with today's sprout
+                let x = 19 + Int((r.u.truncatingRemainder(dividingBy: 1)) * 64)
+                let bob = Int(s.t * 4) % 2
+                cv.rect(x, 71 + bob, 3, 3, 0x8BD66A); cv.rect(x, 74 + bob, 3, 1, 0x5E9E46)
+                cv.set(x, 72 + bob, 0x2A1A10); cv.set(x + 2, 72 + bob, 0x2A1A10)
+                cv.set(x + 3, 73 + bob, r.green ? 0x5FD06A : 0xE0453A); cv.set(x + 3, 74 + bob, 0x4C8A3A)
+            }
         }
         dressMoss(&cv, s)
         _ = ink
@@ -325,7 +343,7 @@ enum OfficeArt {
             lines.append(("Notice Board", "\(r.reminders) reminder\(r.reminders == 1 ? "" : "s") · \(r.updates) update\(r.updates == 1 ? "" : "s")")); dots.append(r.reminders > 0 ? .warn : .info)
             for n in board.suffix(4).reversed() { lines.append(((n.reminder ? "  📌 " : "  ✦ ") + n.title, n.detail)); dots.append(n.reminder ? .warn : .info) }
         }
-        if rooms.contains(.farm) { lines.append(("Farm Racetrack", r.farmTrades == 0 ? "no trades today" : "\(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))")); dots.append(r.farmTrades == 0 ? .info : r.farmPnl >= 0 ? .good : .urgent) }
+        if rooms.contains(.farm) { lines.append(("Rooftop Farm", r.farmTrades == 0 ? "no trades today" : "\(r.farmTrades) trade\(r.farmTrades == 1 ? "" : "s") · \(money(r.farmPnl))")); dots.append(r.farmTrades == 0 ? .info : r.farmPnl >= 0 ? .good : .urgent) }
         if rooms.contains(.factory) { lines.append(("Factory", "\(r.runs) run\(r.runs == 1 ? "" : "s")" + (r.runsFailed > 0 ? " · \(r.runsFailed) failed" : ""))); dots.append(r.runsFailed > 0 ? .urgent : .good) }
         return paper(lines: lines, dots: dots, header: "Today in the Back Office", scale: scale, maxWidth: 300)
     }

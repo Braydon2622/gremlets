@@ -73,7 +73,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         case .postOffice: return "Post Office"
         case .factory: return "Factory"
         case .board: return "Notice Board"
-        case .farm: return "Farm Racetrack"
+        case .farm: return "Rooftop Farm"
         }
     }
 

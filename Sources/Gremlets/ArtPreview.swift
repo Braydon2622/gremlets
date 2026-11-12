@@ -367,6 +367,20 @@ enum ArtPreview {
             ctx2.draw(img, in: CGRect(x: Double(col * pw + 5), y: Double((GroveKind.allCases.count - 1 - row) * ph + 5), width: size.x * k, height: size.y * k))
         }
         write(ctx2.makeImage()!, dir.appendingPathComponent("grove.png"))
+        // The Back Office: day at level 3 with a trade in progress, night at level 5 on a green farm day.
+        var day = OfficeScene(rooms: Set(OfficeRoom.allCases), t: 1.3, night: false)
+        day.level = 3; day.workers = 1; day.racer = (0.3, true); day.cargo = 4; day.letters = 3; day.unread = 1
+        var night = day; night.night = true; night.level = 5; night.farmGreen = true; night.racer = (0.7, false)
+        var quiet = day; quiet.racer = nil; quiet.farmHealthy = false; quiet.level = 1
+        let ok = 5
+        let ctxO = CGContext(data: nil, width: OfficeArt.width * ok * 3 + 80, height: OfficeArt.height * ok + 40, bitsPerComponent: 8, bytesPerRow: 0,
+                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+        ctxO.setFillColor(CGColor(red: 0.86, green: 0.9, blue: 0.95, alpha: 1)); ctxO.fill(CGRect(x: 0, y: 0, width: ctxO.width, height: ctxO.height))
+        ctxO.interpolationQuality = .none
+        for (i, s) in [day, quiet, night].enumerated() {
+            ctxO.draw(OfficeArt.building(s), in: CGRect(x: 20 + i * (OfficeArt.width * ok + 20), y: 20, width: OfficeArt.width * ok, height: OfficeArt.height * ok))
+        }
+        write(ctxO.makeImage()!, dir.appendingPathComponent("office.png"))
         exit(0)
     }
 

@@ -21,6 +21,7 @@
 #   gremlet village-page [folder] a read-only web page of your village to put online (counts only, no project names)
 #   gremlet wrapped [YYYY-MM]    the month with Claude Code as a poster (--sample to preview)
 #   gremlet kite                 a free Gremlet flies a kite for a while
+#   gremlet garden [water|snack|plant N]  the Focus Garden and today's snack (plant N: a test plant at stage N)
 #   gremlet stairs | cart        build a block staircase up to a window / lay a minecart rail along a wide one
 #   gremlet chest | expedition   hide a treasure chest somewhere high (someone goes to fetch it) / someone sets out for the highest point
 #   gremlet moss [minutes]       how overgrown things are (preview: 0 to 300 minutes of Claude work; 0 clears it)
@@ -166,6 +167,11 @@ except Exception: print("")')"
     [ -n "$gif" ] && echo "GIF:   $gif" ;;
   meteors|festival|lanterns) call "event?kind=$1" >/dev/null ;;
   grow)    call "grove/feed?tasks=${2:-1}"; echo ;;
+  garden)  case "${2:-}" in
+             water|snack) call "garden?do=$2" ;;
+             plant) call "garden?do=plant&stage=${3:-4}" ;;
+             *) call garden ;;
+           esac; echo ;;
   run)
     shift
     [ $# -gt 0 ] || { echo "usage: gremlet run <command...>" >&2; exit 2; }

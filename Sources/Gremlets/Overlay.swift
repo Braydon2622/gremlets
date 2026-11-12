@@ -58,6 +58,9 @@ final class OverlayController {
     /// The project bonsai, the ivy and ledges on Claude's windows, and the nursery.
     private(set) var bonsaiFX: BonsaiRenderer!
     private(set) var ecoFX: EcoRenderer!
+    private(set) var gardenFX: FocusGardenRenderer!
+    /// The calendar event the meeting sign is about (shown in its bubble).
+    var meetingTitle: String?
     /// The Back Office building (OfficeController sets itself here).
     weak var office: OfficeController?
     /// Whether the linked screen is open right now (the log's hollow glows).
@@ -190,6 +193,7 @@ final class OverlayController {
         fx = SpectacleRenderer(overlay: self, world: world)
         bonsaiFX = BonsaiRenderer(overlay: self, world: world)
         ecoFX = EcoRenderer(overlay: self, world: world)
+        gardenFX = FocusGardenRenderer(overlay: self, world: world)
         rebuildScreens()
         let handler: (NSEvent) -> Void = { [weak self] _ in self?.mouseMoved() }
         if let g = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved], handler: handler) { monitors.append(g) }
@@ -217,6 +221,7 @@ final class OverlayController {
         fx?.rebuild()
         bonsaiFX?.rebuild()
         ecoFX?.rebuild()
+        gardenFX?.rebuild()
     }
 
 
@@ -299,6 +304,7 @@ final class OverlayController {
             fx.render()
             bonsaiFX.render()
             ecoFX.render(peerOnline: peerOnline)
+            gardenFX.render()
             office?.render()
             updateBubbles(alive: alive)
             updateProps()

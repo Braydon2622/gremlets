@@ -53,6 +53,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var manuallyHidden = false
     private var hideHotKey: HotKey?
     private let focusLog = FocusLogStore()
+    private let garden = FocusGardenModel()
+    private let meetings = MeetingWatcher()
+    private var lastCareCheck = 0.0, lastHungryNudge = -1e9, lastBedtimeNudge = -1e9, lastMusicCheck = 0.0, lastMeetingCheck = 0.0
     private let phone = PhoneLink()
     private let bridge = ScreenBridge()
     private let sense = ScreenSense()
@@ -481,7 +484,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let sub = NSMenu()
         // Group the 50 species by family so the menu stays browsable.
         let families: [(String, String)] = [("animal", "Animals"), ("insect", "Insects & Bugs"), ("dragon", "Dragons"),
-                                            ("dino", "Dinosaurs"), ("mythic", "Mythical Beasts"), ("spirit", "Spirits"), ("guardian", "Guardians")]
+                                            ("dino", "Dinosaurs"), ("mythic", "Mythical Beasts"), ("spirit", "Spirits"), ("guardian", "Guardians"), ("versionone", "Gremlets Version One")]
         let known = Set(families.map(\.0))
         for (key, title) in families + [("", "Custom")] {
             let members = species.values
@@ -577,6 +580,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             st.toolTip = "Gremlets that keep you company through a focus session grow closer to you."
             focusMenu.addItem(st)
         }
+        // The Focus Garden and the daily snack.
+        focusMenu.addItem(.separator())
+        let g = garden.garden
+        let gl = NSMenuItem(title: g.total == 0 ? "🌱 Focus Garden: finish a session to plant the first seed" : "🌱 Focus Garden: \(g.total) plant\(g.total == 1 ? "" : "s") grown" + (g.plantsOn(FocusGardenModel.today) > 0 ? " · \(g.plantsOn(FocusGardenModel.today)) today" : ""), action: nil, keyEquivalent: "")
+        gl.isEnabled = false
+        gl.toolTip = "Every focus session grows a plant in the planter at the bottom-left of your screen. Wander off to something distracting and it droops until you're back."
+        focusMenu.addItem(gl)
+        if !g.plants.isEmpty {
+            let watered = g.lastWatered == FocusGardenModel.today
+            let w = NSMenuItem(title: watered ? "💧 Watered today" : "💧 Water the Focus Garden", action: watered ? nil : #selector(waterGarden), keyEquivalent: "")
+            w.target = self; w.isEnabled = !watered
+            focusMenu.addItem(w)
+        }
+        let fed = garden.care.fedToday(FocusGardenModel.today), snackStreak = garden.streak
+        let snack = NSMenuItem(title: fed ? "🍓 Snack given today" + (snackStreak > 1 ? " · \(snackStreak)-day streak" : "") : "🍓 Give the Gremlets a snack" + (snackStreak > 0 ? " (keep your \(snackStreak)-day streak)" : ""),
+                               action: #selector(giveSnackFromMenu), keyEquivalent: "")
+        snack.target = self
+        snack.toolTip = "Once a day your Gremlets would love a berry (you can also right-click one → Give a berry). Days in a row build a streak."
+        focusMenu.addItem(snack)
         let ic = NSMenuItem(title: "Play with Desktop Icons", action: #selector(toggleIcons), keyEquivalent: "")
         ic.target = self
         ic.state = icons.enabled ? .on : .off
@@ -590,6 +612,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         chat.target = self
         chat.toolTip = "Talk with any of your Gremlets (or double-click one). Replies come from Claude when you add an API key."
         more.addItem(chat)
+        let meet = NSMenuItem(title: "Meeting Heads-Up (Calendar)", action: #selector(toggleMeetings), keyEquivalent: "")
+        meet.target = self
+        meet.state = meetings.enabled ? .on : .off
+        meet.toolTip = "Five minutes before a calendar event, a Gremlet holds up a little clock. macOS asks once for Calendar access; only start times and titles are read, on this Mac."
+        settings.addItem(meet)
         let bud = NSMenuItem(title: "Help with Claude Code", action: #selector(toggleBuddy), keyEquivalent: "")
         bud.target = self
         bud.state = buddy.enabled ? .on : .off
@@ -1047,7 +1074,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             world.setBond(bonds.bond(c.species.id).strength, forSpecies: c.species.id)
         }
         bonds.save()
-        focus.onFocusStart = { [weak self] in self?.world.focusMode = true; self?.rebuildMenu() }
+        overlay.gardenFX.model = garden
+        focus.onFocusStart = { [weak self] in
+            guard let self else { return }
+            self.world.focusMode = true
+            self.garden.begin(minutes: self.focus.focusMinutes)
+            if let id = self.world.say() { self.overlay.showBubble("I planted a seed in the Focus Garden. Let's grow it! 🌱", on: id, seconds: 4) }
+            self.rebuildMenu()
+        }
         focus.onBreakStart = { [weak self] in
             guard let self else { return }
             // A finished session: log it, and every Gremlet that kept you company grows a little closer.
@@ -1061,7 +1095,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 }
             }
             self.bonds.save()
-            self.world.receive(.pass); self.schedule(rate: 60); self.rebuildMenu()
+            self.world.receive(.pass); self.schedule(rate: 60)
+            self.plantFinished(self.garden.finish())
+            self.rebuildMenu()
         }
         focus.onBreakEnd = { [weak self] in self?.world.receive(.done); self?.rebuildMenu() }
         let server = ControlServer { [weak self] method, path, query in
@@ -1166,6 +1202,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             updatePresence()
             return (200, #"{"ok":true}"#)
         case "unfocus":
+            plantFinished(garden.finish(minFocusSeconds: 300))
             focus.stop(); world.focusMode = false; rebuildMenu()
         case "chat/state":
             return (200, chatState(query["name"]))
@@ -1483,6 +1520,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             let w = world.weather
             return (200, #"{"ok":true,"sky":"\#(w?.sky.rawValue ?? "off")","wind_kmh":\#(Int(w?.windKmh ?? 0)),"snow":\#(Int(world.snowDepth * 100)),"snowmen":\#(world.snowmen.count),"place":"\#(weatherService.place?.name ?? "")"}"#)
+        case "garden":
+            switch query["do"] ?? "" {
+            case "water": waterGarden()
+            case "plant":   // a test plant (gremlet garden plant [stage]) without waiting out a session
+                let stage = Int(query["stage"] ?? "") ?? 4
+                garden.begin(minutes: 1)
+                _ = garden.advance(Double(stage) * 15, distracted: false)
+                plantFinished(garden.finish())
+            case "snack": giveSnackFromMenu()
+            default: break
+            }
+            schedule(rate: 60)
+            return (200, garden.statusJSON)
         case "boost":
             guard world.startBoostWithAnyone() else { return (409, #"{"ok":false,"error":"no pair free near a window just out of jumping reach"}"#) }
             schedule(rate: 60)
@@ -1496,9 +1546,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             case "plugged": sig = .pluggedIn
             case "offline": sig = .offline
             case "online": sig = .online
+            case "meeting": overlay.meetingTitle = "Team sync"; sig = .meetingSoon
+            case "bedtime": sig = .lateNight
+            case "hungry": sig = .hungry
+            case "fed": sig = .fed
+            case "music": world.lastMusicDanceReset(); sig = .music
+            case "distracted": sig = .distracted
+            case "back": sig = .focusBack
             default: sig = nil
             }
-            guard let sig else { return (400, #"{"ok":false,"error":"name must be screenshot, battery, plugged, offline or online"}"#) }
+            guard let sig else { return (400, #"{"ok":false,"error":"name must be screenshot, battery, plugged, offline, online, meeting, bedtime, hungry, fed, music, distracted or back"}"#) }
             world.machineSignal(sig)
             schedule(rate: 60)
             return (200, #"{"ok":true}"#)
@@ -1776,6 +1833,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             world.requestEvent(.meteors)
         }
         focus.update()
+        careTick(elapsed)
         buddy.tick()
         dailyMoments()
         if icons.enabled && Int(Date().timeIntervalSince1970) % 15 == 0 { icons.refresh() }
@@ -1835,6 +1893,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func stopFocus() {
+        plantFinished(garden.finish(minFocusSeconds: 300))
         focus.stop()
         world.focusMode = false
         world.receive(.wake)
@@ -1956,6 +2015,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         guard let idea = Idea(rawValue: raw) else { return }
         if world.ask(c, idea) {
             overlay.ecoFX.handle(world.drainEcoEvents())
+            if idea == .snack { snackGiven(by: id) }
             if [.snack].contains(idea) == false, Int.random(in: 0..<2) == 0 {
                 overlay.showBubble(["On it!", "Okay!", "Ooh, yes!", "Can do!"].randomElement()!, on: id, seconds: 1.4)
             }
@@ -1977,6 +2037,101 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     /// Good morning the first time you're around each day; a recap of the day in the evening.
+    // MARK: Focus Garden, daily care, real life
+
+    /// A finished focus session's plant goes into the garden, with a little cheer.
+    private func plantFinished(_ p: FocusPlant?) {
+        guard let p else { return }
+        let name = FocusGardenModel.plantNames[p.kind]
+        let words = p.stage >= 4 ? "Your \(name) bloomed! 🌼" : p.stage >= 2 ? "Your \(name) is growing! 🌿" : "A little \(name) sprout. Every session counts 🌱"
+        if let id = world.say() { overlay.showBubble(words, on: id, seconds: 4) }
+        overlay.gardenFX.burst([Effects.petal, Effects.sparkle, Effects.leaf])
+    }
+
+    /// A berry was given (right-click → Give a berry, or the menu): today's care, and the streak.
+    private func snackGiven(by id: Int) {
+        let first = !garden.care.fedToday(FocusGardenModel.today)
+        let milestone = garden.fed()
+        world.machineSignal(.fed)
+        if let m = milestone {
+            overlay.showBubble("\(m)-day snack streak! You're the best 💚", on: id, seconds: 4)
+            if let c = world.creatures.first(where: { $0.id == id }), let (si, pt) = overlay.localPoint(c, dy: 20) {
+                overlay.burst([Effects.heart, Effects.star, Effects.sparkle], si: si, at: pt, count: 12, dx: -40...40, dy: 10...70, duration: 1.4)
+            }
+            world.receive(.dance)
+        } else if first {
+            let s = garden.streak
+            overlay.showBubble(s > 1 ? "Yum! \(s) days in a row 🍓" : "Yum, thank you! 🍓", on: id, seconds: 2.6)
+        }
+        rebuildMenu()
+    }
+
+    /// About once a second: the focus run, and every so often the care nudges, music, meetings and bedtime.
+    private func careTick(_ dt: Double) {
+        let t = CACurrentMediaTime()
+        if focus.isFocusing, garden.run != nil {
+            let f = RealLife.frontmost()
+            let me = f.bundleID == Bundle.main.bundleIdentifier
+            let distracted = !me && !presence.isAway && Distraction.isDistracting(bundleID: f.bundleID, title: f.title)
+            switch garden.advance(min(dt, 5), distracted: distracted) {
+            case 1:
+                world.machineSignal(.distracted)
+                if !world.creatures.contains(where: { $0.sign == .waiting }), let id = world.say() {
+                    overlay.showBubble("Your seedling is waiting for you 🌱", on: id, seconds: 3)
+                }
+            case -1: world.machineSignal(.focusBack)
+            default: break
+            }
+        }
+        let quiet = paused || presence.isHidden || presence.isAway || focus.isFocusing || inCall
+        // Music: a little dance every couple of minutes while a music app is playing.
+        if t - lastMusicCheck >= 6 {
+            lastMusicCheck = t
+            if !quiet, RealLife.musicPlaying() { world.machineSignal(.music) }
+        }
+        // A calendar event in five minutes (opt-in).
+        if t - lastMeetingCheck >= 30 {
+            lastMeetingCheck = t
+            if !presence.isHidden, let title = meetings.upcoming() {
+                overlay.meetingTitle = title
+                world.machineSignal(.meetingSoon)
+            }
+        }
+        guard t - lastCareCheck >= 60 else { return }
+        lastCareCheck = t
+        let hour = FocusGardenModel.hour, active = world.userActive && idleSeconds < 120
+        // Hungry: not fed by the afternoon. At most every couple of hours, and only while you're around.
+        if !quiet, active, garden.hungry, t - lastHungryNudge > 2 * 3600 {
+            lastHungryNudge = t
+            world.machineSignal(.hungry)
+        }
+        // Still up after midnight: a gentle moon sign, at most every 45 minutes.
+        if !quiet, active, hour < 4, t - lastBedtimeNudge > 45 * 60 {
+            lastBedtimeNudge = t
+            world.machineSignal(.lateNight)
+        }
+    }
+
+    @objc private func giveSnackFromMenu() {
+        guard let c = world.creatures.first(where: { world.ideas(for: $0).contains(.snack) }) else {
+            if let id = world.say() { overlay.showBubble("Wake us up first! 😴", on: id, seconds: 2) }
+            return
+        }
+        if world.ask(c, .snack) { overlay.ecoFX.handle(world.drainEcoEvents()); snackGiven(by: c.id) }
+    }
+
+    @objc private func waterGarden() {
+        garden.water()
+        overlay.gardenFX.burst([Effects.rain, Effects.sparkle, Effects.bubble])
+        if let id = world.say() { overlay.showBubble(["Ahh, the plants love that 💧", "Fresh water! 🌿", "The garden says thank you 💧"].randomElement()!, on: id, seconds: 2.6) }
+        rebuildMenu()
+    }
+
+    @objc private func toggleMeetings() {
+        meetings.enabled.toggle()
+        rebuildMenu()
+    }
+
     private func dailyMoments() {
         guard world.userActive, !presence.isHidden, let c = world.creatures.filter({ $0.isGrounded && $0.job == nil }).randomElement(),
               let sp = species[c.species.id] else { return }

@@ -46,6 +46,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
+  <key>NSCalendarsFullAccessUsageDescription</key><string>So a Gremlet can hold up a little clock five minutes before your meetings (start times and titles only; nothing leaves your Mac).</string>
+  <key>NSCalendarsUsageDescription</key><string>So a Gremlet can hold up a little clock five minutes before your meetings (start times and titles only; nothing leaves your Mac).</string>
   <key>NSContactsUsageDescription</key><string>So the Back Office can say who a text or missed call is from (names only; nothing leaves your Mac).</string>
 </dict>
 </plist>

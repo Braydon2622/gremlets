@@ -126,4 +126,22 @@ import Testing
         w.setEnvironment(screens: [scr], windowsFrontToBack: [widget, right])
         #expect(w.topStructures.isEmpty)
     }
+
+    @Test func sendEveryoneHomeSendsTheWholeFamilyHomeOrToBed() throws {
+        let w = nestWorld(seed: 415)
+        let cs = [500.0, 650.0, 800.0].map { w.spawn(testSpecies(scale: 10), at: Vec2($0, 302)) }
+        settle(w)
+        #expect(w.sendEveryoneHome() >= 1)
+        var settled = Set<Int>()
+        for _ in 0..<(60 * 60) where settled.count < cs.count {
+            w.step(1.0 / 60)
+            for c in cs where c.homeUntil != nil || c.isAsleep || w.insideNest.contains { $0 === c } || w.insideHangingHome.contains { $0 === c } { settled.insert(c.id) }
+        }
+        #expect(settled.count == cs.count)
+        // Home time holds for a while (nobody pops back out after a short nap), then ends on request.
+        for _ in 0..<(60 * 120) { w.step(1.0 / 60) }
+        #expect(cs.allSatisfy { $0.homeUntil != nil || $0.isAsleep || $0.groveTask != nil })
+        w.callEveryoneBack()
+        #expect(!w.everyoneSentHome)
+    }
 }

@@ -869,6 +869,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         moreItem.submenu = more
         menu.addItem(moreItem)
         menu.addItem(.separator())
+        let home = NSMenuItem(title: world.everyoneSentHome ? "Wake Everyone Up" : "Send Everyone Home", action: #selector(sendEveryoneHome), keyEquivalent: "")
+        home.target = self
+        home.toolTip = world.everyoneSentHome ? "Home time is over: everyone wakes up and comes out."
+            : "Every Gremlet heads home (a village house, the hanging home or the notch hammock), or naps where it is if no home is free. They stay in for 15 minutes or until you wake them."
+        menu.addItem(home)
         menu.addItem(pause)
         menu.addItem(hide)
         menu.addItem(.separator())
@@ -1406,6 +1411,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard world.spawnBird() else { return (409, #"{"ok":false,"error":"one's already here"}"#) }
             schedule(rate: 60)
             return (200, #"{"ok":true}"#)
+        case "home":
+            // gremlet home [back]: everyone heads home (or naps nearby), same as the menu's Send Everyone Home.
+            if query["back"] != nil { world.callEveryoneBack(); rebuildMenu(); return (200, #"{"ok":true}"#) }
+            let n = world.sendEveryoneHome()
+            rebuildMenu()
+            overlay.ecoFX.handle(world.drainEcoEvents())
+            schedule(rate: 60)
+            return (200, #"{"ok":true,"sent":\#(n),"of":\#(world.creatures.count)}"#)
         case "nudge":
             guard world.nudgeHome() else { return (409, #"{"ok":false,"error":"no hanging home showing (or just nudged)"}"#) }
             schedule(rate: 60)
@@ -1742,6 +1755,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             rebuildMenu()
         }
+    }
+
+    @objc private func sendEveryoneHome() {
+        if world.everyoneSentHome { world.callEveryoneBack() } else { world.sendEveryoneHome() }
+        rebuildMenu()
+        overlay.ecoFX.handle(world.drainEcoEvents())
+        schedule(rate: 60)
     }
 
     @objc private func toggleHidden() {

@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Gremlets Keychain</title>
+<style>
+  :root { --bg:#efe9dc; --ink:#2b2620; --muted:#7a7166; --shell:#d8cdb8; --shell2:#bfb29a; --ring:#6f6658; --accent:#7cc46a; }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system, system-ui, sans-serif; }
+  main { max-width:1040px; margin:0 auto; padding:24px 16px 48px; display:grid; grid-template-columns: 1fr 340px; gap:32px; align-items:start; }
+  @media (max-width: 860px) { main { grid-template-columns: 1fr; } }
+  h1 { font-size:20px; margin:0 0 4px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  /* the device */
+  .stage { display:flex; flex-direction:column; align-items:center; gap:14px; }
+  .chain { width:46px; height:46px; border:7px solid #b9b2a6; border-radius:50%; margin-bottom:-26px; z-index:0; }
+  .device { position:relative; width:440px; height:440px; border-radius:50%; background:radial-gradient(circle at 35% 30%, #f3ead8, var(--shell) 55%, var(--shell2)); box-shadow: 0 18px 40px rgba(60,45,25,.25), inset 0 -8px 18px rgba(0,0,0,.12); z-index:1; touch-action:none; user-select:none; }
+  .knob { position:absolute; inset:14px; border-radius:50%; background: repeating-conic-gradient(#8a8070 0 3deg, #a2988a 3deg 6deg); box-shadow: inset 0 0 0 3px rgba(0,0,0,.18), 0 2px 6px rgba(0,0,0,.25); cursor:grab; }
+  .knob.dragging { cursor:grabbing; }
+  .knob .mark { position:absolute; left:50%; top:4px; width:6px; height:18px; margin-left:-3px; border-radius:3px; background:#f6efe2; }
+  .screen-wrap { position:absolute; inset:58px; border-radius:50%; background:#1b1a18; padding:8px; box-shadow: inset 0 3px 8px rgba(0,0,0,.6); }
+  canvas { width:100%; height:100%; border-radius:50%; image-rendering:pixelated; display:block; cursor:pointer; }
+  .hint { color:var(--muted); font-size:13px; text-align:center; max-width:440px; }
+  /* side panel */
+  .panel section { background:#fbf7ee; border:1px solid #e2d8c4; border-radius:14px; padding:14px 16px; margin-bottom:14px; }
+  .panel h2 { font-size:14px; margin:0 0 8px; text-transform:uppercase; letter-spacing:.05em; color:var(--muted); }
+  .cards { display:grid; grid-template-columns: repeat(3, 1fr); gap:8px; }
+  .card { border:1px solid #e2d8c4; background:#fff; border-radius:10px; padding:6px 4px; text-align:center; font-size:11px; cursor:pointer; }
+  .card:hover { border-color:var(--accent); }
+  .card.on { border-color:var(--accent); box-shadow:0 0 0 2px var(--accent) inset; }
+  .card canvas { width:48px; height:48px; border-radius:0; cursor:pointer; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; }
+  button { font:inherit; font-size:13px; border:1px solid #d6cbb5; background:#fff; border-radius:8px; padding:6px 10px; cursor:pointer; }
+  button:hover { border-color:var(--accent); }
+  .live { font-size:13px; color:var(--muted); }
+  .live b { color:var(--ink); }
+  kbd { font:12px ui-monospace, monospace; background:#fff; border:1px solid #d6cbb5; border-radius:4px; padding:0 4px; }
+  ul { margin:0; padding-left:18px; }
+  li { margin:2px 0; }
+</style>
+</head>
+<body>
+<main>
+  <div>
+    <h1>Gremlets Keychain: simulator</h1>
+    <p class="sub">A round 240×240 screen inside a turning ring, the size of an M5Stack Dial. The Gremlet lives here; the ring is how you play with it.</p>
+    <div class="stage">
+      <div class="chain"></div>
+      <div class="device" id="device">
+        <div class="knob" id="knob"><div class="mark"></div></div>
+        <div class="screen-wrap"><canvas id="screen" width="240" height="240"></canvas></div>
+      </div>
+      <div class="hint">Turn the ring: drag it, scroll, or <kbd>←</kbd><kbd>→</kbd>. Press: click the screen or <kbd>Space</kbd>. Hold to open the menu.</div>
+    </div>
+  </div>
+  <div class="panel">
+    <section>
+      <h2>Scan a card (adopt)</h2>
+      <p class="live" style="margin-top:0">Stands in for scanning a blind-box QR card with your phone.</p>
+      <div class="cards" id="cards"></div>
+    </section>
+    <section>
+      <h2>Claude</h2>
+      <p class="live" id="claudeLive">Checking your Gremlets app…</p>
+      <div class="row">
+        <button data-claude="working">Claude starts</button>
+        <button data-claude="done">Claude finishes</button>
+        <button data-claude="needs">Claude needs you</button>
+      </div>
+    </section>
+    <section>
+      <h2>How it plays</h2>
+      <ul>
+        <li><b>Turn</b>: a firefly circles the rim and your Gremlet chases it.</li>
+        <li><b>Spin fast</b>: it gets dizzy.</li>
+        <li><b>Press</b>: drop a berry where the firefly is (it walks over and eats).</li>
+        <li><b>Double press</b>: pet it.</li>
+        <li><b>Hold</b>: menu (Feed, Water moss, Play, Sleep, Clock). Turn to pick, press to choose.</li>
+        <li>At night it sleeps; a press wakes it.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Time</h2>
+      <div class="row">
+        <button id="fast">Fast-forward 1 hour</button>
+        <button id="night">Toggle night</button>
+      </div>
+    </section>
+  </div>
+</main>
+<script type="module" src="sim.js"></script>
+</body>
+</html>

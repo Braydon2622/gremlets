@@ -2,8 +2,11 @@
 // Everything here is meant to port to the real device (ESP32 + round LCD + encoder): fixed-step logic,
 // integer-ish pixel drawing, sprite sheets straight from Species/<id>/.
 
-const W = 240, H = 240, CX = 120, CY = 120, GROUND = 178, SCALE = 3;
-const cv = document.getElementById('screen');
+const LAYOUT = new URLSearchParams(location.search).get('layout') === 'keypad' ? 'keypad' : 'dial';
+document.body.dataset.layout = LAYOUT;
+const W = 240, H = LAYOUT === 'keypad' ? 150 : 240, CX = W / 2, CY = H / 2, GROUND = H - 62 + (LAYOUT === 'keypad' ? 26 : 0), SCALE = LAYOUT === 'keypad' ? 2 : 3;
+const cv = document.getElementById(LAYOUT === 'keypad' ? 'screenK' : 'screen');
+cv.width = W; cv.height = H;
 const g = cv.getContext('2d');
 g.imageSmoothingEnabled = false;
 
@@ -40,6 +43,9 @@ const S = {
   claude: 'idle', claudeUntil: 0, claudeLive: false,
   pressAt: 0, pressDown: false, lastPress: 0, holdFired: false,
   flash: 0,
+  goX: null, swarm: null,
+  // little fireflies, each with its own speed and mood (like the koi)
+  bugs: Array.from({ length: 6 }, (_, i) => ({ x: 30 + i * 35, y: 40 + (i % 3) * 18, vx: 0, vy: 0, speed: 18 + Math.random() * 26, desire: 0.4 + Math.random() * 0.6, ph: Math.random() * 6 })),
 };
 const persist = () => { try { localStorage.setItem('gremlets.keychain', JSON.stringify({ id: S.id, fullness: S.fullness, moss: S.moss })); } catch {} };
 
@@ -77,14 +83,15 @@ function turn(deg) {
   S.knobVel = S.knobVel * 0.6 + (deg / dt) * 0.4;
   S.lastKnobAt = t;
   S.knob = (S.knob + deg + 360) % 360;
-  document.getElementById('knob').style.transform = `rotate(${S.knob}deg)`;
+  knobEl.style.transform = `rotate(${S.knob}deg)`;
+  if (LAYOUT === 'keypad') S.goX = Math.max(30, Math.min(W - 30, S.x + deg * 1.6));
   if (S.mode === 'sleep' && Math.abs(deg) > 0) { /* turning gently doesn't wake it */ }
 }
 
-const knobEl = document.getElementById('knob');
+const knobEl = document.getElementById(LAYOUT === 'keypad' ? 'knobK' : 'knob');
 let dragA = null;
 const angleAt = e => { const r = knobEl.getBoundingClientRect(); return Math.atan2(e.clientY - (r.top + r.height / 2), e.clientX - (r.left + r.width / 2)) * 180 / Math.PI; };
-knobEl.addEventListener('pointerdown', e => { dragA = angleAt(e); knobEl.setPointerCapture(e.pointerId); knobEl.classList.add('dragging'); });
+knobEl.addEventListener('pointerdown', e => { if (LAYOUT === 'keypad' && e.target.closest('.kcap')) return; dragA = angleAt(e); knobEl.setPointerCapture(e.pointerId); knobEl.classList.add('dragging'); });
 knobEl.addEventListener('pointermove', e => {
   if (dragA === null) return;
   const a = angleAt(e); let d = a - dragA; if (d > 180) d -= 360; if (d < -180) d += 360;
@@ -92,7 +99,7 @@ knobEl.addEventListener('pointermove', e => {
 });
 const endDrag = () => { dragA = null; knobEl.classList.remove('dragging'); };
 knobEl.addEventListener('pointerup', endDrag); knobEl.addEventListener('pointercancel', endDrag);
-document.getElementById('device').addEventListener('wheel', e => { e.preventDefault(); turn(e.deltaY > 0 ? 15 : -15); }, { passive: false });
+document.getElementById(LAYOUT === 'keypad' ? 'deviceK' : 'device').addEventListener('wheel', e => { e.preventDefault(); turn(e.deltaY > 0 ? 15 : -15); }, { passive: false });
 
 // ---------------------------------------------------------------- input: button (press the screen)
 function pressDown() { if (S.pressDown) return; S.pressDown = true; S.pressAt = now(); S.holdFired = false; }
@@ -105,22 +112,32 @@ function pressUp() {
   if (S.mode === 'sleep') { setMode('free'); play('wake', { loop: false, seconds: 1.2 }); S.energy = Math.max(S.energy, 0.5); return; }
   if (t - S.lastPress < 0.35) { S.lastPress = 0; pet(); return; }
   S.lastPress = t;
-  setTimeout(() => { if (S.lastPress === t) dropBerry(firefly().x); }, 360);
+  setTimeout(() => { if (S.lastPress === t) dropBerry(LAYOUT === 'keypad' ? S.x + S.facing * 30 : firefly().x); }, 360);
 }
-cv.addEventListener('pointerdown', e => { e.preventDefault(); pressDown(); });
-cv.addEventListener('pointerup', pressUp);
-cv.addEventListener('pointerleave', () => { if (S.pressDown) pressUp(); });
+const pressEl = LAYOUT === 'keypad' ? document.querySelector('#knobK .kcap') : cv;
+pressEl.addEventListener('pointerdown', e => { e.preventDefault(); e.stopPropagation(); pressDown(); });
+pressEl.addEventListener('pointerup', pressUp);
+pressEl.addEventListener('pointerleave', () => { if (S.pressDown) pressUp(); });
+// keypad: three keys = "go here" (like the koi swimming to where you pressed)
+function goKey(i) {
+  if (S.menu) { S.menu.sel = Math.min(S.menu.items.length - 1, i * 2); return; }
+  if (S.mode === 'sleep') { setMode('free'); play('wake', { loop: false, seconds: 1.2 }); return; }
+  S.goX = W * (i + 0.5) / 3; S.swarm = { x: S.goX, y: GROUND - 40, until: now() + 3 };
+  document.querySelectorAll('.key')[i]?.classList.add('down'); setTimeout(() => document.querySelectorAll('.key')[i]?.classList.remove('down'), 140);
+}
+document.querySelectorAll('.key').forEach((k, i) => k.addEventListener('pointerdown', e => { e.preventDefault(); goKey(i); }));
 addEventListener('keydown', e => {
   if (e.key === 'ArrowRight' || e.key === 'ArrowUp') { turn(15); e.preventDefault(); }
   if (e.key === 'ArrowLeft' || e.key === 'ArrowDown') { turn(-15); e.preventDefault(); }
   if (e.key === ' ' && !e.repeat) { pressDown(); e.preventDefault(); }
+  if (LAYOUT === 'keypad' && ['1', '2', '3'].includes(e.key)) goKey(+e.key - 1);
 });
 addEventListener('keyup', e => { if (e.key === ' ') pressUp(); });
 
 // ---------------------------------------------------------------- actions
 function dropBerry(x) {
   if (S.mode === 'sleep') return;
-  S.berry = { x: Math.max(40, Math.min(200, x)), y: 40, vy: 0 };
+  S.berry = { x: Math.max(30, Math.min(W - 30, x)), y: 20, vy: 0 };
 }
 function pet() {
   if (S.mode === 'sleep') return;
@@ -251,9 +268,10 @@ function update(dt) {
 
   // free: follow the firefly like a koi follows a finger
   if (S.mode === 'free' && !S.berry) {
-    const f = firefly(), tx = Math.max(44, Math.min(196, f.x));
+    const tx = LAYOUT === 'keypad' ? (S.goX ?? S.x) : Math.max(44, Math.min(196, firefly().x));
     const dx = tx - S.x;
-    const active = t - S.lastKnobAt < 2.5;
+    const active = LAYOUT === 'keypad' ? S.goX != null : t - S.lastKnobAt < 2.5;
+    if (LAYOUT === 'keypad' && S.goX != null && Math.abs(dx) <= 8) { S.goX = null; play('wave', { seconds: 0.9 }); }
     if (active && Math.abs(dx) > 8) {
       S.facing = Math.sign(dx);
       const fast = Math.abs(dx) > 50;
@@ -265,6 +283,22 @@ function update(dt) {
   }
   if (S.mode === 'sleep' && S.anim === 'yawn' && S.frame >= (S.sheet.tags.yawn.to - S.sheet.tags.yawn.from)) play('sleep');
   if (S.mode === 'needs') play('wave');
+
+  // fireflies: swarm to a pressed key, circle while the knob turns, otherwise drift
+  const turning = t - S.lastKnobAt < 1.2 && !S.menu;
+  if (S.swarm && t > S.swarm.until) S.swarm = null;
+  for (const b of S.bugs) {
+    let ax = Math.sin(t * 0.7 + b.ph) * 10, ay = Math.cos(t * 0.9 + b.ph * 1.3) * 8;
+    if (S.swarm) { ax += (S.swarm.x - b.x) * b.desire * 1.2; ay += (S.swarm.y - b.y) * b.desire * 1.2; }
+    else if (turning) {
+      const dx = b.x - CX, dy = b.y - (GROUND - 50), r = Math.hypot(dx, dy) || 1, dir = Math.sign(S.knobVel) || 1;
+      ax += (-dy / r) * dir * 80 * b.desire + (55 - r) * dx / r * 0.8; ay += (dx / r) * dir * 80 * b.desire + (55 - r) * dy / r * 0.8;
+    } else { ax += (CX - b.x) * 0.02; ay += (GROUND - 70 - b.y) * 0.05; }
+    b.vx = (b.vx + ax * dt) * Math.pow(0.4, dt); b.vy = (b.vy + ay * dt) * Math.pow(0.4, dt);
+    const sp = Math.hypot(b.vx, b.vy), mx = b.speed * (S.swarm || turning ? 2.2 : 1);
+    if (sp > mx) { b.vx *= mx / sp; b.vy *= mx / sp; }
+    b.x = Math.max(8, Math.min(W - 8, b.x + b.vx * dt)); b.y = Math.max(12, Math.min(GROUND - 6, b.y + b.vy * dt));
+  }
 
   // particles
   for (const h of S.hearts) { h.y += h.vy * dt; h.life -= dt; }
@@ -295,8 +329,8 @@ function draw() {
   const sky = g.createLinearGradient(0, 0, 0, GROUND);
   if (night) { sky.addColorStop(0, '#141a33'); sky.addColorStop(1, '#3a3560'); } else { sky.addColorStop(0, '#bfe1ef'); sky.addColorStop(1, '#f3ecd6'); }
   g.fillStyle = sky; g.fillRect(0, 0, W, H);
-  if (night) { for (let i = 0; i < 26; i++) { const sx = (i * 73) % 220 + 10, sy = (i * 37) % 120 + 20; px(sx, sy, 2, 2, (i + Math.floor(now() * 2)) % 7 ? '#cfd6ff' : '#fff6c0'); } px(168, 46, 14, 14, '#f4ecc8'); px(173, 46, 9, 10, '#3a3560'); }
-  else { g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(178, 58, 11, 0, 7); g.fill(); }
+  if (night) { for (let i = 0; i < 26; i++) { const sx = (i * 73) % 220 + 10, sy = (i * 37) % (GROUND - 40) + 14; px(sx, sy, 2, 2, (i + Math.floor(now() * 2)) % 7 ? '#cfd6ff' : '#fff6c0'); } px(W - 60, 18, 14, 14, '#f4ecc8'); px(W - 55, 18, 9, 10, '#3a3560'); }
+  else { g.fillStyle = '#ffe9a8'; g.beginPath(); g.arc(W - 50, LAYOUT === 'keypad' ? 26 : 58, 11, 0, 7); g.fill(); }
   // hills
   g.fillStyle = night ? '#2c3a3a' : '#a9cf8c'; g.beginPath(); g.ellipse(70, GROUND + 6, 110, 34, 0, Math.PI, 0); g.fill();
   g.fillStyle = night ? '#253232' : '#93c27a'; g.beginPath(); g.ellipse(190, GROUND + 6, 100, 26, 0, Math.PI, 0); g.fill();
@@ -310,9 +344,11 @@ function draw() {
   if (m > 0.5) { px(48, GROUND - 16, 2, 6, '#5a9a3a'); px(46, GROUND - 18, 6, 3, '#f2f2f2'); }
   for (const d of S.drops) px(d.x, d.y, 2, 4, '#7ec8f0');
 
-  // firefly
+  // fireflies
+  for (const b of S.bugs) { const gl = 0.5 + 0.5 * Math.sin(now() * 4 + b.ph); g.fillStyle = `rgba(255,236,140,${(night ? 0.45 : 0.22) * gl})`; g.beginPath(); g.arc(b.x, b.y, 5, 0, 7); g.fill(); px(b.x - 1, b.y - 1, 2, 2, night ? '#fff6b0' : '#e8c84a'); }
+  // the rim firefly (dial only)
   const f = firefly(), glow = 0.6 + 0.4 * Math.sin(now() * 6);
-  if (!S.menu) { g.fillStyle = `rgba(255,240,150,${0.25 * glow})`; g.beginPath(); g.arc(f.x, f.y, 9, 0, 7); g.fill(); px(f.x - 2, f.y - 2, 4, 4, '#fff6b0'); }
+  if (!S.menu && LAYOUT === 'dial') { g.fillStyle = `rgba(255,240,150,${0.25 * glow})`; g.beginPath(); g.arc(f.x, f.y, 9, 0, 7); g.fill(); px(f.x - 2, f.y - 2, 4, 4, '#fff6b0'); }
 
   // berry
   if (S.berry) { px(S.berry.x - 4, S.berry.y - 6, 8, 8, '#d8344a'); px(S.berry.x - 2, S.berry.y - 5, 2, 2, '#ff9aa8'); px(S.berry.x, S.berry.y - 9, 2, 3, '#4a8a3a'); }
@@ -331,20 +367,20 @@ function draw() {
   for (const p of S.sparks) px(p.x, p.y, 2, 2, p.life > 0.5 ? '#fff3a0' : '#ffd24d');
 
   // status pips (top): belly + moss
-  const pip = (x, v, c) => { px(x, 30, 26, 5, 'rgba(0,0,0,.25)'); px(x, 30, Math.round(26 * v), 5, c); };
-  pip(84, S.fullness, '#e2513f'); pip(130, S.moss, '#7cc46a');
+  const PY = LAYOUT === 'keypad' ? 8 : 30; const pip = (x, v, c) => { px(x, PY, 26, 5, 'rgba(0,0,0,.25)'); px(x, PY, Math.round(26 * v), 5, c); };
+  pip(CX - 36, S.fullness, '#e2513f'); pip(CX + 10, S.moss, '#7cc46a');
 
   // Claude badge
   g.font = 'bold 11px ui-monospace, monospace'; g.textAlign = 'center';
-  if (S.claude === 'working') { const d = '.'.repeat(1 + Math.floor(now() * 2) % 3); g.fillStyle = night ? '#e7e2ff' : '#3a3550'; g.fillText('Claude is working' + d, CX, 52); }
-  if (S.claude === 'done') { g.fillStyle = '#2e7d32'; g.fillText('Claude is done!', CX, 52); }
-  if (S.claude === 'needs') { g.fillStyle = (Math.floor(now() * 3) % 2) ? '#c0392b' : '#7a2a1f'; g.fillText('Claude needs you', CX, 52); g.strokeStyle = 'rgba(220,60,40,.7)'; g.lineWidth = 4; g.beginPath(); g.arc(CX, CY, 114, 0, 7); g.stroke(); }
+  if (S.claude === 'working') { const d = '.'.repeat(1 + Math.floor(now() * 2) % 3); g.fillStyle = night ? '#e7e2ff' : '#3a3550'; g.fillText('Claude is working' + d, CX, LAYOUT === 'keypad' ? 26 : 52); }
+  if (S.claude === 'done') { g.fillStyle = '#2e7d32'; g.fillText('Claude is done!', CX, LAYOUT === 'keypad' ? 26 : 52); }
+  if (S.claude === 'needs') { g.fillStyle = (Math.floor(now() * 3) % 2) ? '#c0392b' : '#7a2a1f'; g.fillText('Claude needs you', CX, LAYOUT === 'keypad' ? 26 : 52); g.strokeStyle = 'rgba(220,60,40,.7)'; g.lineWidth = 4; g.beginPath(); if (LAYOUT === 'keypad') g.strokeRect(2, 2, W - 4, H - 4); else g.arc(CX, CY, 114, 0, 7); g.stroke(); }
 
   // clock
   if (now() < S.clockUntil) {
-    const d = simDate(); px(50, 84, 140, 40, 'rgba(20,18,16,.75)');
+    const d = simDate(); px(CX - 70, CY - 36, 140, 40, 'rgba(20,18,16,.75)');
     g.fillStyle = '#fff'; g.font = 'bold 26px ui-monospace, monospace';
-    g.fillText(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), CX, 114);
+    g.fillText(d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }), CX, CY - 6);
   }
 
   // menu: a ring of choices, the ring selects
@@ -352,12 +388,13 @@ function draw() {
     g.fillStyle = 'rgba(20,18,16,.55)'; g.fillRect(0, 0, W, H);
     const items = S.menu.items, n = items.length;
     items.forEach((it, i) => {
-      const a = (i / n) * Math.PI * 2 - Math.PI / 2, x = CX + Math.cos(a) * 72, y = CY + Math.sin(a) * 72;
+      const a = (i / n) * Math.PI * 2 - Math.PI / 2;
+      const x = LAYOUT === 'keypad' ? 28 + i * 46 : CX + Math.cos(a) * 72, y = LAYOUT === 'keypad' ? CY : CY + Math.sin(a) * 72;
       const on = i === S.menu.sel;
       g.fillStyle = on ? '#7cc46a' : 'rgba(255,255,255,.18)'; g.beginPath(); g.arc(x, y, on ? 24 : 20, 0, 7); g.fill();
       g.fillStyle = on ? '#1b1a18' : '#f3ecd6'; g.font = `bold ${on ? 11 : 10}px ui-monospace, monospace`; g.fillText(it, x, y + 4);
     });
-    g.fillStyle = '#f3ecd6'; g.font = 'bold 12px ui-monospace, monospace'; g.fillText('press to pick', CX, CY + 4);
+    g.fillStyle = '#f3ecd6'; g.font = 'bold 12px ui-monospace, monospace'; g.fillText(LAYOUT === 'keypad' ? 'turn, then press the knob' : 'press to pick', CX, LAYOUT === 'keypad' ? CY + 44 : CY + 4);
   }
   g.textAlign = 'left';
   if (S.flash > 0) { g.fillStyle = `rgba(255,255,255,${S.flash * 0.6})`; g.fillRect(0, 0, W, H); }

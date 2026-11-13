@@ -37,6 +37,25 @@
   .live b { color:var(--ink); }
   kbd { font:12px ui-monospace, monospace; background:#fff; border:1px solid #d6cbb5; border-radius:4px; padding:0 4px; }
   ul { margin:0; padding-left:18px; }
+  /* layout switch */
+  .switch { display:inline-flex; background:#fbf7ee; border:1px solid #e2d8c4; border-radius:999px; padding:4px; margin:0 0 18px; }
+  .switch a { padding:6px 14px; border-radius:999px; color:var(--ink); text-decoration:none; font-size:14px; }
+  body:not([data-layout="keypad"]) .switch a[data-l="dial"], body[data-layout="keypad"] .switch a[data-l="keypad"] { background:var(--accent); color:#1b1a18; font-weight:600; }
+  body[data-layout="keypad"] .only-dial, body:not([data-layout="keypad"]) .only-keypad { display:none !important; }
+  /* keypad device (like the koi-pond macropad) */
+  .kdev { position:relative; width:460px; padding:22px 22px 24px; border-radius:18px; background:rgba(235,245,250,.55); border:2px solid rgba(255,255,255,.9);
+          box-shadow: 0 18px 40px rgba(60,45,25,.22), inset 0 0 0 1px rgba(120,140,150,.35); touch-action:none; user-select:none; }
+  .kdev::before { content:""; position:absolute; inset:10px; border-radius:12px; background:#2a5a8a; opacity:.22; z-index:-1; }
+  .ktop { display:flex; gap:18px; align-items:center; }
+  .kknob { position:relative; width:96px; height:96px; flex:none; border-radius:50%; background: repeating-conic-gradient(#e9e9e6 0 8deg, #fdfdfb 8deg 16deg); box-shadow: 0 6px 10px rgba(0,0,0,.25), inset 0 -4px 8px rgba(0,0,0,.12); cursor:grab; }
+  .kknob .mark { position:absolute; left:50%; top:6px; width:6px; height:16px; margin-left:-3px; border-radius:3px; background:#bdb6a8; }
+  .kcap { position:absolute; inset:22px; border-radius:50%; background:#fff; box-shadow: inset 0 -3px 6px rgba(0,0,0,.12); cursor:pointer; }
+  .kscreen { flex:1; background:#121212; border-radius:6px; padding:6px; box-shadow: inset 0 2px 6px rgba(0,0,0,.6); }
+  .kscreen canvas { border-radius:2px; aspect-ratio: 240/150; height:auto; }
+  .keys { display:grid; grid-template-columns: repeat(3,1fr); gap:12px; margin-top:16px; }
+  .key { height:74px; border-radius:12px; background:linear-gradient(#fff,#ecebe7); box-shadow: 0 6px 0 #c9c6bf, 0 8px 12px rgba(0,0,0,.18); cursor:pointer; display:grid; place-items:center; color:#9a958b; font:600 13px ui-monospace, monospace; }
+  .key.down, .key:active { transform: translateY(4px); box-shadow: 0 2px 0 #c9c6bf, 0 3px 6px rgba(0,0,0,.18); }
+  .cable { width:16px; height:60px; background:#d6242a; border-radius:6px; margin-bottom:-14px; }
   li { margin:2px 0; }
 </style>
 </head>
@@ -44,8 +63,21 @@
 <main>
   <div>
     <h1>Gremlets Keychain: simulator</h1>
-    <p class="sub">A round 240×240 screen inside a turning ring, the size of an M5Stack Dial. The Gremlet lives here; the ring is how you play with it.</p>
-    <div class="stage">
+    <div class="switch"><a data-l="dial" href="?layout=dial">Round dial</a><a data-l="keypad" href="?layout=keypad">Keypad + knob</a></div>
+    <p class="sub only-dial">A round 240×240 screen inside a turning ring, the size of an M5Stack Dial. The Gremlet lives here; the ring is how you play with it.</p>
+    <p class="sub only-keypad">A small rectangular screen, a corner knob and three big keys, like the koi-pond keypad. Keys send your Gremlet (and the fireflies) to that spot; the knob steers and swirls them.</p>
+    <div class="stage only-keypad">
+      <div class="cable"></div>
+      <div class="kdev" id="deviceK">
+        <div class="ktop">
+          <div class="kknob" id="knobK"><div class="mark"></div><div class="kcap" title="Press the knob"></div></div>
+          <div class="kscreen"><canvas id="screenK" width="240" height="150"></canvas></div>
+        </div>
+        <div class="keys"><div class="key">1</div><div class="key">2</div><div class="key">3</div></div>
+      </div>
+      <div class="hint">Keys <kbd>1</kbd><kbd>2</kbd><kbd>3</kbd>: go there. Turn the knob (drag, scroll, <kbd>←</kbd><kbd>→</kbd>) to steer and swirl the fireflies. Press the knob centre (<kbd>Space</kbd>): berry. Double press: pet. Hold: menu.</div>
+    </div>
+    <div class="stage only-dial">
       <div class="chain"></div>
       <div class="device" id="device">
         <div class="knob" id="knob"><div class="mark"></div></div>
@@ -71,7 +103,13 @@
     </section>
     <section>
       <h2>How it plays</h2>
-      <ul>
+      <ul class="only-keypad">
+        <li><b>Keys 1·2·3</b>: your Gremlet runs to that spot and the fireflies swarm there, like the koi.</li>
+        <li><b>Turn the knob</b>: steer it left or right; the fireflies circle.</li>
+        <li><b>Spin fast</b>: it gets dizzy.</li>
+        <li><b>Press the knob</b>: drop a berry. <b>Double press</b>: pet. <b>Hold</b>: menu.</li>
+      </ul>
+      <ul class="only-dial">
         <li><b>Turn</b>: a firefly circles the rim and your Gremlet chases it.</li>
         <li><b>Spin fast</b>: it gets dizzy.</li>
         <li><b>Press</b>: drop a berry where the firefly is (it walks over and eats).</li>

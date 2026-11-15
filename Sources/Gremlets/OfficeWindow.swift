@@ -1,3 +1,5 @@
+// Back Office only: left out of public builds (scripts/bundle.sh --public).
+#if !PUBLIC_BUILD
 import AppKit
 import GremletsCore
 
@@ -128,3 +130,4 @@ enum OfficeReportCard {
         return url
     }
 }
+#endif

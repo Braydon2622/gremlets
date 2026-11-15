@@ -61,8 +61,26 @@ final class OverlayController {
     private(set) var gardenFX: FocusGardenRenderer!
     /// The calendar event the meeting sign is about (shown in its bubble).
     var meetingTitle: String?
+#if !PUBLIC_BUILD
     /// The Back Office building (OfficeController sets itself here).
     weak var office: OfficeController?
+#endif
+    /// Up inside the Back Office building's rect (always false in a public build).
+    private func overOfficeBuilding(_ pos: Vec2) -> Bool {
+        #if PUBLIC_BUILD
+        return false
+        #else
+        return office?.renderer.rect.map { r in r.contains(pos) && pos.y > r.y + 30 } ?? false
+        #endif
+    }
+    /// A clickable spot on the Back Office building (always false in a public build).
+    private func officeSpotHit(_ p: Vec2) -> Bool {
+        #if PUBLIC_BUILD
+        return false
+        #else
+        return office?.renderer.spot(at: p) != nil
+        #endif
+    }
     /// Whether the linked screen is open right now (the log's hollow glows).
     var peerOnline = false
     struct ScreenRef { let frame: CGRect; let root: CALayer; let scale: CGFloat }
@@ -262,7 +280,7 @@ final class OverlayController {
             if layer.position != pos { layer.position = pos }
             // Up on the Back Office's roof (or jumping onto it): in front of the building, not behind it.
             let overOffice = c.groundOwner == World.officeRoofOwner || c.groundOwner == World.officeBoardOwner
-                || (office?.renderer.rect.map { r in r.contains(c.pos) && c.pos.y > r.y + 30 } ?? false)
+                || overOfficeBuilding(c.pos)
             let z: CGFloat = overOffice ? 1.33 : 0
             if layer.zPosition != z { layer.zPosition = z }
             let flip: CGFloat = c.facing < 0 ? -1 : 1
@@ -298,14 +316,18 @@ final class OverlayController {
         if world.compact && screens.count == 1 {
             // Full screen with just the one screen: only what shows there (cheap).
             fx.renderCompact()
+#if !PUBLIC_BUILD
             office?.render()   // (hides itself in full screen)
+#endif
             updateBubbles(alive: alive)
         } else {
             fx.render()
             bonsaiFX.render()
             ecoFX.render(peerOnline: peerOnline)
             gardenFX.render()
+#if !PUBLIC_BUILD
             office?.render()
+#endif
             updateBubbles(alive: alive)
             updateProps()
             if compactShown, CACurrentMediaTime() - lastCompactSweep > 0.25 { lastCompactSweep = CACurrentMediaTime(); applyCompact() }
@@ -1890,7 +1912,7 @@ final class OverlayController {
         // (and they hop out of the pointer's way).
         let hot = (world.creature(at: p).map { !World.isNotchOwner($0.groundOwner) && $0.activity != .airborne } ?? false) || propOwner(at: p) != nil || platformOwner(at: p) != nil
             || fx.plant(at: p) != nil || fx.house(at: p) != nil || bonsaiFX.hit(at: p) != nil
-            || (world.creature(at: p) == nil && office?.renderer.spot(at: p) != nil)
+            || (world.creature(at: p) == nil && officeSpotHit(p))
         setClickThrough(hot ? screenIndex(for: p) : nil)
     }
 
@@ -1921,13 +1943,17 @@ final class OverlayController {
         if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let n = fx.house(at: vec(p)) {
             fx.describeHouse(n); return
         }
+#if !PUBLIC_BUILD
         if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let spot = office?.renderer.spot(at: vec(p)) {
             office?.click(spot); return
         }
+#endif
         if world.creature(at: vec(p)) == nil, let owner = propOwner(at: vec(p)) { pressedProp = owner; return }
         if world.creature(at: vec(p)) == nil, let owner = platformOwner(at: vec(p)) { pressedPlatform = owner; return }
         guard let c = world.creature(at: vec(p)) else { return }
+#if !PUBLIC_BUILD
         if office?.carrierClicked(c.id) == true { return }   // the mail carrier: open its letter
+#endif
         pressed = c
         pressStart = vec(p)
         dragging = false

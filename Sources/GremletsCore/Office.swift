@@ -65,6 +65,13 @@ public struct OfficeEvent: Codable, Equatable, Sendable {
 public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
     case workshop, railroad, aquarium, postOffice, factory, board, farm
 
+#if PUBLIC_BUILD
+    public var title: String { rawValue }
+    public var blurb: String { "" }
+    public var built: Bool { true }
+    public var howTo: String { "" }
+    public static func room(for source: String) -> OfficeRoom? { OfficeRoom(rawValue: source) }
+#else
     public var title: String {
         switch self {
         case .workshop: return "Workshop"
@@ -118,6 +125,7 @@ public enum OfficeRoom: String, CaseIterable, Sendable, Codable {
         default: return nil
         }
     }
+#endif
 }
 
 /// What the building does about an event (the renderer acts it out).
@@ -408,6 +416,10 @@ public final class Office {
     /// The store's best kind of day starts here.
     public static let storeDayGoal = 25.0
 
+#if PUBLIC_BUILD
+    public func milestones(now: Double, calendar: Calendar = .current) -> [String] { [] }
+    public func standup(now: Double, calendar: Calendar = .current) -> String? { nil }
+#else
     /// Milestones reached today that haven't been celebrated yet (each once a day): the store taking $25, the farm
     /// closing the day green. Returns what to say; marks them celebrated.
     public func milestones(now: Double, calendar: Calendar = .current) -> [String] {
@@ -441,6 +453,7 @@ public final class Office {
         if waiting > 0 { parts.append("\(waiting) reminder\(waiting == 1 ? "" : "s") waiting") }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
+#endif
 
     // MARK: Demo (`--office-demo`): fake events, so it can be filmed without real data.
 
@@ -450,6 +463,11 @@ public final class Office {
         return all[((n % all.count) + all.count) % all.count]
     }
 
+#if PUBLIC_BUILD
+    static func demoEvents(now: Double) -> [OfficeEvent] {
+        [OfficeEvent(source: "demo", kind: "ping", title: "A script said hello", severity: .info, at: now)]
+    }
+#else
     static func demoEvents(now: Double) -> [OfficeEvent] {
         let all: [OfficeEvent] = [
             OfficeEvent(source: "amazon", kind: "sale", title: "Pixel mug", amount: 14.99, severity: .good, at: now),
@@ -471,4 +489,5 @@ public final class Office {
         ]
         return all
     }
+#endif
 }

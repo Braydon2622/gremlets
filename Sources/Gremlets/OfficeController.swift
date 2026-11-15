@@ -1,3 +1,5 @@
+// Back Office only: left out of public builds (scripts/bundle.sh --public).
+#if !PUBLIC_BUILD
 import AppKit
 import GremletsCore
 import UserNotifications
@@ -579,3 +581,4 @@ final class OfficeController: NSObject {
         refreshWindow()
     }
 }
+#endif

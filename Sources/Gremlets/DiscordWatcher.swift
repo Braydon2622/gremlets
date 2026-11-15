@@ -1,3 +1,5 @@
+// Back Office only: left out of public builds (scripts/bundle.sh --public).
+#if !PUBLIC_BUILD
 import Foundation
 import GremletsCore
 
@@ -140,3 +142,4 @@ final class DiscordWatcher: NSObject, URLSessionWebSocketDelegate {
         retry(why)
     }
 }
+#endif

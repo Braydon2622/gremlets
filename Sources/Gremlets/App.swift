@@ -102,8 +102,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return b
     }()
 
+#if !PUBLIC_BUILD
     /// The Back Office (docs/plans/BACK-OFFICE.md).
     private(set) var office: OfficeController!
+#endif
 
     // MARK: The Terrarium (docs/plans/TERRARIUM.md)
 
@@ -125,7 +127,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
         }
+#if !PUBLIC_BUILD
         office?.claudeState(session: session, project: project, state: state, at: now)
+#endif
     }
 
     @objc private func makeTerrarium() {
@@ -172,6 +176,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         overlay = OverlayController(world: world, species: species)
+#if !PUBLIC_BUILD
         office = OfficeController(world: world, overlay: overlay)
         overlay.office = office
         office.onMirror = { [weak self] note in self?.bridge.sendOffice(note) }
@@ -182,6 +187,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.world.post(Postcard(project: "Back Office", text: text, at: Date().timeIntervalSince1970))
             self.saveMoss()
         }
+#endif
         overlay.onGardenChange = { [weak self] in self?.rebuildMenu() }
         overlay.onWorkerClicked = { [weak self] c in self?.focusSession(of: c) }
         refreshEnvironment()
@@ -358,7 +364,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if overlay.hasBubbles { wanted = max(wanted, 24) }
         if world.spectacle != nil || !world.playBalls.isEmpty || world.ferry != nil || world.merchant != nil || showcase.running || world.creatures.contains(where: { $0.grapple != nil || $0.gliding }) { wanted = 60 }
         if overlay.hasProps { wanted = max(wanted, 12) }   // creations follow their window   // keep a speech bubble following its Gremlet smoothly
+#if !PUBLIC_BUILD
         if office?.renderer.animating == true { wanted = max(wanted, 30) }   // the Back Office's hover zoom
+#endif
         if let cap = presence.maxTickRate(presenceInput()), !overlay.isInteracting { wanted = min(wanted, cap) }
         schedule(rate: wanted)
     }
@@ -776,6 +784,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             st.submenu = lm
             menu.addItem(st)
         }
+#if !PUBLIC_BUILD
         let bo = NSMenuItem(title: "Back Office…", action: #selector(OfficeController.showSettings), keyEquivalent: "")
         bo.target = office
         bo.toolTip = "Your AI crew and live feeds as one tiny pixel office (Settings, the local door, test events)."
@@ -786,6 +795,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         bo.submenu = bom
         bo.title = "Back Office"
         menu.addItem(bo)
+#endif
         let sb = NSMenuItem(title: "Seed Book (\(book.found)/\(PlantKind.allCases.count))", action: nil, keyEquivalent: "")
         let sbMenu = NSMenu()
         for rarity in 0...4 {
@@ -1316,6 +1326,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (409, #"{"ok":false,"error":"nobody free to fly one right now"}"#)
             }
             return (200, #"{"ok":true}"#)
+#if !PUBLIC_BUILD
         case "office":
             switch query["do"] ?? "status" {
             case "selftest":
@@ -1371,6 +1382,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let o = office.office, now = Date().timeIntervalSince1970
                 return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","phone":"\#(PhoneSource.state)","roofs":"\#(world.officeRoofs.map { "\(Int($0.minX))-\(Int($0.maxX))@\(Int($0.y))" }.joined(separator: " "))","floor":"\#(world.surfaces.filter { $0.kind == .floor }.map { "\($0.ownerID):\(Int($0.y))" }.joined(separator: " "))","level":\#(office.level),"points":\#(office.points)}"#)
             }
+#endif
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).
             guard world.mailboxSpot != nil else { return (409, #"{"ok":false,"error":"no hanging home showing"}"#) }
@@ -1836,8 +1848,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func housekeeping(elapsed: Double) {
         updatePresence()
         if world.userActive { postMorningCard() }
+#if !PUBLIC_BUILD
         office?.housekeeping()
         office?.checkQuiet()
+#endif
         if terrariumBoard.prune(now: Date().timeIntervalSince1970) { bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json()) }
         // Where each one spends its time (for its favourite spot); out of full screen only, so it's their own choice.
         if !world.compact && !presence.isHidden {

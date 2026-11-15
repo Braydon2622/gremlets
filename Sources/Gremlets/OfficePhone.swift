@@ -1,3 +1,5 @@
+// Back Office only: left out of public builds (scripts/bundle.sh --public).
+#if !PUBLIC_BUILD
 import Foundation
 import GremletsCore
 import SQLite3
@@ -111,3 +113,4 @@ func sqliteRows(_ file: URL, _ sql: String) -> [[String: Any]] {
     }
     return out
 }
+#endif

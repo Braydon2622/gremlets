@@ -1,3 +1,5 @@
+// Back Office only: left out of public builds (scripts/bundle.sh --public).
+#if !PUBLIC_BUILD
 import Foundation
 import Network
 
@@ -110,3 +112,4 @@ final class OfficeServer {
         return zip(x, y).reduce(0) { $0 | ($1.0 ^ $1.1) } == 0
     }
 }
+#endif

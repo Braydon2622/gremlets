@@ -1,8 +1,8 @@
 # Gremlets
 
-Fifty one-of-a-kind pixel creatures that live on your Mac desktop: gentle animals, a few bugs, a tiny
+Sixty eight one-of-a-kind pixel creatures that live on your Mac desktop: gentle animals, a few bugs, a tiny
 dragon, a couple of friendly mythical beasts, gentle nature spirits (a stack of river stones, a lake moss ball, a
-mote of evening light) and old guardian machines that nature reclaimed (one has a meadow growing on its head). They walk along the Dock line, hop and fly up onto
+mote of evening light) and old guardian machines that nature reclaimed (one has a meadow growing on its head), plus the Version One and Version Two families drawn from my vinyl figure designs. They walk along the Dock line, hop and fly up onto
 your app windows, ride along when you drag a window, tumble off when you close it, play tag with each other,
 nap in piles, stand on each other's heads, throw dance parties, and show off a signature move.
 
@@ -204,7 +204,7 @@ nap in piles, stand on each other's heads, throw dance parties, and show off a s
 - **Built with:** Swift (AppKit + Core Animation) on a platform-independent engine (`GremletsCore`, no AppKit), a
   JavaScript port of the engine for the web, Claude via the Messages API, Claude Code hooks, a Solidity contract
   (testnet), and a free pub/sub relay for the phone link.
-- **Engineering:** 132 engine tests (physics, gardens, platforms, stairs, minecarts, ziplines, multi-leg expeditions, the doorway to a linked screen, bonsai growth and placement, kites, a boss-free event
+- **Engineering:** 228 engine tests (physics, gardens, platforms, stairs, minecarts, ziplines, multi-leg expeditions, the doorway to a linked screen, bonsai growth and placement, kites, a boss-free event
   system, a 10-minute soak test), 2–4% CPU with twenty creatures,
   adaptive frame rate, no permissions needed by default, safe-at-work hiding during calls, loopback-only control
   server with header and Host checks.
@@ -212,7 +212,7 @@ nap in piles, stand on each other's heads, throw dance parties, and show off a s
 > 🎥 `gremlet demo` plays a 44-second scripted Claude session on your front window and saves it as a video and a
 > looping GIF in Movies › Gremlets, so a demo is one command away.
 
-![The 50 Gremlets](Species/lineup.png)
+![The 68 Gremlets](Species/lineup.png)
 
 | Family | Count | Some of them |
 |---|---|---|

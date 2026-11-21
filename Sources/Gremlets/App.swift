@@ -57,6 +57,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let meetings = MeetingWatcher()
     private var lastCareCheck = 0.0, lastHungryNudge = -1e9, lastBedtimeNudge = -1e9, lastMusicCheck = 0.0, lastMeetingCheck = 0.0
     private let phone = PhoneLink()
+    /// The iPhone widget (ios/, WidgetLink.swift).
+    private let widget = WidgetLink()
     private let bridge = ScreenBridge()
     private let sense = ScreenSense()
     private var compactPreviewUntil: CFTimeInterval = 0
@@ -126,10 +128,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if terrariumBoard.record(session: session, project: project, state: state, at: now) {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
+            if state == .done { widget.countDone() }
+            widget.offer(widgetSnapshot(), claude: true)
         }
 #if !PUBLIC_BUILD
         office?.claudeState(session: session, project: project, state: state, at: now)
 #endif
+    }
+
+    // MARK: The iPhone widget (ios/)
+
+    /// What the iPhone widget shows: who's out (Claude's helpers first), Claude's sessions, and today's finished tasks.
+    private func widgetSnapshot() -> WidgetSnapshot {
+        let out = world.creatures.sorted { ($0.job?.kind == .claude ? 0 : 1) < ($1.job?.kind == .claude ? 0 : 1) }
+        let status = terrariumBoard.snapshot(showNames: terrariumNames)
+        return WidgetSnapshot(at: Date().timeIntervalSince1970,
+                              gremlets: out.map { .init(species: $0.species.id, name: $0.species.name, doing: WidgetLink.doing($0)) },
+                              sessions: status.sessions.map { .init(project: $0.project, state: $0.state) },
+                              doneToday: widget.doneToday)
+    }
+
+    @objc private func addWidget() {
+        if !widget.isPaired { widget.pair() }
+        widget.offer(widgetSnapshot(), claude: true)
+        if let url = URL(string: "http://127.0.0.1:\(ControlServer.defaultPort)/widget") { NSWorkspace.shared.open(url) }
+        rebuildMenu()
+    }
+
+    @objc private func removeWidget() {
+        widget.unpair()
+        rebuildMenu()
     }
 
     @objc private func makeTerrarium() {
@@ -141,6 +169,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleTerrariumNames() {
         terrariumNames.toggle()
         bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
+        widget.offer(widgetSnapshot(), claude: true)
         rebuildMenu()
     }
     private var hideDuringCalls: Bool {
@@ -784,6 +813,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             st.submenu = lm
             menu.addItem(st)
         }
+        if widget.isPaired {
+            let w = NSMenuItem(title: "iPhone Widget", action: nil, keyEquivalent: "")
+            let wm = NSMenu()
+            let code = NSMenuItem(title: "Show Widget Code…", action: #selector(addWidget), keyEquivalent: ""); code.target = self; wm.addItem(code)
+            let off = NSMenuItem(title: "Stop Sending to the Widget", action: #selector(removeWidget), keyEquivalent: ""); off.target = self; wm.addItem(off)
+            w.submenu = wm
+            menu.addItem(w)
+        } else {
+            let w = NSMenuItem(title: "Add iPhone Widget…", action: #selector(addWidget), keyEquivalent: "")
+            w.target = self
+            w.toolTip = "Your Gremlets and what Claude is up to, on your iPhone's Home Screen and Lock Screen."
+            menu.addItem(w)
+        }
 #if !PUBLIC_BUILD
         let bo = NSMenuItem(title: "Back Office…", action: #selector(OfficeController.showSettings), keyEquivalent: "")
         bo.target = office
@@ -1128,6 +1170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         server.pages["/pair"] = { [weak self] in self?.phone.pairPage() ?? "" }
         server.pages["/link"] = { [weak self] in self?.bridge.linkPage() ?? "" }
         server.pages["/terrarium"] = { [weak self] in self?.bridge.linkPage(terrarium: true) ?? "" }
+        server.pages["/widget"] = { [weak self] in self?.widget.pairPage() ?? "" }
         server.pages["/chat"] = { [weak self] in self?.chatPage() ?? "" }
         server.pages["/scrapbook"] = { [weak self] in self.map { Scrapbook.page(log: $0.dayLog) } ?? "" }
         server.pages["/journal"] = { [weak self] in
@@ -1853,6 +1896,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         office?.checkQuiet()
 #endif
         if terrariumBoard.prune(now: Date().timeIntervalSince1970) { bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json()) }
+        // The iPhone widget: posts only when the scene changed (at most once a minute) or the heartbeat is due.
+        if widget.isPaired { widget.offer(widgetSnapshot()) }
         // Where each one spends its time (for its favourite spot); out of full screen only, so it's their own choice.
         if !world.compact && !presence.isHidden {
             for c in world.creatures { if let p = world.placeName(of: c) { bonds.addSpot(c.species.id, p, seconds: min(elapsed, 2)) } }

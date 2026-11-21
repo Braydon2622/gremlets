@@ -3,9 +3,11 @@ import PackageDescription
 
 let package = Package(
     name: "Gremlets",
-    platforms: [.macOS(.v13)],
+    platforms: [.macOS(.v13), .iOS(.v17)],
     products: [
         .executable(name: "Gremlets", targets: ["Gremlets"]),
+        // The engine as a library, for the iPhone app and its widget (ios/).
+        .library(name: "GremletsCore", targets: ["GremletsCore"]),
     ],
     targets: [
         // Platform-agnostic engine: physics, surfaces, behavior AI, sprite metadata.

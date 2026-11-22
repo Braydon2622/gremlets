@@ -10,6 +10,15 @@ ARCHS="arm64"; [[ "${2:-}" == "--universal" ]] && ARCHS="arm64 x86_64"
 MIN=14.0   # desktop widgets arrived in macOS 14 Sonoma; on macOS 13 Gremlets runs as before, without one
 W=".build-macwidget"
 rm -rf "$W"; mkdir -p "$W"
+# The widget's tap buttons (poke a Gremlet, drop a berry) are App Intents. macOS only runs them if the widget carries
+# Metadata.appintents, which Xcode's appintentsmetadataprocessor writes. With Xcode installed, build with its toolchain
+# and write that file; with only the Command Line Tools the widget still builds and moves, but taps just open Gremlets.
+XCODE=/Applications/Xcode.app/Contents/Developer
+if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "$XCODE" ]; then export DEVELOPER_DIR="$XCODE"; fi
+PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
+PROTOCOLS='["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_IntentValueRepresentable"]'
+echo "$PROTOCOLS" > "$W/protocols.json"
+SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/Playground.swift)
 
 BINS=()
 for a in $ARCHS; do
@@ -17,15 +26,36 @@ for a in $ARCHS; do
   swiftc -O -wmo -parse-as-library -application-extension -target "$T" -module-name GremletsCore \
     -emit-module -emit-module-path "$D/GremletsCore.swiftmodule" -emit-library -static -o "$D/libGremletsCore.a" \
     Sources/GremletsCore/*.swift
+  CONST=()
+  [ -n "$PROCESSOR" ] && CONST=(-emit-const-values-path "$D/GremletsWidget.swiftconstvalues"
+                                 -Xfrontend -const-gather-protocols-file -Xfrontend "$W/protocols.json"
+                                 -Xlinker -dependency_info -Xlinker "$D/deps.dat")
   swiftc -O -wmo -parse-as-library -application-extension -target "$T" -module-name GremletsWidget \
-    -I "$D" -L "$D" -lGremletsCore -Xlinker -application_extension \
-    macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift -o "$D/GremletsWidget"
+    -I "$D" -L "$D" -lGremletsCore -Xlinker -application_extension ${CONST[@]+"${CONST[@]}"} \
+    "${SOURCES[@]}" -o "$D/GremletsWidget"
   BINS+=("$D/GremletsWidget")
 done
 
 EX="$APP/Contents/PlugIns/GremletsWidget.appex"
 rm -rf "$EX"; mkdir -p "$EX/Contents/MacOS" "$EX/Contents/Resources/Sprites"
 lipo -create "${BINS[@]}" -output "$EX/Contents/MacOS/GremletsWidget"
+
+if [ -n "$PROCESSOR" ]; then
+  a="${ARCHS%% *}"; D="$W/$a"
+  printf '%s\n' "${SOURCES[@]/#/$PWD/}" > "$W/sources.list"
+  echo "$PWD/$D/GremletsWidget.swiftconstvalues" > "$W/const.list"
+  : > "$W/meta.list"; : > "$W/static.list"
+  "$PROCESSOR" --toolchain-dir "$DEVELOPER_DIR/Toolchains/XcodeDefault.xctoolchain" --module-name GremletsWidget \
+    --sdk-root "$(xcrun --sdk macosx --show-sdk-path)" --xcode-version "$(xcodebuild -version | awk '/Build/ {print $3}')" \
+    --platform-family macOS --deployment-target "$MIN" --bundle-identifier com.braydonhart.gremlets.widget \
+    --output "$EX/Contents/Resources" --target-triple "$a-apple-macos$MIN" --binary-file "$D/GremletsWidget" \
+    --dependency-file "$D/deps.dat" --stringsdata-file "$W/shortcuts.stringsdata" \
+    --source-file-list "$W/sources.list" --metadata-file-list "$W/meta.list" --static-metadata-file-list "$W/static.list" \
+    --swift-const-vals-list "$W/const.list" --compile-time-extraction --deployment-aware-processing \
+    --no-app-shortcuts-localization > "$W/appintents.log" 2>&1 \
+    || { cat "$W/appintents.log"; echo "App Intents metadata failed" >&2; exit 1; }
+  [ -d "$EX/Contents/Resources/Metadata.appintents" ] || { cat "$W/appintents.log"; echo "no Metadata.appintents" >&2; exit 1; }
+fi
 
 # The sprite sheets, laid out the way SpriteBook reads them (same as ios/scripts/sync-sprites.sh).
 for d in Species/*/; do

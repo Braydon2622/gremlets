@@ -16,6 +16,7 @@ struct GremletsMacWidgetBundle: WidgetBundle {
 struct MacWidgetEntry: TimelineEntry {
     let date: Date
     let state: SceneState
+    var play = Play()
 }
 
 enum MacWidgetData {
@@ -51,20 +52,12 @@ struct MacWidgetProvider: TimelineProvider {
     func getTimeline(in context: Context, completion: @escaping (Timeline<MacWidgetEntry>) -> Void) {
         let now = Date()
         let snap = MacWidgetData.snapshot
-        var entries = [MacWidgetEntry(date: now, state: MacWidgetData.state(snap, at: now))]
-        // If Gremlets goes quiet before the next refresh, tuck the Gremlets in on time.
-        if let s = snap {
-            let stale = Date(timeIntervalSince1970: s.at + WidgetSnapshot.staleAfter + 1)
-            if stale > now && stale < now.addingTimeInterval(60 * 60) {
-                entries.append(MacWidgetEntry(date: stale, state: MacWidgetData.state(snap, at: stale)))
-            }
+        let play = PlayStore.play
+        // One picture now and one a minute for the next half hour (everyone in a new spot each time), plus the moments
+        // a poke or a berry runs out. Going stale and the sky's hour fall out of the same per-minute dates.
+        let entries = ([now] + Wander.moments(after: now, play: play)).sorted().map { d in
+            MacWidgetEntry(date: d, state: MacWidgetData.state(snap, at: d), play: play)
         }
-        // The sky follows the clock: redraw on the hour so dawn / day / dusk / night line up.
-        if let nextHour = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime),
-           nextHour < now.addingTimeInterval(60 * 60) {
-            entries.append(MacWidgetEntry(date: nextHour, state: MacWidgetData.state(snap, at: nextHour)))
-        }
-        entries.sort { $0.date < $1.date }
         // Gremlets asks for a redraw whenever something changes; this is only the fallback.
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(15 * 60))))
     }
@@ -77,9 +70,9 @@ struct MacWidgetView: View {
     var body: some View {
         Group {
             switch family {
-            case .systemSmall: SmallScene(state: entry.state, date: entry.date)
-            case .systemMedium: MediumScene(state: entry.state, date: entry.date)
-            default: LargeScene(state: entry.state, date: entry.date)
+            case .systemSmall: SmallScene(state: entry.state, date: entry.date, play: entry.play)
+            case .systemMedium: MediumScene(state: entry.state, date: entry.date, play: entry.play)
+            default: LargeScene(state: entry.state, date: entry.date, play: entry.play)
             }
         }
         .containerBackground(for: .widget) { SkyBackground(time: SkyTime(entry.date)) }
@@ -93,7 +86,7 @@ struct GremletsMacWidget: Widget {
             MacWidgetView(entry: entry)
         }
         .configurationDisplayName("Gremlets")
-        .description("Who's out on your desktop, and a heads-up when Claude needs you.")
+        .description("Your Gremlets wander around. Click one to poke it, or click the berry to feed them.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()
     }

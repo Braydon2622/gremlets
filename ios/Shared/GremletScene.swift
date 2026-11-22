@@ -200,6 +200,7 @@ struct GremletRow: View {
 struct SmallScene: View {
     var state: SceneState
     var date: Date
+    var play = Play()
     var body: some View {
         let time = SkyTime(date)
         GeometryReader { g in
@@ -209,10 +210,13 @@ struct SmallScene: View {
                     HStack {
                         ClaudeBadge(state: state.snapshot?.claude)
                         Spacer(minLength: 0)
+                        BerryButton()
                     }
                     Spacer(minLength: 0)
-                    GremletRow(gremlets: Array(state.gremlets.prefix(1)), size: g.size.height * 0.52)
-                        .padding(.bottom, g.size.height * 0.16)
+                    let size = g.size.height * 0.4
+                    Playfield(gremlets: Array(state.gremlets.prefix(2)), date: date, play: play, size: size)
+                        .frame(height: size * 1.4)
+                        .padding(.bottom, g.size.height * 0.12)
                 }
                 .padding(10)
                 VStack(alignment: .leading, spacing: 0) {
@@ -229,25 +233,29 @@ struct SmallScene: View {
 struct MediumScene: View {
     var state: SceneState
     var date: Date
+    var play = Play()
     var body: some View {
         let time = SkyTime(date)
         GeometryReader { g in
             ZStack(alignment: .bottom) {
                 MossGround(night: time == .night).frame(height: g.size.height * 0.26)
-                HStack(alignment: .bottom, spacing: 8) {
-                    GremletRow(gremlets: Array(state.gremlets.prefix(3)), size: min(g.size.height * 0.5, g.size.width * 0.18))
-                        .padding(.bottom, g.size.height * 0.14)
-                    Spacer(minLength: 0)
+                HStack(alignment: .top) {
+                    BerryButton()
+                    Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 4) {
                         ClaudeBadge(state: state.snapshot?.claude)
                         Text(state.headline).font(.subheadline.weight(.bold)).lineLimit(1).minimumScaleFactor(0.8)
                         if let d = state.detail { Text(d).font(.caption).lineLimit(1).opacity(0.8) }
-                        Spacer(minLength: 0)
                     }
                     .foregroundStyle(time.ink)
-                    .padding(.top, 2)
                 }
                 .padding(12)
+                .frame(maxHeight: .infinity, alignment: .top)
+                let size = min(g.size.height * 0.38, g.size.width * 0.16)
+                Playfield(gremlets: Array(state.gremlets.prefix(4)), date: date, play: play, size: size)
+                    .frame(height: size * 1.4)
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, g.size.height * 0.12)
             }
         }
     }
@@ -256,6 +264,7 @@ struct MediumScene: View {
 struct LargeScene: View {
     var state: SceneState
     var date: Date
+    var play = Play()
     var body: some View {
         let time = SkyTime(date)
         GeometryReader { g in
@@ -264,6 +273,7 @@ struct LargeScene: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack {
                         Text("Gremlets").font(.headline.weight(.heavy))
+                        BerryButton()
                         Spacer()
                         ClaudeBadge(state: state.snapshot?.claude)
                     }
@@ -284,12 +294,10 @@ struct LargeScene: View {
                         Text(d).font(.caption).foregroundStyle(time.ink.opacity(0.8))
                     }
                     Spacer(minLength: 0)
-                    HStack(alignment: .bottom) {
-                        Spacer(minLength: 0)
-                        GremletRow(gremlets: Array(state.gremlets.prefix(4)), size: min(g.size.width * 0.2, g.size.height * 0.24))
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.bottom, g.size.height * 0.1)
+                    let size = min(g.size.width * 0.18, g.size.height * 0.22)
+                    Playfield(gremlets: Array(state.gremlets.prefix(4)), date: date, play: play, size: size)
+                        .frame(height: size * 1.4)
+                        .padding(.bottom, g.size.height * 0.06)
                     VStack(alignment: .leading, spacing: 1) {
                         ForEach(Array(state.gremlets.prefix(4).enumerated()), id: \.offset) { _, gr in
                             Text("\(gr.name) · \(gr.doing.label)").font(.caption2.weight(.semibold))

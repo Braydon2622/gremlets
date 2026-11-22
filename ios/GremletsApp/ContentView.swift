@@ -10,6 +10,7 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if model.pairing != nil, model.state.stats != nil { recapSection }
                     WidgetPreview(state: model.pairing == nil ? .live(.sample) : model.state)
                     if model.pairing == nil { pairSection } else { pairedSection; alertsSection }
                     if let m = model.message {
@@ -62,6 +63,26 @@ struct ContentView: View {
             }
             .buttonStyle(.bordered)
         }
+    }
+
+    /// Today's recap card, and a button to share it as a picture.
+    private var recapSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            RecapCard(state: model.state)
+                .shadow(color: .black.opacity(0.18), radius: 10, y: 5)
+            if let image = recapImage {
+                ShareLink(item: image, preview: SharePreview("Today with Claude", image: image)) {
+                    Label("Share Today's Recap", systemImage: "square.and.arrow.up")
+                }
+                .buttonStyle(.bordered)
+            }
+        }
+    }
+
+    @MainActor private var recapImage: Image? {
+        let r = ImageRenderer(content: RecapCard(state: model.state).frame(width: 360).padding(12).background(Color.black))
+        r.scale = 3
+        return r.uiImage.map { Image(uiImage: $0) }
     }
 
     private var alertsSection: some View {

@@ -53,7 +53,7 @@ final class MacWidgetFeed {
         guard pending else { return }
         if now - reloadedAt >= (urgent ? Self.claudeGap : Self.sceneGap) {
             reloadedAt = now; pending = false; urgent = false
-            WidgetCenter.shared.reloadTimelines(ofKind: MacWidget.kind)
+            WidgetCenter.shared.reloadAllTimelines()
         }
     }
 }

@@ -10,6 +10,7 @@ import GremletsCore
 struct GremletsMacWidgetBundle: WidgetBundle {
     var body: some Widget {
         GremletsMacWidget()
+        GremletsMacStatsWidget()
     }
 }
 

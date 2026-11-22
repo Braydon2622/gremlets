@@ -281,7 +281,7 @@ struct SceneBackdrop: View {
     var size: Backdrop.Size
     var body: some View {
         Diorama(date: date, mood: state.mood, ground: Backdrop.ground(size), cottageAt: Backdrop.cottage(size),
-                pixel: size == .small ? 3.5 : 4)
+                pixel: size == .small ? 3.5 : 4, weather: state.weather)
     }
 }
 
@@ -291,7 +291,7 @@ struct SmallScene: View {
     var state: SceneState
     var date: Date
     var body: some View {
-        let sky = Scenery(date: date)
+        let sky = Scenery(date: date, weather: state.weather)
         GeometryReader { g in
             let groundY = g.size.height * (1 - Backdrop.ground(.small))
             ZStack(alignment: .topLeading) {
@@ -328,7 +328,7 @@ struct MediumScene: View {
     var state: SceneState
     var date: Date
     var body: some View {
-        let sky = Scenery(date: date)
+        let sky = Scenery(date: date, weather: state.weather)
         let others = Array(state.sessions.filter { $0.id != state.top?.id || state.top == nil }.prefix(state.top == nil ? 2 : 1))
         GeometryReader { g in
             let groundY = g.size.height * (1 - Backdrop.ground(.medium))
@@ -342,6 +342,8 @@ struct MediumScene: View {
                         if state.doneToday > 0 {
                             Text("· \(state.doneToday) done today").opacity(0.7).lineLimit(1)
                         }
+                        Spacer(minLength: 4)
+                        WeatherTag(state: state, date: date)
                     }
                     .font(.caption.weight(.heavy))
                     .foregroundStyle(sky.ink).legible(sky.isDark)
@@ -373,7 +375,7 @@ struct LargeScene: View {
     var state: SceneState
     var date: Date
     var body: some View {
-        let sky = Scenery(date: date)
+        let sky = Scenery(date: date, weather: state.weather)
         let list = Array(state.sessions.prefix(3))
         GeometryReader { g in
             let groundY = g.size.height * (1 - Backdrop.ground(.large))
@@ -385,7 +387,7 @@ struct LargeScene: View {
                         Image(systemName: state.symbol).foregroundStyle(state.mood?.tint ?? sky.ink)
                         Text(state.title)
                         Spacer(minLength: 0)
-                        Text("Gremlets").opacity(0.6)
+                        WeatherTag(state: state, date: date)
                     }
                     .font(.subheadline.weight(.heavy))
                     if let top = state.top {

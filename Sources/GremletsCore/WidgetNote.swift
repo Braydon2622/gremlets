@@ -56,6 +56,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var doneToday: Int
     /// Whether the Mac has its push key (nil from older Macs), so the phone can explain a test alert that never came.
     public var pushReady: Bool?
+    /// Claude's numbers, today and all time (ClaudeStats.swift).
+    public var stats: StatsSummary?
+    /// The weather at the Mac (a `Sky` name) and the temperature, when Gremlets has a city set.
+    public var weather: String?
+    public var tempC: Double?
 
     public init(at: Double, gremlets: [Gremlet], sessions: [Session], doneToday: Int) {
         self.at = at
@@ -66,7 +71,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     /// The same picture, ignoring when it was made (so the Mac only posts when something visible changed).
     public func sameScene(as o: WidgetSnapshot) -> Bool {
-        gremlets == o.gremlets && sessions == o.sessions && doneToday == o.doneToday && pushReady == o.pushReady
+        gremlets == o.gremlets && sessions == o.sessions && doneToday == o.doneToday && pushReady == o.pushReady && stats == o.stats && weather == o.weather && tempC == o.tempC
     }
 
     public func isStale(now: Double) -> Bool { now - at > Self.staleAfter }

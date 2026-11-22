@@ -20,6 +20,8 @@ final class ClaudeBuddy {
     /// A session's state changed (thinking / waiting / done; nil when it ended), for the Terrarium and the Back Office:
     /// (session, project, state).
     var onState: (String, String, TerrariumStatus.State?) -> Void = { _, _, _ in }
+    /// Claude used a tool: (it was an edit, it was a passing test run). For the stats.
+    var onTool: (Bool, Bool) -> Void = { _, _ in }
     /// A session closed with its record and the project's tree as it is now.
     var onSessionEnded: (SessionRecord, Bonsai?) -> Void = { _, _ in }
 
@@ -101,6 +103,7 @@ final class ClaudeBuddy {
                 if q["kind"] == "test" { world.claudeTestsPassed(workerID: c.id) }
                 if let t = q["todos"].flatMap(Int.init), let d = q["done"].flatMap(Int.init) { world.claudePlan(workerID: c.id, total: t, done: d) }
                 sessionLog.tool(session, edit: tool == .build, failed: false, test: q["kind"] == "test")
+                onTool(tool == .build, q["kind"] == "test")
                 s.lastEvent = Date(); sessions[session] = s
             }
         case "context":

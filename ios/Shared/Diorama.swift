@@ -14,10 +14,12 @@ struct Diorama: View {
     var cottageAt: CGFloat? = 0.84
     /// Size of one "pixel", in points.
     var pixel: CGFloat = 4
+    /// The real weather at the Mac (rain, snow, fog, storms), nil for fair.
+    var weather: Sky? = nil
 
     var body: some View {
         Canvas { ctx, size in
-            Scenery(date: date, mood: mood).draw(ctx, size: size, ground: ground, cottageAt: cottageAt, p: pixel)
+            Scenery(date: date, mood: mood, weather: weather).draw(ctx, size: size, ground: ground, cottageAt: cottageAt, p: pixel)
         }
     }
 }
@@ -58,15 +60,32 @@ struct Scenery {
     let hour: Double
     let season: Season
     let mood: TerrariumStatus.State?
+    let weather: Sky?
     let seed: Int
 
-    init(date: Date, mood: TerrariumStatus.State? = nil) {
+    init(date: Date, mood: TerrariumStatus.State? = nil, weather: Sky? = nil) {
         let c = Calendar.current.dateComponents([.hour, .minute, .day, .month], from: date)
         hour = Double(c.hour ?? 12) + Double(c.minute ?? 0) / 60
         season = Season(date)
         self.mood = mood
+        self.weather = weather
         seed = (c.month ?? 1) * 31 + (c.day ?? 1)
     }
+
+    /// How grey the sky is.
+    var overcast: Double {
+        switch weather {
+        case .cloudy: 0.45
+        case .fog: 0.55
+        case .drizzle: 0.5
+        case .rain: 0.62
+        case .storm: 0.82
+        case .snow: 0.45
+        case .clear, nil: 0
+        }
+    }
+    /// Snow on the ground, roofs and trees: winter, or snowing now.
+    var snowy: Bool { season == .winter || weather == .snow }
 
     /// The colours of one moment of the day.
     struct Look {
@@ -87,6 +106,20 @@ struct Scenery {
                            hill: RGB(0.28, 0.23, 0.36), grass: RGB(0.24, 0.37, 0.27), light: 0.6)
 
     var look: Look {
+        var L = baseLook
+        let o = overcast
+        guard o > 0 else { return L }
+        let grey = RGB(0.56, 0.60, 0.66).scaled(0.25 + 0.75 * L.light)
+        L.top = L.top.mix(grey.scaled(0.85), o)
+        L.bottom = L.bottom.mix(grey, o * 0.85)
+        L.far = L.far.mix(grey.scaled(0.9), o * 0.5)
+        L.hill = L.hill.scaled(1 - o * 0.2)
+        L.grass = L.grass.scaled(1 - o * 0.2)
+        L.light *= 1 - o * 0.35
+        return L
+    }
+
+    private var baseLook: Look {
         let keys: [(Double, Look)] = [(0, Self.night), (5, Self.night), (6.5, Self.dawn), (8, Self.day), (17, Self.day),
                                       (18.5, Self.dusk), (20, Self.night), (24, Self.night)]
         for i in 0..<(keys.count - 1) where hour >= keys[i].0 && hour <= keys[i + 1].0 {
@@ -137,7 +170,7 @@ struct Scenery {
         for r in 0..<gRow { px(0, r, cols, 1, skyAt(r).color) }
 
         // Stars.
-        if L.light < 0.7 {
+        if L.light < 0.7 && overcast < 0.4 {
             let a = min(1, (0.7 - L.light) / 0.3)
             for i in 0..<40 {
                 let x = h(i, 1) % cols, y = h(i, 2) % max(1, gRow * 6 / 10)
@@ -153,7 +186,9 @@ struct Scenery {
         // Sun or moon on its arc.
         // (Kept to the right half of the sky, where there's no text.)
         func arcX(_ f: Double) -> Int { Int((0.52 + 0.43 * f) * Double(cols)) }
-        if hour >= 6 && hour < 19.5 {
+        if overcast >= 0.5 {
+            // Behind the clouds today.
+        } else if hour >= 6 && hour < 19.5 {
             let f = (hour - 6) / 13.5, lift = sin(f * .pi)
             let x = arcX(f), y = Int(Double(gRow) * (0.80 - 0.50 * lift))
             let sun = RGB(1.0, 0.93, 0.55).mix(RGB(1.0, 0.55, 0.28), 1 - lift)
@@ -170,12 +205,13 @@ struct Scenery {
         }
 
         // Clouds drifting with the hour.
-        if L.light > 0.45 {
-            for i in 0..<3 {
-                let w = 9 + h(i, 4) % 7
+        if L.light > 0.45 || overcast > 0 {
+            let heavy = overcast > 0
+            for i in 0..<(heavy ? 7 : 3) {
+                let w = (heavy ? 14 : 9) + h(i, 4) % (heavy ? 12 : 7)
                 let x = (h(i, 3) + Int(hour * 4)) % (cols + w + 10) - w
-                let y = 2 + h(i, 5) % max(1, gRow / 3)
-                let c = RGB(1, 1, 1).mix(L.bottom, 0.15).scaled(dim)
+                let y = (heavy ? 0 : 2) + h(i, 5) % max(1, gRow / (heavy ? 2 : 3))
+                let c = RGB(1, 1, 1).mix(L.bottom, 0.15).mix(RGB(0.45, 0.48, 0.55), overcast * 0.8).scaled(dim)
                 px(x + 3, y, w - 7, 1, c.color(0.85))
                 px(x + 1, y + 1, w - 3, 1, c.color(0.9))
                 px(x, y + 2, w, 1, c.color(0.9))
@@ -196,7 +232,7 @@ struct Scenery {
             let ht = Int(n * scale * 0.85)
             px(c, gRow - ht, 1, ht, far.color)
             // Snow on the high peaks of the far range (on every peak in winter), joined to the rock below it.
-            if n0 > 0.78 || season == .winter {
+            if n0 > 0.78 || snowy {
                 px(c, gRow - h0, 1, n0 > 0.86 ? 3 : 2, RGB(0.97, 0.98, 1).mix(farthest, 0.15).scaled(dim).color)
             }
         }
@@ -219,7 +255,7 @@ struct Scenery {
         }
 
         // Ground.
-        let top = season == .winter ? RGB(0.90, 0.93, 0.98).scaled(dim) : L.grass
+        let top = snowy ? RGB(0.90, 0.93, 0.98).scaled(dim) : L.grass
         let groundRows = rows - gRow
         for r in 0..<groundRows {
             let t = (Double(r) / Double(max(1, groundRows)) * 4).rounded(.down) / 4
@@ -246,9 +282,57 @@ struct Scenery {
         // The cottage, which shows what Claude is doing.
         if let cx = cottageCol { cottage(cx, gRow, L: L, dim: dim, px: px, glow: glow) }
 
-        // Fireflies at dusk and night.
-        if L.light < 0.65 {
-            let mins = Int(hour * 60)
+        // Fog lying in bands across the hills and the ground.
+        if weather == .fog {
+            let fog = RGB(0.86, 0.88, 0.92).scaled(dim)
+            for k in 0..<4 {
+                let y = gRow - 10 + k * 4 + h(k, 41) % 2
+                px(0, y, cols, 2, fog.color(0.30 - Double(k) * 0.04))
+                px(h(k, 42) % (cols / 2), y - 1, cols / 3, 1, fog.color(0.22))
+            }
+        }
+
+        // Rain (drizzle, rain, storm) and snow, falling in front of everything.
+        let mins = Int(hour * 60)
+        switch weather {
+        case .drizzle, .rain, .storm:
+            let n = cols * rows / (weather == .drizzle ? 160 : (weather == .rain ? 75 : 50))
+            let drop = RGB(0.80, 0.88, 1.0)
+            for i in 0..<n {
+                let x = (h(i, 51) + mins) % cols, y = (h(i, 52) + mins * 3) % rows
+                // Slanted streaks, a pixel at a time.
+                px(x, y, 1, 1, drop.color(0.5))
+                if weather != .drizzle { px(x - 1, y + 1, 1, 1, drop.color(0.42)) }
+                if weather == .storm { px(x - 2, y + 2, 1, 1, drop.color(0.32)) }
+            }
+            // Puddles.
+            for i in 0..<(cols / 10) {
+                px(h(i, 53) % cols, gRow + 1 + h(i, 54) % 3, 3, 1, L.bottom.mix(RGB(0.7, 0.8, 0.95), 0.5).color(0.7))
+            }
+        case .snow:
+            for i in 0..<(cols * rows / 60) {
+                let x = (h(i, 61) + mins / 2) % cols, y = (h(i, 62) + mins * 2) % rows
+                px(x, y, 1, 1, Color.white.opacity(i % 3 == 0 ? 0.95 : 0.7))
+                if i % 9 == 0 { px(x + 1, y, 1, 1, Color.white.opacity(0.6)) }
+            }
+        default: break
+        }
+        // Lightning, in some of the storm's pictures.
+        if weather == .storm && h(mins / 20, 71) % 2 == 0 {
+            var x = cols / 5 + h(mins, 72) % (cols / 3), y = 0
+            let bolt = RGB(1.0, 0.97, 0.75)
+            glow(x, gRow / 4, p * 14, bolt, 0.25)
+            while y < gRow * 6 / 10 {
+                let run = 2 + h(y, 73) % 3
+                px(x, y, 1, run, bolt.color)
+                y += run
+                x += h(y, 74) % 2 == 0 ? 1 : -1
+                px(x, y - 1, 1, 1, bolt.color)
+            }
+        }
+
+        // Fireflies at dusk and night (not in the rain).
+        if L.light < 0.65 && (weather == nil || weather == .clear || weather == .cloudy) {
             for i in 0..<9 {
                 let x = (h(i, 31) + mins * (i % 3 + 1)) % cols, y = gRow - 7 + h(i + mins, 32) % 9
                 glow(x, y, p * 2.2, RGB(0.85, 1, 0.45), 0.45)
@@ -274,7 +358,7 @@ struct Scenery {
             // Round tree.
             px(c, base - 1, 1, 2, trunk.color)
             px(c - 1, base - 5, 3, 1, col); px(c - 2, base - 4, 5, 2, col); px(c - 1, base - 2, 3, 1, col)
-            if season == .winter { px(c - 1, base - 5, 3, 1, snow) }
+            if snowy { px(c - 1, base - 5, 3, 1, snow) }
         } else {
             // Pine.
             px(c, base, 1, 1, trunk.color)
@@ -282,7 +366,7 @@ struct Scenery {
                 let w = 1 + 2 * ((th - 1 - k) / 2)
                 px(c - w / 2, base - 1 - k, w, 1, col)
             }
-            if season == .winter { px(c, base - th, 1, 1, snow); px(c - 1, base - th + 2, 3, 1, snow) }
+            if snowy { px(c, base - th, 1, 1, snow); px(c - 1, base - th + 2, 3, 1, snow) }
         }
     }
 
@@ -305,7 +389,7 @@ struct Scenery {
         px(cx - 5, g - 6, 10, 6, wall.color)
         px(cx - 5, g - 1, 10, 1, wall.scaled(0.8).color)
         for k in 0..<5 { px(cx - 6 + k, g - 7 - k, 12 - 2 * k, 1, (k == 0 ? roof.scaled(0.8) : roof).color) }
-        if season == .winter { for k in 2..<5 { px(cx - 6 + k, g - 7 - k, 12 - 2 * k, 1, RGB(0.95, 0.97, 1).scaled(dim).color) } }
+        if snowy { for k in 2..<5 { px(cx - 6 + k, g - 7 - k, 12 - 2 * k, 1, RGB(0.95, 0.97, 1).scaled(dim).color) } }
         px(cx + 1, g - 4, 2, 4, wood.color)
         if lit { glow(cx - 3, g - 4, 4 * 4.5, warm, 0.45) }
         px(cx - 4, g - 5, 3, 2, lit ? warm.color : RGB(0.25, 0.32, 0.42).scaled(dim).color)

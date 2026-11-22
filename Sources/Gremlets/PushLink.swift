@@ -154,11 +154,28 @@ final class PushLink {
 
     // MARK: Alerts
 
-    func sendAlert(title: String, body: String, session: String?, urgent: Bool) {
+    // MARK: Evening recap
+
+    /// A recap of the day at 9 PM (when Claude did something today).
+    var recapOn: Bool {
+        get { d.object(forKey: "push.recap") as? Bool ?? true }
+        set { d.set(newValue, forKey: "push.recap") }
+    }
+    static let recapHour = 21
+
+    /// Called every second or so with today's numbers; sends the recap once a day.
+    func maybeRecap(_ s: StatsSummary?) {
+        guard recapOn, let s, s.tasks > 0, d.string(forKey: "push.recapDay") != s.day,
+              Calendar.current.component(.hour, from: Date()) >= Self.recapHour, deviceToken != nil, hasKey else { return }
+        d.set(s.day, forKey: "push.recapDay")
+        sendAlert(title: "Today with Claude", body: s.recapLine, session: nil, urgent: false, category: "RECAP")
+    }
+
+    func sendAlert(title: String, body: String, session: String?, urgent: Bool, category: String? = nil) {
         guard let t = deviceToken else { return }
         var aps: [String: Any] = ["alert": ["title": title, "body": body], "sound": "default", "thread-id": "claude",
                                   "interruption-level": urgent ? "time-sensitive" : "active"]
-        if session != nil { aps["category"] = "CLAUDE" }
+        if let c = category ?? (session != nil ? "CLAUDE" : nil) { aps["category"] = c }
         var payload: [String: Any] = ["aps": aps]
         if let session { payload["session"] = session }
         send(token: t, topic: Self.appID, type: "alert", priority: 10, payload: payload, collapse: session)

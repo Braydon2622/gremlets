@@ -8,6 +8,7 @@ import GremletsCore
 struct GremletsWidgetBundle: WidgetBundle {
     var body: some Widget {
         GremletsWidget()
+        GremletsStatsWidget()
         ClaudeLiveActivity()
     }
 }

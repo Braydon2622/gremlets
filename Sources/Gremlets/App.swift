@@ -61,6 +61,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let widget = WidgetLink()
     /// The Mac desktop widget (macwidget/, MacWidgetFeed.swift): no pairing, it lives on this Mac.
     private let macWidget = MacWidgetFeed()
+    /// Claude's work per day, for the phone's stats and the evening recap (ClaudeStats.swift).
+    private lazy var stats: StatsBook = {
+        let d = UserDefaults.standard
+        var days: [String: DayStats] = [:]
+        if let data = d.data(forKey: "stats.days.v1"), let v = try? JSONDecoder().decode([String: DayStats].self, from: data) { days = v }
+        let book = StatsBook(days: days)
+        if !d.bool(forKey: "stats.seeded") {
+            // Start lifetime numbers from the sessions already on record.
+            for r in buddy.sessionLog.recent {
+                book.seed(day: StatsBook.dayKey(r.started), sessions: 1, tasks: r.tasks.count, edits: r.edits, tests: r.testsPassed.count)
+            }
+            if let data = try? JSONEncoder().encode(book.days) { d.set(data, forKey: "stats.days.v1") }
+            d.set(true, forKey: "stats.seeded")
+        }
+        return book
+    }()
+    private var statsSavedAt: Double = 0
+    private func saveStats(force: Bool = false) {
+        let now = Date().timeIntervalSince1970
+        guard force || now - statsSavedAt > 30 else { return }
+        statsSavedAt = now
+        if let data = try? JSONEncoder().encode(stats.days) { UserDefaults.standard.set(data, forKey: "stats.days.v1") }
+    }
     /// Pushes to the paired iPhone: alerts, the Live Activity and widget redraws (PushLink.swift).
     private lazy var push: PushLink = {
         let p = PushLink(pairing: { [weak self] in self?.widget.pairing })
@@ -110,6 +133,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         b.onChange = { [weak self] in self?.rebuildMenu() }
         b.onSessionEnded = { [weak self] r, after in self?.sessionEnded(r, after: after) }
         b.onState = { [weak self] session, project, state in self?.claudeState(session: session, project: project, state: state) }
+        b.onTool = { [weak self] edit, test in
+            self?.stats.tool(edit: edit, testPassed: test, at: Date().timeIntervalSince1970)
+            self?.saveStats()
+        }
         return b
     }()
 
@@ -139,6 +166,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
             if state == .done { widget.countDone() }
+            stats.state(session: session, project: project, state: state, at: now)
+            saveStats(force: true)
             offerWidgets(claude: true)
             if widget.isPaired {
                 push.claudeChanged(session: shortID ?? terrariumBoard.id(forKey: session) ?? session,
@@ -156,7 +185,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Hands the current picture to both widgets: the Mac one always, the iPhone one while paired.
     private func offerWidgets(claude: Bool = false) {
         let snap = widgetSnapshot()
-        if widget.isPaired { widget.offer(snap, claude: claude) { [weak self] in self?.push.widgetNoteSent() } }
+        if widget.isPaired {
+            widget.offer(snap, claude: claude) { [weak self] in self?.push.widgetNoteSent() }
+            push.maybeRecap(snap.stats)
+        }
         macWidget.offer(snap, claude: claude)
         if let id = macWidget.takeShowRequest() { showSession(id: id) }
     }
@@ -187,6 +219,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                   sessions: status.sessions.map { .init(project: $0.project, state: $0.state, id: $0.id, since: $0.since) },
                                   doneToday: widget.doneToday)
         if widget.isPaired { snap.pushReady = push.hasKey }
+        snap.stats = stats.summary(now: snap.at, name: { self.terrariumBoard.name($0, showNames: self.terrariumNames) })
+        if let w = weatherService.current { snap.weather = w.sky.rawValue; snap.tempC = (w.tempC * 10).rounded() / 10 }
         return snap
     }
 
@@ -206,6 +240,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func sendTestPush() { push.sendTest() }
     @objc private func toggleAlertsWhileHere() { push.alertsWhileHere.toggle(); rebuildMenu() }
     @objc private func toggleDoneAlerts() { push.doneAlerts.toggle(); rebuildMenu() }
+    @objc private func toggleRecap() { push.recapOn.toggle(); rebuildMenu() }
 
     @objc private func makeTerrarium() {
         if !bridge.linked || !bridge.sealed { bridge.create(side: bridge.side ?? "right"); updateDoor() }
@@ -878,6 +913,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let done = NSMenuItem(title: "Alert When Claude Finishes", action: #selector(toggleDoneAlerts), keyEquivalent: "")
             done.target = self; done.state = push.doneAlerts ? .on : .off
             wm.addItem(done)
+            let recap = NSMenuItem(title: "Evening Recap at 9 PM", action: #selector(toggleRecap), keyEquivalent: "")
+            recap.target = self; recap.state = push.recapOn ? .on : .off
+            recap.toolTip = "A summary of what Claude did today, sent to the iPhone at 9 PM."
+            wm.addItem(recap)
             w.submenu = wm
             menu.addItem(w)
         } else {

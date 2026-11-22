@@ -59,6 +59,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let phone = PhoneLink()
     /// The iPhone widget (ios/, WidgetLink.swift).
     private let widget = WidgetLink()
+    /// The Mac desktop widget (macwidget/, MacWidgetFeed.swift): no pairing, it lives on this Mac.
+    private let macWidget = MacWidgetFeed()
     private let bridge = ScreenBridge()
     private let sense = ScreenSense()
     private var compactPreviewUntil: CFTimeInterval = 0
@@ -129,7 +131,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
             if state == .done { widget.countDone() }
-            widget.offer(widgetSnapshot(), claude: true)
+            offerWidgets(claude: true)
         }
 #if !PUBLIC_BUILD
         office?.claudeState(session: session, project: project, state: state, at: now)
@@ -137,6 +139,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // MARK: The iPhone widget (ios/)
+
+    /// Hands the current picture to both widgets: the Mac one always, the iPhone one while paired.
+    private func offerWidgets(claude: Bool = false) {
+        let snap = widgetSnapshot()
+        if widget.isPaired { widget.offer(snap, claude: claude) }
+        macWidget.offer(snap, claude: claude)
+    }
 
     /// What the iPhone widget shows: who's out (Claude's helpers first), Claude's sessions, and today's finished tasks.
     private func widgetSnapshot() -> WidgetSnapshot {
@@ -150,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func addWidget() {
         if !widget.isPaired { widget.pair() }
-        widget.offer(widgetSnapshot(), claude: true)
+        offerWidgets(claude: true)
         if let url = URL(string: "http://127.0.0.1:\(ControlServer.defaultPort)/widget") { NSWorkspace.shared.open(url) }
         rebuildMenu()
     }
@@ -169,7 +178,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleTerrariumNames() {
         terrariumNames.toggle()
         bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
-        widget.offer(widgetSnapshot(), claude: true)
+        offerWidgets(claude: true)
         rebuildMenu()
     }
     private var hideDuringCalls: Bool {
@@ -1896,8 +1905,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         office?.checkQuiet()
 #endif
         if terrariumBoard.prune(now: Date().timeIntervalSince1970) { bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json()) }
-        // The iPhone widget: posts only when the scene changed (at most once a minute) or the heartbeat is due.
-        if widget.isPaired { widget.offer(widgetSnapshot()) }
+        // The widgets: the iPhone one posts only when the scene changed or the heartbeat is due; the Mac one
+        // writes its file and redraws on the same rules, locally.
+        offerWidgets()
         // Where each one spends its time (for its favourite spot); out of full screen only, so it's their own choice.
         if !world.compact && !presence.isHidden {
             for c in world.creatures { if let p = world.placeName(of: c) { bonds.addSpot(c.species.id, p, seconds: min(elapsed, 2)) } }

@@ -11,7 +11,7 @@ def uid(*parts):
 
 APP_ID = "com.braydonhart.gremlets.ios"
 WIDGET_ID = APP_ID + ".widget"
-TEAM = ""  # set in Xcode (Signing & Capabilities) or here, e.g. "ABCDE12345"
+TEAM = "3X47URKK6N"  # Braydon Hart (the Apple Developer account); Xcode signs automatically with it
 
 def swift_files(d):
     return sorted(f for f in os.listdir(os.path.join(ROOT, d)) if f.endswith(".swift"))
@@ -137,3 +137,34 @@ out += f"\t}};\n\trootObject = {PROJECT};\n}}\n"
 os.makedirs(os.path.join(ROOT, "Gremlets.xcodeproj"), exist_ok=True)
 open(os.path.join(ROOT, "Gremlets.xcodeproj", "project.pbxproj"), "w").write(out)
 print("wrote", len(objs), "objects")
+
+# A shared scheme named "Gremlets iPhone". Without it Xcode's automatic "Gremlets" scheme can pick the Mac app
+# from the Swift package at the repo root (it has a product called Gremlets too) and try to build it for iOS.
+SCHEME_DIR = os.path.join(ROOT, "Gremlets.xcodeproj", "xcshareddata", "xcschemes")
+os.makedirs(SCHEME_DIR, exist_ok=True)
+ref_xml = ('<BuildableReference BuildableIdentifier = "primary" BlueprintIdentifier = "%s" BuildableName = "Gremlets.app" '
+           'BlueprintName = "Gremlets" ReferencedContainer = "container:Gremlets.xcodeproj"/>' % app_t)
+scheme = f"""<?xml version="1.0" encoding="UTF-8"?>
+<Scheme LastUpgradeVersion = "1500" version = "1.7">
+   <BuildAction parallelizeBuildables = "YES" buildImplicitDependencies = "YES">
+      <BuildActionEntries>
+         <BuildActionEntry buildForTesting = "YES" buildForRunning = "YES" buildForProfiling = "YES" buildForArchiving = "YES" buildForAnalyzing = "YES">
+            {ref_xml}
+         </BuildActionEntry>
+      </BuildActionEntries>
+   </BuildAction>
+   <LaunchAction buildConfiguration = "Debug" selectedDebuggerIdentifier = "Xcode.DebuggerFoundation.Debugger.LLDB" selectedLauncherIdentifier = "Xcode.DebuggerFoundation.Launcher.LLDB" launchStyle = "0" useCustomWorkingDirectory = "NO" ignoresPersistentStateOnLaunch = "NO" debugDocumentVersioning = "YES" debugServiceExtension = "internal" allowLocationSimulation = "YES">
+      <BuildableProductRunnable runnableDebuggingMode = "0">
+         {ref_xml}
+      </BuildableProductRunnable>
+   </LaunchAction>
+   <ProfileAction buildConfiguration = "Release" shouldUseLaunchSchemeArgsEnv = "YES" savedToolIdentifier = "" useCustomWorkingDirectory = "NO" debugDocumentVersioning = "YES">
+      <BuildableProductRunnable runnableDebuggingMode = "0">
+         {ref_xml}
+      </BuildableProductRunnable>
+   </ProfileAction>
+   <ArchiveAction buildConfiguration = "Release" revealArchiveInOrganizer = "YES"/>
+</Scheme>
+"""
+open(os.path.join(SCHEME_DIR, "Gremlets iPhone.xcscheme"), "w").write(scheme)
+print("wrote scheme Gremlets iPhone")

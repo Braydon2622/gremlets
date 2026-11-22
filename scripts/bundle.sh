@@ -70,16 +70,26 @@ if [[ $PUBLIC == 0 ]]; then
   /usr/libexec/PlistBuddy -c "Add :NSContactsUsageDescription string So the Back Office can say who a text or missed call is from (names only; nothing leaves your Mac)." "$APP/Contents/Info.plist"
 fi
 
+# The Mac desktop widget (macwidget/), as Contents/PlugIns/GremletsWidget.appex.
+WIDGET_ARGS=""; [[ $UNIVERSAL == 1 ]] && WIDGET_ARGS="--universal"
+scripts/build-mac-widget.sh "$APP" $WIDGET_ARGS
+
 # Ad-hoc signature (runs locally). For distribution, replace "-" with a Developer ID and notarize.
 # A stable identity if Braydon made one (Keychain Access → Certificate Assistant → Create a Certificate…, name
 # "Gremlets Developer", type Code Signing): macOS then keeps its permissions (Automation, Accessibility, Keychain)
 # across rebuilds. Without it, ad-hoc (every build looks like a new app to macOS).
 IDENTITY="${GREMLETS_SIGN:-Gremlets Developer}"
+# Inside out: the widget with its sandbox entitlements first, then the app (a --deep signature would
+# re-sign the widget without them, and macOS refuses to load a widget that isn't sandboxed).
+sign_gremlets() {
+  codesign --force --sign "$1" --entitlements macwidget/GremletsWidget.entitlements "$APP/Contents/PlugIns/GremletsWidget.appex"
+  codesign --force --sign "$1" --entitlements macwidget/Gremlets.entitlements "$APP"
+}
 if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
-  codesign --force --deep --sign "$IDENTITY" "$APP"
+  sign_gremlets "$IDENTITY"
   echo "Signed with \"$IDENTITY\""
 else
-  codesign --force --deep --sign - "$APP"
+  sign_gremlets -
 fi
 echo "Built $APP"
 

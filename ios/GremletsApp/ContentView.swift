@@ -71,6 +71,10 @@ struct ContentView: View {
             case .authorized, .provisional, .ephemeral:
                 Text("Your iPhone buzzes when Claude needs you or finishes, and Claude's progress shows on the Lock Screen and in the Dynamic Island while it works. Tap **Show on Mac** to bring that session's window forward.")
                     .font(.subheadline).foregroundStyle(.secondary)
+                if model.snapshot?.pushReady == false {
+                    Label("Your Mac doesn't have its push key yet, so it can't send alerts. On the Mac, double-click **5 Turn On iPhone Alerts** in the AppleRelease folder.", systemImage: "key.fill")
+                        .font(.subheadline).foregroundStyle(.orange)
+                }
                 Button("Send a Test Alert") { model.sendTest() }.buttonStyle(.bordered)
             case .denied:
                 Text("Notifications are off for Gremlets, so it can't tell you when Claude needs you.")
@@ -107,7 +111,7 @@ struct WidgetPreview: View {
     var body: some View {
         MediumScene(state: state, date: .now)
             .frame(height: 158)
-            .background(SkyBackground(time: SkyTime(.now)))
+            .background(SceneBackdrop(state: state, date: .now, size: .medium))
             .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
             .shadow(color: .black.opacity(0.12), radius: 8, y: 4)
     }

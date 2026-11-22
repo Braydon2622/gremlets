@@ -182,10 +182,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private func widgetSnapshot() -> WidgetSnapshot {
         let out = world.creatures.sorted { ($0.job?.kind == .claude ? 0 : 1) < ($1.job?.kind == .claude ? 0 : 1) }
         let status = terrariumBoard.snapshot(showNames: terrariumNames)
-        return WidgetSnapshot(at: Date().timeIntervalSince1970,
-                              gremlets: out.map { .init(species: $0.species.id, name: $0.species.name, doing: WidgetLink.doing($0)) },
-                              sessions: status.sessions.map { .init(project: $0.project, state: $0.state, id: $0.id, since: $0.since) },
-                              doneToday: widget.doneToday)
+        var snap = WidgetSnapshot(at: Date().timeIntervalSince1970,
+                                  gremlets: out.map { .init(species: $0.species.id, name: $0.species.name, doing: WidgetLink.doing($0)) },
+                                  sessions: status.sessions.map { .init(project: $0.project, state: $0.state, id: $0.id, since: $0.since) },
+                                  doneToday: widget.doneToday)
+        if widget.isPaired { snap.pushReady = push.hasKey }
+        return snap
     }
 
     @objc private func addWidget() {

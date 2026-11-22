@@ -67,115 +67,16 @@ enum SceneState: Equatable {
 extension WidgetSnapshot {
     /// The widget gallery's (and the app's) example picture.
     static var sample: WidgetSnapshot {
-        WidgetSnapshot(at: Date().timeIntervalSince1970,
-                       gremlets: [.init(species: "kindlet", name: "Kindlet", doing: .working),
-                                  .init(species: "flurrie", name: "Flurrie", doing: .playing),
-                                  .init(species: "dandelet", name: "Dandelet", doing: .wandering),
-                                  .init(species: "mossfawn", name: "Mossfawn", doing: .sleeping)],
-                       sessions: [.init(project: "Project 1", state: .thinking)],
-                       doneToday: 2)
+        let now = Date().timeIntervalSince1970
+        return WidgetSnapshot(at: now,
+                              gremlets: [.init(species: "kindlet", name: "Kindlet", doing: .working),
+                                         .init(species: "flurrie", name: "Flurrie", doing: .playing),
+                                         .init(species: "dandelet", name: "Dandelet", doing: .wandering),
+                                         .init(species: "mossfawn", name: "Mossfawn", doing: .sleeping)],
+                              sessions: [.init(project: "My project", state: .thinking, id: "s1", since: now - 754)],
+                              doneToday: 2)
     }
 }
-
-// MARK: Sky and moss
-
-/// Time of day on the phone's clock, the same day / dusk / night idea as the Terrarium.
-enum SkyTime {
-    case dawn, day, dusk, night
-    init(_ date: Date) {
-        let h = Calendar.current.component(.hour, from: date)
-        switch h {
-        case 6..<8: self = .dawn
-        case 8..<18: self = .day
-        case 18..<20: self = .dusk
-        default: self = .night
-        }
-    }
-    var colors: [Color] {
-        switch self {
-        case .dawn: [Color(red: 0.99, green: 0.84, blue: 0.74), Color(red: 0.98, green: 0.95, blue: 0.86)]
-        case .day: [Color(red: 0.69, green: 0.86, blue: 0.95), Color(red: 0.95, green: 0.97, blue: 0.90)]
-        case .dusk: [Color(red: 0.55, green: 0.47, blue: 0.70), Color(red: 0.98, green: 0.72, blue: 0.60)]
-        case .night: [Color(red: 0.09, green: 0.11, blue: 0.24), Color(red: 0.20, green: 0.20, blue: 0.38)]
-        }
-    }
-    var ink: Color { self == .night || self == .dusk ? .white : Color(red: 0.12, green: 0.17, blue: 0.13) }
-}
-
-struct SkyBackground: View {
-    var time: SkyTime
-    var body: some View {
-        ZStack {
-            LinearGradient(colors: time.colors, startPoint: .top, endPoint: .bottom)
-            if time == .night {
-                // A few fixed stars (fixed so the widget doesn't shimmer between redraws).
-                GeometryReader { g in
-                    ForEach(0..<14, id: \.self) { i in
-                        let x = CGFloat((i * 73) % 100) / 100, y = CGFloat((i * 37) % 55) / 100
-                        Rectangle().fill(.white.opacity(i % 3 == 0 ? 0.9 : 0.5))
-                            .frame(width: i % 4 == 0 ? 3 : 2, height: i % 4 == 0 ? 3 : 2)
-                            .position(x: x * g.size.width, y: y * g.size.height)
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// The mossy ground the Gremlets stand on, with little pixel tufts along the top.
-struct MossGround: View {
-    var night: Bool
-    var body: some View {
-        GeometryReader { g in
-            let top = night ? Color(red: 0.22, green: 0.40, blue: 0.27) : Color(red: 0.47, green: 0.71, blue: 0.38)
-            let deep = night ? Color(red: 0.13, green: 0.25, blue: 0.18) : Color(red: 0.33, green: 0.55, blue: 0.29)
-            ZStack(alignment: .top) {
-                LinearGradient(colors: [top, deep], startPoint: .top, endPoint: .bottom)
-                HStack(spacing: 0) {
-                    ForEach(0..<Int(g.size.width / 6), id: \.self) { i in
-                        Rectangle().fill(top).frame(width: 6, height: i % 3 == 0 ? 4 : (i % 2 == 0 ? 2 : 0))
-                    }
-                }
-                .offset(y: -3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-    }
-}
-
-// MARK: Claude badge
-
-struct ClaudeBadge: View {
-    var state: TerrariumStatus.State?
-    var compact = false
-    var body: some View {
-        if let state {
-            HStack(spacing: 4) {
-                Image(systemName: symbol(state))
-                if !compact { Text(label(state)).lineLimit(1) }
-            }
-            .font(.caption2.weight(.semibold))
-            .padding(.horizontal, 7).padding(.vertical, 3)
-            .background(Capsule().fill(fill(state)))
-            .foregroundStyle(.white)
-        }
-    }
-    func symbol(_ s: TerrariumStatus.State) -> String {
-        switch s { case .thinking: "ellipsis.bubble.fill"; case .waiting: "bell.fill"; case .done: "flag.fill" }
-    }
-    func label(_ s: TerrariumStatus.State) -> String {
-        switch s { case .thinking: "Thinking"; case .waiting: "Needs you"; case .done: "Done" }
-    }
-    func fill(_ s: TerrariumStatus.State) -> Color {
-        switch s {
-        case .thinking: Color(red: 0.36, green: 0.45, blue: 0.70)
-        case .waiting: Color(red: 0.86, green: 0.47, blue: 0.20)
-        case .done: Color(red: 0.25, green: 0.56, blue: 0.33)
-        }
-    }
-}
-
-// MARK: Home Screen sizes
 
 extension SceneState {
     /// Claude's sessions, most urgent first: waiting (longest first), then working (longest first), then done (newest first).
@@ -187,13 +88,11 @@ extension SceneState {
             return rank(a) == 2 ? (a.since ?? 0) > (b.since ?? 0) : (a.since ?? 0) < (b.since ?? 0)
         }
     }
+    /// The session the widget leads with, if one is live.
+    var top: WidgetSnapshot.Session? { sessions.first.flatMap { $0.state == .done ? nil : $0 } }
     var lead: WidgetSnapshot.Gremlet? { gremlets.first }
-    /// The line under the title when no Claude session is on the board.
-    var emptyLine: String {
-        if case .live = self { return "Nothing running on the Mac" }
-        return detail ?? ""
-    }
     var doneToday: Int { snapshot?.doneToday ?? 0 }
+    var mood: TerrariumStatus.State? { snapshot?.claude }
     /// The big words.
     var title: String {
         switch self {
@@ -208,12 +107,60 @@ extension SceneState {
             }
         }
     }
+    /// The line under the title when no Claude session is live.
+    var emptyLine: String {
+        switch self {
+        case .live: return doneToday > 0 ? "\(doneToday) done today" : "Nothing running on the Mac"
+        default: return detail ?? ""
+        }
+    }
+    var symbol: String {
+        switch mood {
+        case .waiting: "bell.fill"
+        case .thinking: "hammer.fill"
+        case .done: "checkmark.circle.fill"
+        case nil: self == .unpaired ? "link" : (snapshot == nil ? "moon.zzz.fill" : "leaf.fill")
+        }
+    }
 }
 
 extension TerrariumStatus.State {
     var word: String {
         switch self { case .thinking: "working"; case .waiting: "needs you"; case .done: "done" }
     }
+    var tint: Color {
+        switch self {
+        case .thinking: Color(red: 0.45, green: 0.56, blue: 0.95)
+        case .waiting: Color(red: 0.98, green: 0.55, blue: 0.22)
+        case .done: Color(red: 0.30, green: 0.72, blue: 0.42)
+        }
+    }
+}
+
+// MARK: Pieces
+
+struct ClaudeBadge: View {
+    var state: TerrariumStatus.State?
+    var compact = false
+    var body: some View {
+        if let state {
+            HStack(spacing: 4) {
+                Image(systemName: symbol(state))
+                if !compact { Text(label(state)).lineLimit(1) }
+            }
+            .font(.caption2.weight(.bold))
+            .padding(.horizontal, 7).padding(.vertical, 3)
+            .background(Capsule().fill(fill(state)))
+            .foregroundStyle(.white)
+        }
+    }
+    func symbol(_ s: TerrariumStatus.State) -> String {
+        switch s { case .thinking: "hammer.fill"; case .waiting: "bell.fill"; case .done: "checkmark" }
+    }
+    func label(_ s: TerrariumStatus.State) -> String {
+        switch s { case .thinking: "Working"; case .waiting: "Needs you"; case .done: "Done" }
+    }
+    func fill(_ s: TerrariumStatus.State) -> Color { s.tint }
 }
 
 /// A live clock counting up from `since` (widgets tick these every second by themselves).
@@ -233,97 +180,145 @@ struct SinceTimer: View {
 struct ShowButton: View {
     var id: String
     var label = false
-    var ink: Color = .white
     var body: some View {
         Button(intent: ShowOnMac(session: id)) {
             HStack(spacing: 3) {
                 Image(systemName: "laptopcomputer")
                 if label { Text("Show") }
             }
-            .font(.caption2.weight(.bold))
-            .padding(.horizontal, label ? 8 : 6).padding(.vertical, 4)
-            .background(Capsule().fill(Color(red: 0.86, green: 0.47, blue: 0.20)))
+            .font(.caption2.weight(.heavy))
+            .padding(.horizontal, label ? 9 : 7).padding(.vertical, 5)
+            .background(Capsule().fill(Color(red: 0.98, green: 0.55, blue: 0.22)))
+            .overlay(Capsule().strokeBorder(.white.opacity(0.35), lineWidth: 0.5))
             .foregroundStyle(.white)
         }
         .buttonStyle(.plain)
     }
 }
 
+/// A frosted card that reads on any sky.
+struct GlassCard: ViewModifier {
+    var dark: Bool
+    var radius: CGFloat = 12
+    func body(content: Content) -> some View {
+        content.background(
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                .fill(dark ? Color.black.opacity(0.38) : Color.white.opacity(0.62))
+                .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .strokeBorder(Color.white.opacity(dark ? 0.16 : 0.8), lineWidth: 0.7)))
+    }
+}
+extension View {
+    func glass(_ dark: Bool, radius: CGFloat = 12) -> some View { modifier(GlassCard(dark: dark, radius: radius)) }
+    /// A soft halo so text stays readable over the landscape.
+    func legible(_ dark: Bool) -> some View { shadow(color: (dark ? Color.black : Color.white).opacity(0.45), radius: 2, y: 0.5) }
+}
+
 /// One Claude session: its state, project, how long it's been that way, and a Show button while it's live.
 struct SessionRow: View {
     var session: WidgetSnapshot.Session
-    var ink: Color
+    var dark: Bool
     var body: some View {
         HStack(spacing: 7) {
-            Circle().fill(ClaudeBadge(state: session.state).fill(session.state)).frame(width: 8, height: 8)
+            RoundedRectangle(cornerRadius: 2).fill(session.state.tint).frame(width: 4, height: 22)
             VStack(alignment: .leading, spacing: 0) {
-                Text(session.project).font(.caption.weight(.semibold)).lineLimit(1)
-                Text(session.state.word).font(.caption2).opacity(0.7)
+                Text(session.project).font(.caption.weight(.bold)).lineLimit(1)
+                Text(session.state.word).font(.caption2.weight(.medium)).opacity(0.7)
             }
             Spacer(minLength: 4)
             if session.state != .done {
-                SinceTimer(since: session.since).font(.caption.weight(.semibold)).frame(maxWidth: 54, alignment: .trailing)
+                SinceTimer(since: session.since).font(.callout.weight(.bold)).frame(maxWidth: 62, alignment: .trailing)
+                if let id = session.id { ShowButton(id: id) }
+            } else {
+                Image(systemName: "checkmark").font(.caption.weight(.heavy)).foregroundStyle(session.state.tint)
             }
-            if session.state != .done, let id = session.id { ShowButton(id: id) }
         }
-        .foregroundStyle(ink)
-        .padding(.horizontal, 8).padding(.vertical, 5)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .fill(ink == .white ? Color.black.opacity(0.22) : Color.white.opacity(0.55)))
+        .foregroundStyle(dark ? Color.white : Color(red: 0.08, green: 0.12, blue: 0.10))
+        .padding(.leading, 6).padding(.trailing, 6).padding(.vertical, 5)
+        .glass(dark, radius: 11)
     }
 }
 
-/// A row of Gremlets standing on the moss.
-struct GremletRow: View {
-    var gremlets: [WidgetSnapshot.Gremlet]
+/// A Gremlet standing with its feet on the ground line, with a soft shadow under it.
+struct StandingGremlet: View {
+    var gremlet: WidgetSnapshot.Gremlet
     var size: CGFloat
+    var flipped = false
     var body: some View {
-        HStack(alignment: .bottom, spacing: size * 0.05) {
-            ForEach(Array(gremlets.enumerated()), id: \.offset) { i, g in
-                ZStack(alignment: .topTrailing) {
-                    GremletSprite(species: g.species, doing: g.doing, flipped: i % 2 == 1)
-                        .frame(width: size, height: size)
-                    if g.doing == .sleeping {
-                        Text("z").font(.system(size: size * 0.22, weight: .heavy, design: .rounded))
-                            .foregroundStyle(.white.opacity(0.85)).offset(x: -size * 0.05, y: size * 0.12)
-                    }
-                }
+        ZStack(alignment: .bottom) {
+            Ellipse().fill(.black.opacity(0.22)).frame(width: size * 0.62, height: size * 0.12).offset(y: -size * 0.02)
+            GremletSprite(species: gremlet.species, doing: gremlet.doing, flipped: flipped)
+                .frame(width: size, height: size)
+            if gremlet.doing == .sleeping {
+                Text("z").font(.system(size: size * 0.24, weight: .heavy, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(width: size, height: size, alignment: .topTrailing)
             }
+        }
+        .frame(width: size, height: size)
+    }
+}
+
+/// Stands Gremlets on the ground line at the given spots (0...1 across).
+struct GremletCrew: View {
+    var gremlets: [WidgetSnapshot.Gremlet]
+    var spots: [CGFloat]
+    var groundY: CGFloat
+    var size: CGFloat
+    var width: CGFloat
+    var body: some View {
+        ForEach(Array(zip(gremlets, spots).enumerated()), id: \.offset) { i, pair in
+            StandingGremlet(gremlet: pair.0, size: size, flipped: pair.1 > 0.5 && i % 2 == 1)
+                .position(x: pair.1 * width, y: groundY - size * 0.42)
         }
     }
 }
+
+/// The widget's background: the landscape for this size, with the cottage showing Claude's mood.
+struct SceneBackdrop: View {
+    var state: SceneState
+    var date: Date
+    var size: Backdrop.Size
+    var body: some View {
+        Diorama(date: date, mood: state.mood, ground: Backdrop.ground(size), cottageAt: Backdrop.cottage(size),
+                pixel: size == .small ? 3.5 : 4)
+    }
+}
+
+// MARK: Home Screen sizes
 
 struct SmallScene: View {
     var state: SceneState
     var date: Date
     var body: some View {
-        let time = SkyTime(date)
-        let top = state.sessions.first
+        let sky = Scenery(date: date)
         GeometryReader { g in
-            ZStack(alignment: .bottom) {
-                MossGround(night: time == .night).frame(height: g.size.height * 0.24)
-                VStack(alignment: .leading, spacing: 1) {
-                    Spacer(minLength: 0)
-                    Text(state.title).font(.title3.weight(.heavy)).lineLimit(1).minimumScaleFactor(0.7)
-                    if let top {
-                        Text(top.project).font(.caption.weight(.semibold)).lineLimit(1)
-                        if top.state != .done { SinceTimer(since: top.since, alignment: .leading).font(.caption.weight(.medium)) }
+            let groundY = g.size.height * (1 - Backdrop.ground(.small))
+            ZStack(alignment: .topLeading) {
+                if let lead = state.lead {
+                    GremletCrew(gremlets: [lead], spots: [0.3], groundY: groundY, size: g.size.height * 0.30, width: g.size.width)
+                }
+                VStack(alignment: .leading, spacing: 0) {
+                    HStack(alignment: .center) {
+                        Image(systemName: state.symbol).font(.caption.weight(.heavy))
+                            .foregroundStyle(state.mood?.tint ?? sky.ink)
+                        Text(state.title).font(.caption.weight(.heavy)).lineLimit(1)
+                        Spacer(minLength: 0)
+                        if let top = state.top, top.state == .waiting, let id = top.id { ShowButton(id: id) }
+                    }
+                    if let top = state.top {
+                        SinceTimer(since: top.since, alignment: .leading)
+                            .font(.system(size: 30, weight: .heavy, design: .rounded))
+                            .minimumScaleFactor(0.7).lineLimit(1)
+                            .padding(.top, 2)
+                        Text(top.project).font(.caption.weight(.bold)).lineLimit(1).opacity(0.85)
                     } else {
-                        Text(state.emptyLine).font(.caption).lineLimit(2).opacity(0.8)
+                        Text(state.emptyLine).font(.caption.weight(.semibold)).lineLimit(2).opacity(0.85).padding(.top, 4)
                     }
-                    Spacer(minLength: g.size.height * 0.26)
                 }
-                .foregroundStyle(time.ink)
+                .foregroundStyle(sky.ink)
+                .legible(sky.isDark)
                 .padding(12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                HStack(alignment: .bottom) {
-                    if let top, top.state == .waiting, let id = top.id { ShowButton(id: id, label: true) }
-                    Spacer(minLength: 0)
-                    if let lead = state.lead {
-                        GremletSprite(species: lead.species, doing: lead.doing).frame(width: g.size.height * 0.34, height: g.size.height * 0.34)
-                    }
-                }
-                .padding(.horizontal, 10).padding(.bottom, 8)
             }
         }
     }
@@ -333,39 +328,40 @@ struct MediumScene: View {
     var state: SceneState
     var date: Date
     var body: some View {
-        let time = SkyTime(date)
-        let sessions = state.sessions
+        let sky = Scenery(date: date)
+        let others = Array(state.sessions.filter { $0.id != state.top?.id || state.top == nil }.prefix(state.top == nil ? 2 : 1))
         GeometryReader { g in
-            ZStack(alignment: .bottom) {
-                MossGround(night: time == .night).frame(height: g.size.height * 0.24)
-                HStack(alignment: .top, spacing: 10) {
-                    VStack(alignment: .leading, spacing: 5) {
-                        HStack(spacing: 6) {
-                            Text(state.title).font(.headline.weight(.heavy)).lineLimit(1)
-                            ClaudeBadge(state: state.snapshot?.claude, compact: true)
-                        }
-                        .foregroundStyle(time.ink)
-                        if sessions.isEmpty {
-                            Text(state.emptyLine).font(.caption).lineLimit(2)
-                                .foregroundStyle(time.ink.opacity(0.8))
-                        }
-                        ForEach(Array(sessions.prefix(3).enumerated()), id: \.offset) { _, s in
-                            SessionRow(session: s, ink: time.ink)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    VStack(spacing: 2) {
-                        Spacer(minLength: 0)
-                        if let lead = state.lead {
-                            GremletSprite(species: lead.species, doing: lead.doing).frame(width: 54, height: 54)
-                        }
+            let groundY = g.size.height * (1 - Backdrop.ground(.medium))
+            ZStack(alignment: .topLeading) {
+                GremletCrew(gremlets: Array(state.gremlets.prefix(3)), spots: [0.62, 0.71, 0.54],
+                            groundY: groundY, size: g.size.height * 0.27, width: g.size.width)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 5) {
+                        Image(systemName: state.symbol).foregroundStyle(state.mood?.tint ?? sky.ink)
+                        Text(state.title).lineLimit(1)
                         if state.doneToday > 0 {
-                            Text("\(state.doneToday) done today").font(.caption2.weight(.bold)).foregroundStyle(.white)
-                                .lineLimit(1).minimumScaleFactor(0.7)
+                            Text("· \(state.doneToday) done today").opacity(0.7).lineLimit(1)
                         }
                     }
-                    .frame(width: 72)
+                    .font(.caption.weight(.heavy))
+                    .foregroundStyle(sky.ink).legible(sky.isDark)
+                    if let top = state.top {
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            SinceTimer(since: top.since, alignment: .leading)
+                                .font(.system(size: 32, weight: .heavy, design: .rounded))
+                                .lineLimit(1).fixedSize()
+                            Text(top.project).font(.subheadline.weight(.bold)).lineLimit(1)
+                            if top.state == .waiting, let id = top.id { ShowButton(id: id, label: true) }
+                        }
+                        .foregroundStyle(sky.ink).legible(sky.isDark)
+                    } else {
+                        Text(state.snapshot == nil ? state.emptyLine : "Nothing running on the Mac")
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(sky.ink).legible(sky.isDark)
+                    }
+                    Spacer(minLength: 0)
+                    ForEach(Array(others.enumerated()), id: \.offset) { _, s in
+                        SessionRow(session: s, dark: true).frame(maxWidth: g.size.width * 0.62)
+                    }
                 }
                 .padding(12)
             }
@@ -377,88 +373,135 @@ struct LargeScene: View {
     var state: SceneState
     var date: Date
     var body: some View {
-        let time = SkyTime(date)
-        let sessions = state.sessions
+        let sky = Scenery(date: date)
+        let list = Array(state.sessions.prefix(3))
         GeometryReader { g in
-            ZStack(alignment: .bottom) {
-                MossGround(night: time == .night).frame(height: g.size.height * 0.2)
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(state.title).font(.title3.weight(.heavy))
-                        Spacer()
-                        ClaudeBadge(state: state.snapshot?.claude)
-                    }
-                    .foregroundStyle(time.ink)
-                    if sessions.isEmpty {
-                        Text(state.emptyLine).font(.caption).foregroundStyle(time.ink.opacity(0.8))
-                    }
-                    ForEach(Array(sessions.prefix(5).enumerated()), id: \.offset) { _, s in
-                        SessionRow(session: s, ink: time.ink)
-                    }
-                    if state.doneToday > 0 {
-                        Text("\(state.doneToday) finished today").font(.caption2.weight(.semibold)).foregroundStyle(time.ink.opacity(0.75))
-                    }
-                    Spacer(minLength: 0)
-                    HStack(alignment: .bottom) {
+            let groundY = g.size.height * (1 - Backdrop.ground(.large))
+            ZStack(alignment: .topLeading) {
+                GremletCrew(gremlets: Array(state.gremlets.prefix(4)), spots: [0.14, 0.30, 0.46, 0.62],
+                            groundY: groundY, size: g.size.width * 0.15, width: g.size.width)
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Image(systemName: state.symbol).foregroundStyle(state.mood?.tint ?? sky.ink)
+                        Text(state.title)
                         Spacer(minLength: 0)
-                        GremletRow(gremlets: Array(state.gremlets.prefix(4)), size: min(g.size.width * 0.15, g.size.height * 0.15))
-                        Spacer(minLength: 0)
+                        Text("Gremlets").opacity(0.6)
                     }
-                    .padding(.bottom, g.size.height * 0.07)
+                    .font(.subheadline.weight(.heavy))
+                    if let top = state.top {
+                        SinceTimer(since: top.since, alignment: .leading)
+                            .font(.system(size: 44, weight: .heavy, design: .rounded)).lineLimit(1)
+                        Text(top.project).font(.headline).lineLimit(1).opacity(0.9)
+                    } else {
+                        Text(state.emptyLine).font(.headline).padding(.top, 4)
+                    }
                 }
-                .padding(14)
+                .foregroundStyle(sky.ink).legible(sky.isDark)
+                .padding(16)
+                // The board: on the ground, under the Gremlets.
+                VStack(alignment: .leading, spacing: 5) {
+                    if list.isEmpty {
+                        HStack {
+                            Image(systemName: "moon.stars.fill")
+                            Text(state.snapshot == nil ? state.emptyLine : "No Claude sessions right now").font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(.white.opacity(0.85))
+                        .padding(.vertical, 6)
+                    }
+                    ForEach(Array(list.enumerated()), id: \.offset) { _, s in SessionRow(session: s, dark: true) }
+                    if state.doneToday > 0 {
+                        HStack(spacing: 4) {
+                            Image(systemName: "flag.fill").foregroundStyle(TerrariumStatus.State.done.tint)
+                            Text("\(state.doneToday) finished today")
+                        }
+                        .font(.caption2.weight(.bold)).foregroundStyle(.white.opacity(0.85))
+                    }
+                }
+                .padding(10)
+                .frame(width: g.size.width - 24, alignment: .topLeading)
+                .glass(true, radius: 16)
+                .position(x: g.size.width / 2, y: groundY + (g.size.height - groundY) / 2 + 6)
             }
         }
     }
 }
 
+#if os(iOS)
 // MARK: Lock Screen sizes
 
+/// Circle: a ring that fills over the hour while Claude works; a bell when it needs you; today's count otherwise.
 struct CircularScene: View {
     var state: SceneState
     var body: some View {
-        ZStack {
-            AccessoryWidgetBackground()
-            GremletSprite(species: state.gremlets.first?.species ?? "kindlet", doing: state.gremlets.first?.doing ?? .sleeping)
-                .padding(5)
-            if let c = state.snapshot?.claude {
-                Image(systemName: ClaudeBadge(state: c).symbol(c))
-                    .font(.system(size: 11, weight: .bold))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                    .widgetAccentable()
+        if let top = state.top, top.state == .thinking, let since = top.since {
+            let start = Date(timeIntervalSince1970: since)
+            ProgressView(timerInterval: start...start.addingTimeInterval(3600), countsDown: false) {
+                EmptyView()
+            } currentValueLabel: {
+                Image(systemName: "hammer.fill").font(.system(size: 18, weight: .bold))
             }
+            .progressViewStyle(.circular)
+            .widgetAccentable()
+        } else if state.top?.state == .waiting {
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 1) {
+                    Image(systemName: "bell.fill").font(.system(size: 20, weight: .bold)).widgetAccentable()
+                    Text("Claude").font(.system(size: 10, weight: .heavy))
+                }
+            }
+        } else {
+            Gauge(value: Double(min(state.doneToday, 10)), in: 0...10) {
+                Image(systemName: "checkmark")
+            } currentValueLabel: {
+                Text("\(state.doneToday)").font(.system(size: 20, weight: .heavy, design: .rounded))
+            }
+            .gaugeStyle(.accessoryCircular)
+            .widgetAccentable()
         }
     }
 }
 
+/// Rectangle: state and timer on top, the project, then what else is going on.
 struct RectangularScene: View {
     var state: SceneState
     var body: some View {
-        HStack(spacing: 6) {
-            GremletSprite(species: state.gremlets.first?.species ?? "kindlet", doing: state.gremlets.first?.doing ?? .sleeping)
-                .frame(width: 40, height: 40)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(state.headline).font(.headline).lineLimit(1).minimumScaleFactor(0.7).widgetAccentable()
-                if let top = state.sessions.first, top.state != .done, let since = top.since {
-                    HStack(spacing: 3) {
-                        Text(top.project).lineLimit(1)
-                        Text(Date(timeIntervalSince1970: since), style: .timer).monospacedDigit()
-                    }
-                    .font(.caption)
-                } else if let d = state.detail { Text(d).font(.caption).lineLimit(1) }
+        let top = state.top
+        let more = state.sessions.filter { $0.state != .done }.count - 1
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                Image(systemName: state.symbol)
+                Text(top.map { $0.state == .waiting ? "Needs you" : "Working" } ?? state.title).lineLimit(1)
+                Spacer(minLength: 2)
+                if let top { SinceTimer(since: top.since).frame(maxWidth: 64, alignment: .trailing) }
             }
-            Spacer(minLength: 0)
+            .font(.headline)
+            .widgetAccentable()
+            Text(top?.project ?? state.emptyLine).font(.subheadline.weight(.semibold)).lineLimit(1)
+            Text(footer(more: more)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func footer(more: Int) -> String {
+        var parts: [String] = []
+        if more > 0 { parts.append("+\(more) more") }
+        if state.doneToday > 0 { parts.append("\(state.doneToday) done today") }
+        if parts.isEmpty, let lead = state.lead { parts.append("\(lead.name) is \(lead.doing.label)") }
+        return parts.joined(separator: " · ")
     }
 }
 
 struct InlineScene: View {
     var state: SceneState
     var body: some View {
-        if let c = state.snapshot?.claude {
-            Label(state.headline, systemImage: ClaudeBadge(state: c).symbol(c))
+        if let top = state.top, let since = top.since {
+            Label {
+                Text("\(top.project) ") + Text(Date(timeIntervalSince1970: since), style: .timer)
+            } icon: { Image(systemName: state.symbol) }
         } else {
-            Label(state.headline, systemImage: "leaf.fill")
+            Label(state.top == nil ? state.emptyLine : state.headline, systemImage: state.symbol)
         }
     }
 }
+#endif

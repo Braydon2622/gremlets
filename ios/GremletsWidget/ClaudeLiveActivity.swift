@@ -129,5 +129,12 @@ struct LockScreenClaude: View {
         }
         .foregroundStyle(.white)
         .padding(14)
+        .background {
+            ZStack {
+                Diorama(date: .now, mood: live.headline, ground: 0.2, cottageAt: 0.9, pixel: 3)
+                LinearGradient(colors: [.black.opacity(0.62), .black.opacity(0.35), .black.opacity(0.1)],
+                               startPoint: .leading, endPoint: .trailing)
+            }
+        }
     }
 }

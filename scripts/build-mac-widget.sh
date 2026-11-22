@@ -18,7 +18,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "$XCODE" ]; then export DEVELOPER_DIR="$X
 PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
 PROTOCOLS='["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_IntentValueRepresentable"]'
 echo "$PROTOCOLS" > "$W/protocols.json"
-SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ShowOnMac.swift)
+SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ShowOnMac.swift ios/Shared/Diorama.swift)
 
 BINS=()
 for a in $ARCHS; do

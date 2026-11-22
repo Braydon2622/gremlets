@@ -47,10 +47,10 @@ struct GremletsProvider: TimelineProvider {
                     entries.append(GremletsEntry(date: stale, state: SceneState(pairing: pairing, snapshot: snap, now: stale)))
                 }
             }
-            // The sky changes with the hour: redraw on the hour so dawn / day / dusk / night line up.
-            let nextHour = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? now.addingTimeInterval(3600)
-            if nextHour < now.addingTimeInterval(60 * 60) {
-                entries.append(GremletsEntry(date: nextHour, state: SceneState(pairing: pairing, snapshot: snap, now: nextHour)))
+            // The sky follows the clock: a fresh picture every 20 minutes for the next two hours (sun, moon, light).
+            for k in 1...6 {
+                let d = now.addingTimeInterval(Double(k) * 20 * 60)
+                entries.append(GremletsEntry(date: d, state: SceneState(pairing: pairing, snapshot: snap, now: d)))
             }
             entries.sort { $0.date < $1.date }
             // Ask to come back in 15 minutes (iOS decides how often it really can; pairing reloads right away).
@@ -78,7 +78,9 @@ struct GremletsWidgetView: View {
         .containerBackground(for: .widget) {
             switch family {
             case .accessoryCircular, .accessoryRectangular, .accessoryInline: Color.clear
-            default: SkyBackground(time: SkyTime(entry.date))
+            case .systemSmall: SceneBackdrop(state: entry.state, date: entry.date, size: .small)
+            case .systemMedium: SceneBackdrop(state: entry.state, date: entry.date, size: .medium)
+            default: SceneBackdrop(state: entry.state, date: entry.date, size: .large)
             }
         }
         .widgetURL(URL(string: "gremlets://open"))

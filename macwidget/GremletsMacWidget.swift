@@ -59,10 +59,10 @@ struct MacWidgetProvider: TimelineProvider {
                 entries.append(MacWidgetEntry(date: stale, state: MacWidgetData.state(snap, at: stale)))
             }
         }
-        // The sky follows the clock: redraw on the hour so dawn / day / dusk / night line up.
-        if let nextHour = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime),
-           nextHour < now.addingTimeInterval(60 * 60) {
-            entries.append(MacWidgetEntry(date: nextHour, state: MacWidgetData.state(snap, at: nextHour)))
+        // The sky follows the clock: a fresh picture every 20 minutes for the next two hours (sun, moon, light).
+        for k in 1...6 {
+            let d = now.addingTimeInterval(Double(k) * 20 * 60)
+            entries.append(MacWidgetEntry(date: d, state: MacWidgetData.state(snap, at: d)))
         }
         entries.sort { $0.date < $1.date }
         // Gremlets asks for a redraw whenever something changes; this is only the fallback.
@@ -82,7 +82,13 @@ struct MacWidgetView: View {
             default: LargeScene(state: entry.state, date: entry.date)
             }
         }
-        .containerBackground(for: .widget) { SkyBackground(time: SkyTime(entry.date)) }
+        .containerBackground(for: .widget) {
+            switch family {
+            case .systemSmall: SceneBackdrop(state: entry.state, date: entry.date, size: .small)
+            case .systemMedium: SceneBackdrop(state: entry.state, date: entry.date, size: .medium)
+            default: SceneBackdrop(state: entry.state, date: entry.date, size: .large)
+            }
+        }
         .widgetURL(URL(string: "gremlets://open"))
     }
 }

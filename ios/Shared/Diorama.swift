@@ -1,0 +1,326 @@
+import SwiftUI
+import GremletsCore
+
+/// The widgets' landscape: a little pixel-art world drawn fresh for each moment. The sky follows the real clock
+/// (sunrise, a sun or moon crossing on its arc, sunset, stars), the trees and ground follow the season (blossom,
+/// summer green, autumn leaves, snow), and the Gremlets' cottage shows what Claude is up to: a lit window and a
+/// smoking chimney while it works, a glowing lantern when it needs you, a flag when it's done.
+struct Diorama: View {
+    var date: Date
+    var mood: TerrariumStatus.State? = nil
+    /// Share of the height that's ground.
+    var ground: CGFloat = 0.28
+    /// Where the cottage stands, 0...1 across (nil: no cottage).
+    var cottageAt: CGFloat? = 0.84
+    /// Size of one "pixel", in points.
+    var pixel: CGFloat = 4
+
+    var body: some View {
+        Canvas { ctx, size in
+            Scenery(date: date, mood: mood).draw(ctx, size: size, ground: ground, cottageAt: cottageAt, p: pixel)
+        }
+    }
+}
+
+/// Where each widget size puts the ground line and the cottage (the scenes stand the Gremlets on the same line).
+enum Backdrop {
+    static func ground(_ size: Size) -> CGFloat {
+        switch size { case .small: 0.30; case .medium: 0.30; case .large: 0.47 }
+    }
+    static func cottage(_ size: Size) -> CGFloat? {
+        switch size { case .small: 0.80; case .medium: 0.89; case .large: 0.86 }
+    }
+    enum Size { case small, medium, large }
+}
+
+struct RGB: Equatable {
+    var r, g, b: Double
+    init(_ r: Double, _ g: Double, _ b: Double) { self.r = r; self.g = g; self.b = b }
+    func mix(_ o: RGB, _ t: Double) -> RGB { RGB(r + (o.r - r) * t, g + (o.g - g) * t, b + (o.b - b) * t) }
+    func scaled(_ k: Double) -> RGB { RGB(min(1, r * k), min(1, g * k), min(1, b * k)) }
+    var color: Color { Color(red: r, green: g, blue: b) }
+    func color(_ a: Double) -> Color { Color(red: r, green: g, blue: b).opacity(a) }
+}
+
+enum Season {
+    case winter, spring, summer, autumn
+    init(_ d: Date) {
+        switch Calendar.current.component(.month, from: d) {
+        case 12, 1, 2: self = .winter
+        case 3, 4, 5: self = .spring
+        case 6, 7, 8: self = .summer
+        default: self = .autumn
+        }
+    }
+}
+
+struct Scenery {
+    let hour: Double
+    let season: Season
+    let mood: TerrariumStatus.State?
+    let seed: Int
+
+    init(date: Date, mood: TerrariumStatus.State? = nil) {
+        let c = Calendar.current.dateComponents([.hour, .minute, .day, .month], from: date)
+        hour = Double(c.hour ?? 12) + Double(c.minute ?? 0) / 60
+        season = Season(date)
+        self.mood = mood
+        seed = (c.month ?? 1) * 31 + (c.day ?? 1)
+    }
+
+    /// The colours of one moment of the day.
+    struct Look {
+        var top, bottom, far, hill, grass: RGB
+        var light: Double
+        func mix(_ o: Look, _ t: Double) -> Look {
+            Look(top: top.mix(o.top, t), bottom: bottom.mix(o.bottom, t), far: far.mix(o.far, t), hill: hill.mix(o.hill, t),
+                 grass: grass.mix(o.grass, t), light: light + (o.light - light) * t)
+        }
+    }
+    static let night = Look(top: RGB(0.04, 0.06, 0.16), bottom: RGB(0.15, 0.15, 0.32), far: RGB(0.16, 0.17, 0.31),
+                            hill: RGB(0.09, 0.13, 0.20), grass: RGB(0.11, 0.22, 0.16), light: 0.35)
+    static let dawn = Look(top: RGB(0.33, 0.40, 0.70), bottom: RGB(0.99, 0.73, 0.58), far: RGB(0.58, 0.47, 0.63),
+                           hill: RGB(0.33, 0.36, 0.44), grass: RGB(0.33, 0.50, 0.32), light: 0.75)
+    static let day = Look(top: RGB(0.36, 0.64, 0.94), bottom: RGB(0.80, 0.92, 0.98), far: RGB(0.56, 0.69, 0.84),
+                          hill: RGB(0.33, 0.54, 0.44), grass: RGB(0.44, 0.69, 0.35), light: 1.0)
+    static let dusk = Look(top: RGB(0.27, 0.23, 0.53), bottom: RGB(0.99, 0.58, 0.42), far: RGB(0.50, 0.34, 0.52),
+                           hill: RGB(0.28, 0.23, 0.36), grass: RGB(0.24, 0.37, 0.27), light: 0.6)
+
+    var look: Look {
+        let keys: [(Double, Look)] = [(0, Self.night), (5, Self.night), (6.5, Self.dawn), (8, Self.day), (17, Self.day),
+                                      (18.5, Self.dusk), (20, Self.night), (24, Self.night)]
+        for i in 0..<(keys.count - 1) where hour >= keys[i].0 && hour <= keys[i + 1].0 {
+            let t = (hour - keys[i].0) / max(0.01, keys[i + 1].0 - keys[i].0)
+            return keys[i].1.mix(keys[i + 1].1, t)
+        }
+        return Self.night
+    }
+
+    /// Text colour that reads on this sky.
+    var ink: Color { look.light > 0.7 ? Color(red: 0.08, green: 0.12, blue: 0.10) : .white }
+    var isDark: Bool { look.light <= 0.7 }
+
+    private func h(_ a: Int, _ b: Int) -> Int {
+        var x = UInt64(bitPattern: Int64(a &* 374_761_393 &+ b &* 668_265_263 &+ seed &* 1_442_695_041))
+        x = (x ^ (x >> 13)) &* 1_274_126_177
+        x ^= x >> 16
+        return Int(x % 1_000_003)
+    }
+
+    func draw(_ context: GraphicsContext, size: CGSize, ground: CGFloat, cottageAt: CGFloat?, p: CGFloat) {
+        var ctx = context
+        let L = look
+        let cols = Int((size.width / p).rounded(.up)) + 1, rows = Int((size.height / p).rounded(.up)) + 1
+        let gRow = max(4, Int((Double(rows) * Double(1 - ground)).rounded()))
+        let dim = 0.25 + 0.75 * L.light
+        func px(_ x: Int, _ y: Int, _ w: Int = 1, _ hgt: Int = 1, _ c: Color) {
+            guard w > 0, hgt > 0 else { return }
+            ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(y) * p, width: CGFloat(w) * p, height: CGFloat(hgt) * p)), with: .color(c))
+        }
+        func disc(_ x: Int, _ y: Int, _ r: Int, _ c: Color) {
+            for dy in -r...r {
+                let w = Int(Double(r * r - dy * dy).squareRoot().rounded())
+                px(x - w, y + dy, 2 * w + 1, 1, c)
+            }
+        }
+        func glow(_ x: Int, _ y: Int, _ radius: CGFloat, _ c: RGB, _ a: Double) {
+            let center = CGPoint(x: (CGFloat(x) + 0.5) * p, y: (CGFloat(y) + 0.5) * p)
+            ctx.fill(Path(ellipseIn: CGRect(x: center.x - radius, y: center.y - radius, width: radius * 2, height: radius * 2)),
+                     with: .radialGradient(Gradient(colors: [c.color(a), c.color(0)]), center: center, startRadius: 0, endRadius: radius))
+        }
+        func skyAt(_ r: Int) -> RGB {
+            let t = (Double(r) / Double(gRow) * 10).rounded(.down) / 10
+            return L.top.mix(L.bottom, t)
+        }
+
+        // Sky, in banded steps like an old game.
+        for r in 0..<gRow { px(0, r, cols, 1, skyAt(r).color) }
+
+        // Stars.
+        if L.light < 0.7 {
+            let a = min(1, (0.7 - L.light) / 0.3)
+            for i in 0..<40 {
+                let x = h(i, 1) % cols, y = h(i, 2) % max(1, gRow * 6 / 10)
+                let bright = i % 6 == 0
+                px(x, y, 1, 1, Color.white.opacity(a * (bright ? 0.95 : 0.5)))
+                if bright && i % 12 == 0 {
+                    px(x - 1, y, 1, 1, Color.white.opacity(a * 0.35)); px(x + 1, y, 1, 1, Color.white.opacity(a * 0.35))
+                    px(x, y - 1, 1, 1, Color.white.opacity(a * 0.35)); px(x, y + 1, 1, 1, Color.white.opacity(a * 0.35))
+                }
+            }
+        }
+
+        // Sun or moon on its arc.
+        // (Kept to the right half of the sky, where there's no text.)
+        func arcX(_ f: Double) -> Int { Int((0.52 + 0.43 * f) * Double(cols)) }
+        if hour >= 6 && hour < 19.5 {
+            let f = (hour - 6) / 13.5, lift = sin(f * .pi)
+            let x = arcX(f), y = Int(Double(gRow) * (0.80 - 0.50 * lift))
+            let sun = RGB(1.0, 0.93, 0.55).mix(RGB(1.0, 0.55, 0.28), 1 - lift)
+            glow(x, y, p * 9, sun, 0.35)
+            disc(x, y, 3, sun.color)
+            px(x - 1, y - 2, 2, 1, Color.white.opacity(0.5))
+        } else {
+            let f = (hour >= 19 ? hour - 19 : hour + 5) / 11.5, lift = sin(min(1, max(0, f)) * .pi)
+            let x = arcX(min(1, max(0, f))), y = Int(Double(gRow) * (0.78 - 0.48 * lift))
+            glow(x, y, p * 8, RGB(0.85, 0.88, 1.0), 0.22)
+            disc(x, y, 3, RGB(0.96, 0.94, 0.84).color)
+            disc(x + 2, y - 1, 3, skyAt(y).color)   // the crescent's shadow
+            px(x - 2, y + 1, 1, 1, RGB(0.80, 0.78, 0.70).color)
+        }
+
+        // Clouds drifting with the hour.
+        if L.light > 0.45 {
+            for i in 0..<3 {
+                let w = 9 + h(i, 4) % 7
+                let x = (h(i, 3) + Int(hour * 4)) % (cols + w + 10) - w
+                let y = 2 + h(i, 5) % max(1, gRow / 3)
+                let c = RGB(1, 1, 1).mix(L.bottom, 0.15).scaled(dim)
+                px(x + 3, y, w - 7, 1, c.color(0.85))
+                px(x + 1, y + 1, w - 3, 1, c.color(0.9))
+                px(x, y + 2, w, 1, c.color(0.9))
+                px(x + 1, y + 3, w - 2, 1, c.mix(L.top, 0.35).color(0.75))
+            }
+        }
+
+        // Far mountains, snow on the high peaks (all of them in winter).
+        // Two ranges: a pale far one and a deeper one in front, so the land has depth.
+        let farthest = L.far.mix(L.bottom, 0.35), far = L.far.scaled(0.86)
+        let scale = Double(rows) * (ground > 0.4 ? 0.20 : 0.30)
+        for c in 0..<cols {
+            let x = Double(c), s = Double(seed % 7)
+            let n0 = 0.62 + 0.22 * sin(x * 0.09 + s + 2) + 0.12 * sin(x * 0.23 + 0.8)
+            let h0 = Int(n0 * scale * 1.05)
+            px(c, gRow - h0, 1, h0, farthest.color)
+            let n = 0.45 + 0.25 * sin(x * 0.13 + s) + 0.14 * sin(x * 0.31 + 1.7) + 0.07 * sin(x * 0.71 + 0.3)
+            let ht = Int(n * scale * 0.85)
+            px(c, gRow - ht, 1, ht, far.color)
+            // Snow on the high peaks of the far range (on every peak in winter), joined to the rock below it.
+            if n0 > 0.78 || season == .winter {
+                px(c, gRow - h0, 1, n0 > 0.86 ? 3 : 2, RGB(0.97, 0.98, 1).mix(farthest, 0.15).scaled(dim).color)
+            }
+        }
+
+        // Near hills, and the trees along them.
+        var hillTop = [Int](repeating: gRow, count: cols)
+        for c in 0..<cols {
+            let x = Double(c)
+            let n = 0.5 + 0.3 * sin(x * 0.06 + Double(seed % 5)) + 0.2 * sin(x * 0.17 + 2)
+            let ht = Int(n * Double(rows) * 0.12) + 1
+            hillTop[c] = gRow - ht
+            px(c, gRow - ht, 1, ht, L.hill.color)
+        }
+        let cottageCol = cottageAt.map { Int($0 * CGFloat(cols)) }
+        var tc = h(3, 3) % 4
+        while tc < cols - 1 {
+            if let cc = cottageCol, abs(tc - cc) < 9 { tc += 3; continue }
+            tree(tc, hillTop[tc], kind: h(tc, 6) % 3, height: 3 + h(tc, 7) % 4, L: L, dim: dim, px: px)
+            tc += 3 + h(tc, 9) % 5
+        }
+
+        // Ground.
+        let top = season == .winter ? RGB(0.90, 0.93, 0.98).scaled(dim) : L.grass
+        let groundRows = rows - gRow
+        for r in 0..<groundRows {
+            let t = (Double(r) / Double(max(1, groundRows)) * 4).rounded(.down) / 4
+            px(0, gRow + r, cols, 1, top.mix(top.scaled(0.55), t * 0.9).color)
+        }
+        px(0, gRow, cols, 1, top.mix(RGB(1, 1, 1), 0.12).color)
+        for c in 0..<cols {
+            if h(c, 11) % 4 == 0 { px(c, gRow - 1, 1, 1, top.mix(RGB(1, 1, 1), 0.08).color) }
+            if h(c, 13) % 11 == 0 { px(c, gRow - 2, 1, 1, top.color) }
+        }
+        // What's on the ground this season.
+        let decor: [RGB]
+        switch season {
+        case .spring: decor = [RGB(0.98, 0.70, 0.82), RGB(1, 0.92, 0.45), RGB(1, 1, 1), RGB(0.75, 0.62, 0.95)]
+        case .summer: decor = [RGB(1, 0.85, 0.30), RGB(0.95, 0.40, 0.40), RGB(1, 1, 1)]
+        case .autumn: decor = [RGB(0.92, 0.50, 0.20), RGB(0.80, 0.30, 0.20), RGB(0.95, 0.75, 0.30)]
+        case .winter: decor = [RGB(0.75, 0.82, 0.95)]
+        }
+        for i in 0..<(cols / 7) {
+            let x = h(i, 21) % cols, y = gRow + 1 + h(i, 22) % max(1, min(4, groundRows - 2))
+            px(x, y, 1, 1, decor[h(i, 23) % decor.count].scaled(dim).color)
+        }
+
+        // The cottage, which shows what Claude is doing.
+        if let cx = cottageCol { cottage(cx, gRow, L: L, dim: dim, px: px, glow: glow) }
+
+        // Fireflies at dusk and night.
+        if L.light < 0.65 {
+            let mins = Int(hour * 60)
+            for i in 0..<9 {
+                let x = (h(i, 31) + mins * (i % 3 + 1)) % cols, y = gRow - 7 + h(i + mins, 32) % 9
+                glow(x, y, p * 2.2, RGB(0.85, 1, 0.45), 0.45)
+                px(x, y, 1, 1, RGB(0.95, 1, 0.6).color)
+            }
+        }
+    }
+
+    private func tree(_ c: Int, _ base: Int, kind: Int, height th: Int, L: Look, dim: Double,
+                      px: (Int, Int, Int, Int, Color) -> Void) {
+        let trunk = RGB(0.32, 0.22, 0.16).scaled(dim).mix(L.hill, 0.3)
+        let greens = [RGB(0.20, 0.45, 0.28), RGB(0.28, 0.55, 0.30), RGB(0.16, 0.38, 0.30)]
+        let leaf: RGB
+        switch season {
+        case .autumn: leaf = [RGB(0.90, 0.50, 0.20), RGB(0.78, 0.28, 0.20), RGB(0.93, 0.72, 0.28), RGB(0.22, 0.42, 0.28)][(c + kind) % 4]
+        case .spring: leaf = kind == 1 ? RGB(0.98, 0.72, 0.84) : greens[c % 3].mix(RGB(0.6, 0.9, 0.5), 0.3)
+        case .summer: leaf = greens[c % 3]
+        case .winter: leaf = kind == 1 ? RGB(0.45, 0.35, 0.30) : RGB(0.15, 0.32, 0.26)
+        }
+        let col = leaf.scaled(dim).mix(L.hill, 0.2).color
+        let snow = RGB(0.95, 0.97, 1).scaled(dim).color
+        if kind == 1 {
+            // Round tree.
+            px(c, base - 1, 1, 2, trunk.color)
+            px(c - 1, base - 5, 3, 1, col); px(c - 2, base - 4, 5, 2, col); px(c - 1, base - 2, 3, 1, col)
+            if season == .winter { px(c - 1, base - 5, 3, 1, snow) }
+        } else {
+            // Pine.
+            px(c, base, 1, 1, trunk.color)
+            for k in 0..<th {
+                let w = 1 + 2 * ((th - 1 - k) / 2)
+                px(c - w / 2, base - 1 - k, w, 1, col)
+            }
+            if season == .winter { px(c, base - th, 1, 1, snow); px(c - 1, base - th + 2, 3, 1, snow) }
+        }
+    }
+
+    private func cottage(_ cx: Int, _ g: Int, L: Look, dim: Double, px: (Int, Int, Int, Int, Color) -> Void,
+                         glow: (Int, Int, CGFloat, RGB, Double) -> Void) {
+        let wall = RGB(0.80, 0.64, 0.46).scaled(dim), roof = RGB(0.58, 0.25, 0.22).scaled(dim)
+        let wood = RGB(0.38, 0.25, 0.18).scaled(dim), stone = RGB(0.50, 0.50, 0.55).scaled(dim)
+        let warm = RGB(1.0, 0.80, 0.40)
+        let working = mood == .thinking, waiting = mood == .waiting
+        let lit = working || waiting || L.light < 0.6
+        // Chimney, then smoke while Claude works.
+        px(cx + 2, g - 12, 2, 4, stone.color)
+        if working {
+            for k in 0..<5 {
+                let a = 0.55 - Double(k) * 0.1
+                px(cx + 2 + (k % 2), g - 14 - k * 2, 2 - k / 3, 1, RGB(0.85, 0.85, 0.9).color(a))
+            }
+        }
+        // House.
+        px(cx - 5, g - 6, 10, 6, wall.color)
+        px(cx - 5, g - 1, 10, 1, wall.scaled(0.8).color)
+        for k in 0..<5 { px(cx - 6 + k, g - 7 - k, 12 - 2 * k, 1, (k == 0 ? roof.scaled(0.8) : roof).color) }
+        if season == .winter { for k in 2..<5 { px(cx - 6 + k, g - 7 - k, 12 - 2 * k, 1, RGB(0.95, 0.97, 1).scaled(dim).color) } }
+        px(cx + 1, g - 4, 2, 4, wood.color)
+        if lit { glow(cx - 3, g - 4, 4 * 4.5, warm, 0.45) }
+        px(cx - 4, g - 5, 3, 2, lit ? warm.color : RGB(0.25, 0.32, 0.42).scaled(dim).color)
+        px(cx - 3, g - 5, 1, 2, wood.color(0.6))
+        // A lantern on a post when Claude needs you.
+        if waiting {
+            px(cx - 9, g - 8, 1, 8, wood.color)
+            glow(cx - 9, g - 9, 4 * 6, RGB(1.0, 0.60, 0.25), 0.65)
+            px(cx - 10, g - 10, 3, 2, RGB(1.0, 0.70, 0.30).color)
+        }
+        // A flag when it's done.
+        if mood == .done {
+            px(cx + 7, g - 10, 1, 10, wood.color)
+            px(cx + 8, g - 10, 4, 2, RGB(0.30, 0.75, 0.40).color)
+            px(cx + 8, g - 8, 2, 1, RGB(0.30, 0.75, 0.40).color)
+        }
+    }
+}

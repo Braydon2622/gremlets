@@ -54,6 +54,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var sessions: [Session]
     /// Claude tasks finished since midnight on the Mac.
     public var doneToday: Int
+    /// Whether the Mac has its push key (nil from older Macs), so the phone can explain a test alert that never came.
+    public var pushReady: Bool?
 
     public init(at: Double, gremlets: [Gremlet], sessions: [Session], doneToday: Int) {
         self.at = at
@@ -64,7 +66,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
 
     /// The same picture, ignoring when it was made (so the Mac only posts when something visible changed).
     public func sameScene(as o: WidgetSnapshot) -> Bool {
-        gremlets == o.gremlets && sessions == o.sessions && doneToday == o.doneToday
+        gremlets == o.gremlets && sessions == o.sessions && doneToday == o.doneToday && pushReady == o.pushReady
     }
 
     public func isStale(now: Double) -> Bool { now - at > Self.staleAfter }

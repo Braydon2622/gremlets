@@ -33,7 +33,13 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public struct Session: Codable, Equatable, Sendable {
         public var project: String
         public var state: TerrariumStatus.State
-        public init(project: String, state: TerrariumStatus.State) { self.project = project; self.state = state }
+        /// The board's short id ("s3"), so a tap on the widget can name the session. Nil in notes from older Macs.
+        public var id: String?
+        /// When it entered this state (Unix seconds), for the widget's live timers.
+        public var since: Double?
+        public init(project: String, state: TerrariumStatus.State, id: String? = nil, since: Double? = nil) {
+            self.project = project; self.state = state; self.id = id; self.since = since
+        }
     }
 
     /// A note older than this means the Mac stopped posting (asleep, quit, offline).

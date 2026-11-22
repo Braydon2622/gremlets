@@ -34,3 +34,22 @@ Mac goes quiet for 40 minutes the Gremlets curl up asleep.
 - New or changed art: `ios/scripts/sync-sprites.sh`.
 - Added or removed a Swift file under `ios/`: `python3 ios/scripts/make-project.py` rewrites the project file.
 - New app icon: `swift ios/scripts/make-icon.swift Species/<id>/sheet.png ios/GremletsApp/Assets.xcassets/AppIcon.appiconset/icon-1024.png`.
+
+## Alerts, the Live Activity and instant widget updates
+
+The Mac pushes to the phone itself, straight to Apple, signed with the developer's APNs key
+(`Sources/Gremlets/PushLink.swift`). No server of ours is involved.
+
+- **Alerts:** "Claude needs you" (time-sensitive) and "Claude is done", with a **Show on Mac** action. By default
+  they only go out when the Mac has been idle for two minutes; the Gremlets menu → iPhone Widget can change that.
+- **Live Activity** (`GremletsWidget/ClaudeLiveActivity.swift`): the Mac starts it with a push-to-start token when
+  Claude starts working, updates it on every change, and ends it when everything's done.
+- **Widget:** after posting a note, the Mac sends the widget a `content-changed` push (iOS 26 widget push), so it
+  redraws within seconds.
+
+The phone sends its tokens (device, push-to-start, activity, widget) and its taps back as sealed `PhoneNote`s on
+the room's `gremlets-phone-<room>` ntfy channel; the Mac checks it every 8 seconds.
+
+The key lives at `~/Library/Application Support/Gremlets/Push/AuthKey_<KEYID>.p8` (team ID from `team.txt` there,
+default 3X47URKK6N). Without it everything else works; the phone just isn't buzzed. Builds from Xcode get pushes
+from Apple's sandbox; the Mac works out which environment a token belongs to by itself.

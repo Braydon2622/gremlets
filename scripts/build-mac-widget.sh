@@ -10,15 +10,15 @@ ARCHS="arm64"; [[ "${2:-}" == "--universal" ]] && ARCHS="arm64 x86_64"
 MIN=14.0   # desktop widgets arrived in macOS 14 Sonoma; on macOS 13 Gremlets runs as before, without one
 W=".build-macwidget"
 rm -rf "$W"; mkdir -p "$W"
-# The widget's tap buttons (poke a Gremlet, drop a berry) are App Intents. macOS only runs them if the widget carries
+# The widget's Show on Mac buttons are App Intents. macOS only runs them if the widget carries
 # Metadata.appintents, which Xcode's appintentsmetadataprocessor writes. With Xcode installed, build with its toolchain
-# and write that file; with only the Command Line Tools the widget still builds and moves, but taps just open Gremlets.
+# and write that file; with only the Command Line Tools the widget still builds, but its buttons just open Gremlets.
 XCODE=/Applications/Xcode.app/Contents/Developer
 if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "$XCODE" ]; then export DEVELOPER_DIR="$XCODE"; fi
 PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
 PROTOCOLS='["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_IntentValueRepresentable"]'
 echo "$PROTOCOLS" > "$W/protocols.json"
-SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/Playground.swift)
+SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ShowOnMac.swift)
 
 BINS=()
 for a in $ARCHS; do

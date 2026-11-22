@@ -71,7 +71,7 @@ def target(name, src_groups, resources, product, product_type, pkgdep, info, ent
     obj(pf, '{isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (%s); runOnlyForDeploymentPostprocessing = 0; }' % bf("fw"))
     common = {
         "CODE_SIGN_STYLE": "Automatic", "CODE_SIGN_ENTITLEMENTS": ents, "DEVELOPMENT_TEAM": f'"{TEAM}"',
-        "INFOPLIST_FILE": info, "GENERATE_INFOPLIST_FILE": "YES", "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+        "INFOPLIST_FILE": info, "GENERATE_INFOPLIST_FILE": "YES", "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
         "MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "1", "PRODUCT_BUNDLE_IDENTIFIER": bundle_id,
         "PRODUCT_NAME": '"$(TARGET_NAME)"', "SDKROOT": "iphoneos", "SWIFT_VERSION": "5.0", "TARGETED_DEVICE_FAMILY": '"1,2"',
         "SWIFT_EMIT_LOC_STRINGS": "YES", "INFOPLIST_KEY_CFBundleDisplayName": "Gremlets",
@@ -117,7 +117,7 @@ pcfgs = []
 for c in ("Debug", "Release"):
     ci = uid("pcfg", c)
     s = {"ALWAYS_SEARCH_USER_PATHS": "NO", "CLANG_ENABLE_MODULES": "YES", "ENABLE_STRICT_OBJC_MSGSEND": "YES",
-         "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GCC_C_LANGUAGE_STANDARD": "gnu17", "IPHONEOS_DEPLOYMENT_TARGET": "17.0",
+         "ENABLE_USER_SCRIPT_SANDBOXING": "YES", "GCC_C_LANGUAGE_STANDARD": "gnu17", "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
          "SDKROOT": "iphoneos", "SWIFT_COMPILATION_MODE": "wholemodule" if c == "Release" else "singlefile",
          "SWIFT_OPTIMIZATION_LEVEL": '"-O"' if c == "Release" else '"-Onone"',
          "DEBUG_INFORMATION_FORMAT": '"dwarf-with-dsym"' if c == "Release" else "dwarf",

@@ -8,13 +8,13 @@ import GremletsCore
 struct GremletsWidgetBundle: WidgetBundle {
     var body: some Widget {
         GremletsWidget()
+        ClaudeLiveActivity()
     }
 }
 
 struct GremletsEntry: TimelineEntry {
     let date: Date
     let state: SceneState
-    var play = Play()
 }
 
 struct GremletsProvider: TimelineProvider {
@@ -39,12 +39,20 @@ struct GremletsProvider: TimelineProvider {
             let now = Date()
             let pairing = WidgetStore.pairing
             let snap = await WidgetStore.fetch()
-            let play = PlayStore.play
-            // One picture now and one a minute for the next half hour (each with everyone in a new spot), plus the
-            // moments a poke or a berry runs out. Going stale (Mac quiet) and the sky's hour fall out of the same dates.
-            let entries = ([now] + Wander.moments(after: now, play: play)).sorted().map { d in
-                GremletsEntry(date: d, state: SceneState(pairing: pairing, snapshot: snap, now: d), play: play)
+            var entries = [GremletsEntry(date: now, state: SceneState(pairing: pairing, snapshot: snap, now: now))]
+            // If the Mac goes quiet before the next refresh, tuck the Gremlets in on time.
+            if let s = snap {
+                let stale = Date(timeIntervalSince1970: s.at + WidgetSnapshot.staleAfter + 1)
+                if stale > now && stale < now.addingTimeInterval(60 * 60) {
+                    entries.append(GremletsEntry(date: stale, state: SceneState(pairing: pairing, snapshot: snap, now: stale)))
+                }
             }
+            // The sky changes with the hour: redraw on the hour so dawn / day / dusk / night line up.
+            let nextHour = Calendar.current.nextDate(after: now, matching: DateComponents(minute: 0), matchingPolicy: .nextTime) ?? now.addingTimeInterval(3600)
+            if nextHour < now.addingTimeInterval(60 * 60) {
+                entries.append(GremletsEntry(date: nextHour, state: SceneState(pairing: pairing, snapshot: snap, now: nextHour)))
+            }
+            entries.sort { $0.date < $1.date }
             // Ask to come back in 15 minutes (iOS decides how often it really can; pairing reloads right away).
             completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(pairing == nil ? 6 * 3600 : 15 * 60))))
         }
@@ -58,13 +66,13 @@ struct GremletsWidgetView: View {
     var body: some View {
         Group {
             switch family {
-            case .systemSmall: SmallScene(state: entry.state, date: entry.date, play: entry.play)
-            case .systemMedium: MediumScene(state: entry.state, date: entry.date, play: entry.play)
-            case .systemLarge, .systemExtraLarge: LargeScene(state: entry.state, date: entry.date, play: entry.play)
+            case .systemSmall: SmallScene(state: entry.state, date: entry.date)
+            case .systemMedium: MediumScene(state: entry.state, date: entry.date)
+            case .systemLarge, .systemExtraLarge: LargeScene(state: entry.state, date: entry.date)
             case .accessoryCircular: CircularScene(state: entry.state)
             case .accessoryRectangular: RectangularScene(state: entry.state)
             case .accessoryInline: InlineScene(state: entry.state)
-            @unknown default: SmallScene(state: entry.state, date: entry.date, play: entry.play)
+            @unknown default: SmallScene(state: entry.state, date: entry.date)
             }
         }
         .containerBackground(for: .widget) {
@@ -83,10 +91,11 @@ struct GremletsWidget: Widget {
             GremletsWidgetView(entry: entry)
         }
         .configurationDisplayName("Gremlets")
-        .description("Your Gremlets wander around. Tap one to poke it, or tap the berry to feed them.")
+        .description("What Claude is doing on your Mac, with live timers. Tap the Mac button to bring a session forward.")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
         .contentMarginsDisabled()
+        .pushHandler(GremletsPushHandler.self)
     }
 }
 

@@ -8,4 +8,6 @@ public enum MacWidget {
     /// The widget's kind, for WidgetCenter reloads.
     public static let kind = "GremletsMacWidget"
     public static let file = "widget-snapshot.json"
+    /// The desktop widget's "show me this session" tap: `{"session": "s3", "at": <unix seconds>}`.
+    public static let showFile = "show-session.json"
 }

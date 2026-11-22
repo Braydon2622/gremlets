@@ -18,6 +18,8 @@ public struct TerrariumStatus: Codable, Equatable, Sendable {
         public var id: String
         public var project: String
         public var state: State
+        /// When it entered this state (Unix seconds). Not in the Terrarium's note (`json()`), only for the phone.
+        public var since: Double?
     }
     public struct Event: Codable, Equatable, Sendable {
         public var project: String
@@ -92,12 +94,16 @@ public final class TerrariumBoard {
         return !gone.isEmpty
     }
 
+    /// The short id the phone knows a session by, and back.
+    public func id(forKey key: String) -> String? { live[key]?.id }
+    public func key(forID id: String) -> String? { live.first { $0.value.id == id }?.key }
+
     public func name(_ project: String, showNames: Bool) -> String {
         showNames ? String(project.prefix(32)) : "Project \(aliases[project] ?? 1)"
     }
 
     public func snapshot(showNames: Bool) -> TerrariumStatus {
-        TerrariumStatus(sessions: order.compactMap { live[$0] }.map { .init(id: $0.id, project: name($0.project, showNames: showNames), state: $0.state) },
+        TerrariumStatus(sessions: order.compactMap { live[$0] }.map { .init(id: $0.id, project: name($0.project, showNames: showNames), state: $0.state, since: $0.since) },
                         recent: recent.map { .init(project: name($0.project, showNames: showNames), state: $0.state, at: $0.at) })
     }
 }

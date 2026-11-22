@@ -1,0 +1,291 @@
+import AppKit
+import CryptoKit
+import GremletsCore
+
+/// Pushes to the paired iPhone, straight from this Mac to Apple (no server of ours in between): alerts when Claude
+/// needs you or finishes, the Live Activity on the Lock Screen and in the Dynamic Island while Claude works, and a
+/// nudge that makes the Home Screen widget redraw now instead of in 15 minutes.
+///
+/// Apple only takes pushes signed with the developer's push key (an APNs `.p8` key from developer.apple.com). It
+/// lives in ~/Library/Application Support/Gremlets/Push/ and never leaves this Mac; without it everything else in
+/// Gremlets works as before and the phone just isn't buzzed.
+///
+/// The phone's tokens (where to send) come back through the pairing's sealed ntfy channel (`PhoneNote`).
+final class PushLink {
+    static let appID = "com.braydonhart.gremlets.ios"
+    static let defaultTeam = "3X47URKK6N"
+    static var folder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Gremlets/Push")
+    }
+
+    /// Tells the app to bring a session's window forward ("Show on Mac" on the phone), or to say something.
+    var onShowSession: (String) -> Void = { _ in }
+    var onChange: () -> Void = {}
+
+    private let d = UserDefaults.standard
+    private var pairing: () -> WidgetPairing?
+    private var timer: Timer?
+    private var polling = false
+
+    init(pairing: @escaping () -> WidgetPairing?) {
+        self.pairing = pairing
+        timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in self?.poll() }
+        timer?.tolerance = 2
+        poll()
+    }
+
+    // MARK: Settings and status
+
+    /// Buzz the phone even while you're using this Mac (off: only when the Mac has been idle a couple of minutes).
+    var alertsWhileHere: Bool {
+        get { d.bool(forKey: "push.alertsWhileHere") }
+        set { d.set(newValue, forKey: "push.alertsWhileHere") }
+    }
+    /// Alerts for finished tasks too (waiting-for-you alerts are always on).
+    var doneAlerts: Bool {
+        get { d.object(forKey: "push.doneAlerts") as? Bool ?? true }
+        set { d.set(newValue, forKey: "push.doneAlerts") }
+    }
+
+    var hasKey: Bool { signer() != nil }
+    var phoneKnown: Bool { deviceToken != nil }
+    var lastError: String? { d.string(forKey: "push.lastError") }
+
+    private var deviceToken: String? { d.string(forKey: "push.device") }
+    private var startToken: String? { d.string(forKey: "push.start") }
+    private var activityToken: String? { d.string(forKey: "push.activity") }
+    private var widgetToken: String? { d.string(forKey: "push.widget") }
+    /// When the Live Activity we started began (they last at most 8 hours), 0 if none.
+    private var activitySince: Double {
+        get { d.double(forKey: "push.activitySince") }
+        set { d.set(newValue, forKey: "push.activitySince") }
+    }
+
+    func forgetPhone() {
+        for k in ["push.device", "push.start", "push.activity", "push.widget", "push.activitySince", "push.lastID", "push.env"] { d.removeObject(forKey: k) }
+        lastLive = nil
+    }
+
+    // MARK: Claude changed
+
+    private var lastLive: LiveClaude?
+    private var lastAlerted: [String: TerrariumStatus.State] = [:]
+
+    /// A session changed state. `live` is the whole picture after the change; `summary` is Claude's own first line
+    /// for a finished task (only passed when project names are shown).
+    func claudeChanged(session id: String, project: String, state: TerrariumStatus.State?, live: LiveClaude, summary: String?) {
+        guard pairing() != nil, deviceToken != nil || startToken != nil else { return }
+        let away = alertsWhileHere || SystemSignals.idleSeconds() > 120
+        var alert: (title: String, body: String)?
+        if let state, lastAlerted[id] != state {
+            lastAlerted[id] = state
+            switch state {
+            case .waiting: alert = ("Claude needs you", "\(project) is waiting for your answer.")
+            case .done where doneAlerts: alert = ("Claude is done", summary.map { "\(project): \($0)" } ?? "\(project) finished.")
+            default: break
+            }
+        }
+        if state == nil { lastAlerted[id] = nil }
+        if !away { alert = nil }
+
+        updateActivity(live, alert: alert)
+        // With a Live Activity up, its own alert does the buzzing; otherwise a normal notification.
+        if let alert, activityToken == nil || activitySince == 0 {
+            sendAlert(title: alert.title, body: alert.body, session: id, urgent: state == .waiting)
+        }
+    }
+
+    /// The widget's note just went out to ntfy: ask the widget to redraw.
+    func widgetNoteSent() {
+        guard let t = widgetToken else { return }
+        send(token: t, topic: "\(Self.appID).push-type.widgets", type: "widgets", priority: 10,
+             payload: ["aps": ["content-changed": true]])
+    }
+
+    // MARK: Live Activity
+
+    private func updateActivity(_ live: LiveClaude, alert: (title: String, body: String)?) {
+        let now = Date().timeIntervalSince1970
+        if activitySince > 0 && now - activitySince > 7.5 * 3600 { activitySince = 0; d.removeObject(forKey: "push.activity") }
+        defer { lastLive = live }
+        let running = activitySince > 0
+
+        if live.active && !running {
+            // Start one on the phone, from here (push-to-start).
+            guard let t = startToken else { return }
+            activitySince = now
+            d.removeObject(forKey: "push.activity")   // the new one's token arrives from the phone shortly
+            let top = live.top
+            let title = alert?.title ?? (live.headline == .waiting ? "Claude needs you" : "Claude is working")
+            var aps: [String: Any] = [
+                "timestamp": Int(now), "event": "start", "content-state": live.json(),
+                "attributes-type": "ClaudeActivityAttributes", "attributes": ["started": Int(now)],
+                "alert": ["title": title, "body": top?.project ?? "Claude"],
+            ]
+            if alert != nil { aps["sound"] = "default" }
+            send(token: t, topic: "\(Self.appID).push-type.liveactivity", type: "liveactivity", priority: 10, payload: ["aps": aps])
+            return
+        }
+        guard running, let t = activityToken else { return }   // no token yet: the next change carries the state
+        if live == lastLive && alert == nil { return }
+        var aps: [String: Any] = ["timestamp": Int(now), "content-state": live.json()]
+        if live.active {
+            aps["event"] = "update"
+            if let alert { aps["alert"] = ["title": alert.title, "body": alert.body, "sound": "default"] }
+        } else {
+            // Everything's done: leave the summary on the Lock Screen a little while, then go.
+            aps["event"] = "end"
+            aps["dismissal-date"] = Int(now + 20 * 60)
+            if let alert { aps["alert"] = ["title": alert.title, "body": alert.body, "sound": "default"] }
+            activitySince = 0
+        }
+        send(token: t, topic: "\(Self.appID).push-type.liveactivity", type: "liveactivity",
+             priority: alert != nil || !live.active ? 10 : 5, payload: ["aps": aps])
+    }
+
+    /// The phone told us the Live Activity's token: catch it up with the latest state.
+    private func activityTokenArrived() {
+        guard let live = lastLive, activitySince > 0, let t = activityToken else { return }
+        let now = Date().timeIntervalSince1970
+        send(token: t, topic: "\(Self.appID).push-type.liveactivity", type: "liveactivity", priority: 5,
+             payload: ["aps": ["timestamp": Int(now), "event": live.active ? "update" : "end", "content-state": live.json()]])
+        if !live.active { activitySince = 0 }
+    }
+
+    // MARK: Alerts
+
+    func sendAlert(title: String, body: String, session: String?, urgent: Bool) {
+        guard let t = deviceToken else { return }
+        var aps: [String: Any] = ["alert": ["title": title, "body": body], "sound": "default", "thread-id": "claude",
+                                  "interruption-level": urgent ? "time-sensitive" : "active"]
+        if session != nil { aps["category"] = "CLAUDE" }
+        var payload: [String: Any] = ["aps": aps]
+        if let session { payload["session"] = session }
+        send(token: t, topic: Self.appID, type: "alert", priority: 10, payload: payload, collapse: session)
+    }
+
+    func sendTest() {
+        sendAlert(title: "Gremlets", body: "Alerts from your Mac are working.", session: nil, urgent: false)
+    }
+
+    // MARK: Phone notes (tokens and taps)
+
+    private func poll() {
+        guard !polling, let p = pairing(), let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)/json?poll=1&since=\(d.string(forKey: "push.lastID") ?? "24h")") else { return }
+        polling = true
+        var req = URLRequest(url: url, timeoutInterval: 15)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.polling = false
+                guard let data, (resp as? HTTPURLResponse)?.statusCode == 200 else { return }
+                let (notes, last) = p.phoneNotes(inPoll: data)
+                if let last { self.d.set(last, forKey: "push.lastID") }
+                for n in notes { self.take(n) }
+            }
+        }.resume()
+    }
+
+    private func take(_ n: PhoneNote) {
+        // Old notes (from before a restart) only update tokens; their taps are stale.
+        let fresh = Date().timeIntervalSince1970 - n.at < 120
+        var changed = false
+        func set(_ v: String?, _ k: String) { if let v, !v.isEmpty, d.string(forKey: k) != v { d.set(v, forKey: k); changed = true } }
+        set(n.device, "push.device"); set(n.start, "push.start"); set(n.widget, "push.widget")
+        let hadActivity = activityToken
+        set(n.activity, "push.activity")
+        if activityToken != hadActivity && activityToken != nil { activityTokenArrived() }
+        if changed { onChange() }
+        guard fresh else { return }
+        switch n.action {
+        case "show": if let s = n.session { onShowSession(s) }
+        case "test": sendTest()
+        case "ended": activitySince = 0; d.removeObject(forKey: "push.activity")
+        default: break
+        }
+    }
+
+    // MARK: Talking to Apple
+
+    private struct Signer { let key: P256.Signing.PrivateKey; let keyID: String; let team: String }
+    private var cachedSigner: (Signer, Date)?
+    private var jwt: (String, Double)?
+
+    /// The push key from the Push folder: `AuthKey_<KEYID>.p8` (the name Apple downloads it with). An optional
+    /// `team.txt` beside it overrides the team ID.
+    private func signer() -> Signer? {
+        let fm = FileManager.default
+        guard let files = try? fm.contentsOfDirectory(at: Self.folder, includingPropertiesForKeys: [.contentModificationDateKey]),
+              let file = files.filter({ $0.lastPathComponent.hasPrefix("AuthKey_") && $0.pathExtension == "p8" })
+                .max(by: { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast) ?? .distantPast
+                           < (try? $1.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate ?? .distantPast) ?? .distantPast })
+        else { return nil }
+        let mod = (try? file.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? .distantPast
+        if let (s, m) = cachedSigner, m == mod { return s }
+        guard let pem = try? String(contentsOf: file, encoding: .utf8),
+              let key = try? P256.Signing.PrivateKey(pemRepresentation: pem) else { return nil }
+        let keyID = String(file.deletingPathExtension().lastPathComponent.dropFirst("AuthKey_".count))
+        let team = (try? String(contentsOf: Self.folder.appendingPathComponent("team.txt"), encoding: .utf8))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? Self.defaultTeam
+        let s = Signer(key: key, keyID: keyID, team: team.isEmpty ? Self.defaultTeam : team)
+        cachedSigner = (s, mod); jwt = nil
+        return s
+    }
+
+    /// Apple wants a fresh token at most every 20 minutes and no older than an hour.
+    private func bearer() -> String? {
+        let now = Date().timeIntervalSince1970
+        if let (t, at) = jwt, now - at < 40 * 60 { return t }
+        guard let s = signer() else { return nil }
+        func b64(_ d: Data) -> String {
+            d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
+        }
+        let header = b64(try! JSONSerialization.data(withJSONObject: ["alg": "ES256", "kid": s.keyID], options: [.sortedKeys]))
+        let claims = b64(try! JSONSerialization.data(withJSONObject: ["iss": s.team, "iat": Int(now)], options: [.sortedKeys]))
+        let input = "\(header).\(claims)"
+        guard let sig = try? s.key.signature(for: Data(input.utf8)) else { return nil }
+        let t = "\(input).\(b64(sig.rawRepresentation))"
+        jwt = (t, now)
+        return t
+    }
+
+    /// Development builds (from Xcode) get pushes from Apple's sandbox, App Store / TestFlight builds from production.
+    /// We don't know which the phone has, so try the one that worked last, and the other if Apple says "wrong place".
+    private func send(token: String, topic: String, type: String, priority: Int, payload: [String: Any], collapse: String? = nil, retry: Bool = true) {
+        guard let auth = bearer(), let body = try? JSONSerialization.data(withJSONObject: payload) else { return }
+        let env = d.string(forKey: "push.env") ?? "sandbox"
+        let host = env == "production" ? "api.push.apple.com" : "api.sandbox.push.apple.com"
+        guard let url = URL(string: "https://\(host)/3/device/\(token)") else { return }
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.httpMethod = "POST"
+        req.httpBody = body
+        req.setValue("bearer \(auth)", forHTTPHeaderField: "authorization")
+        req.setValue(topic, forHTTPHeaderField: "apns-topic")
+        req.setValue(type, forHTTPHeaderField: "apns-push-type")
+        req.setValue(String(priority), forHTTPHeaderField: "apns-priority")
+        if let collapse { req.setValue(String(collapse.prefix(64)), forHTTPHeaderField: "apns-collapse-id") }
+        URLSession.shared.dataTask(with: req) { [weak self] data, resp, err in
+            let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
+            let reason = data.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }?["reason"] as? String
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if code == 200 { self.d.removeObject(forKey: "push.lastError"); return }
+                if retry && code == 400 && reason == "BadDeviceToken" {
+                    self.d.set(env == "production" ? "sandbox" : "production", forKey: "push.env")
+                    self.send(token: token, topic: topic, type: type, priority: priority, payload: payload, collapse: collapse, retry: false)
+                    return
+                }
+                if code == 403 && (reason == "ExpiredProviderToken" || reason == "InvalidProviderToken") { self.jwt = nil }
+                if code == 410 || reason == "BadDeviceToken" || reason == "Unregistered" {
+                    // That token is dead (app reinstalled, Live Activity gone): stop using it.
+                    for k in ["push.device", "push.start", "push.activity", "push.widget"] where self.d.string(forKey: k) == token { self.d.removeObject(forKey: k) }
+                    if type == "liveactivity" { self.activitySince = 0 }
+                }
+                let msg = "\(type): \(reason ?? err?.localizedDescription ?? "HTTP \(code)")"
+                self.d.set(msg, forKey: "push.lastError")
+                NSLog("Gremlets push failed: %@", msg)
+            }
+        }.resume()
+    }
+}

@@ -11,7 +11,7 @@ struct ContentView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     WidgetPreview(state: model.pairing == nil ? .live(.sample) : model.state)
-                    if model.pairing == nil { pairSection } else { pairedSection }
+                    if model.pairing == nil { pairSection } else { pairedSection; alertsSection }
                     if let m = model.message {
                         Text(m).font(.footnote).foregroundStyle(.secondary)
                     }
@@ -64,6 +64,27 @@ struct ContentView: View {
         }
     }
 
+    private var alertsSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Alerts").font(.headline)
+            switch model.alerts {
+            case .authorized, .provisional, .ephemeral:
+                Text("Your iPhone buzzes when Claude needs you or finishes, and Claude's progress shows on the Lock Screen and in the Dynamic Island while it works. Tap **Show on Mac** to bring that session's window forward.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Send a Test Alert") { model.sendTest() }.buttonStyle(.bordered)
+            case .denied:
+                Text("Notifications are off for Gremlets, so it can't tell you when Claude needs you.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button("Open Settings") {
+                    if let url = URL(string: UIApplication.openNotificationSettingsURLString) { UIApplication.shared.open(url) }
+                }
+                .buttonStyle(.borderedProminent)
+            default:
+                Button("Turn On Alerts") { Task { await model.turnOnAlerts() } }.buttonStyle(.borderedProminent)
+            }
+        }
+    }
+
     private var statusLine: String {
         guard let s = model.snapshot else { return "Paired · waiting for the Mac" }
         return "Paired · updated \(SceneState.ago(s.at))"
@@ -72,7 +93,7 @@ struct ContentView: View {
     private var howTo: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Add the widget").font(.headline)
-            Text("Touch and hold the Home Screen or Lock Screen, tap **Edit**, then **Add Widget**, and pick **Gremlets**. iOS refreshes widgets every 15 minutes or so; open this app to refresh now.")
+            Text("Touch and hold the Home Screen or Lock Screen, tap **Edit**, then **Add Widget**, and pick **Gremlets**. Your Mac updates it within seconds of a change.")
                 .font(.subheadline).foregroundStyle(.secondary)
             Text("Notes come through ntfy.sh, a free public relay, sealed with a key that only your Mac and this iPhone have. Project names appear only if you turn on Show Project Names on the Mac.")
                 .font(.footnote).foregroundStyle(.tertiary)

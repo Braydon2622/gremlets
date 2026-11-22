@@ -61,6 +61,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let widget = WidgetLink()
     /// The Mac desktop widget (macwidget/, MacWidgetFeed.swift): no pairing, it lives on this Mac.
     private let macWidget = MacWidgetFeed()
+    /// Pushes to the paired iPhone: alerts, the Live Activity and widget redraws (PushLink.swift).
+    private lazy var push: PushLink = {
+        let p = PushLink(pairing: { [weak self] in self?.widget.pairing })
+        p.onShowSession = { [weak self] id in self?.showSession(id: id) }
+        p.onChange = { [weak self] in self?.rebuildMenu() }
+        return p
+    }()
     private let bridge = ScreenBridge()
     private let sense = ScreenSense()
     private var compactPreviewUntil: CFTimeInterval = 0
@@ -127,11 +134,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// A Claude session changed state: the Terrarium hears about it (and the Back Office's Workshop).
     private func claudeState(session: String, project: String, state: TerrariumStatus.State?) {
         let now = Date().timeIntervalSince1970
+        let shortID = terrariumBoard.id(forKey: session)
         if terrariumBoard.record(session: session, project: project, state: state, at: now) {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
             if state == .done { widget.countDone() }
             offerWidgets(claude: true)
+            if widget.isPaired {
+                push.claudeChanged(session: shortID ?? terrariumBoard.id(forKey: session) ?? session,
+                                   project: terrariumBoard.name(project, showNames: terrariumNames), state: state,
+                                   live: liveClaude(), summary: terrariumNames ? buddy.summaries[session] : nil)
+            }
         }
 #if !PUBLIC_BUILD
         office?.claudeState(session: session, project: project, state: state, at: now)
@@ -143,8 +156,26 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Hands the current picture to both widgets: the Mac one always, the iPhone one while paired.
     private func offerWidgets(claude: Bool = false) {
         let snap = widgetSnapshot()
-        if widget.isPaired { widget.offer(snap, claude: claude) }
+        if widget.isPaired { widget.offer(snap, claude: claude) { [weak self] in self?.push.widgetNoteSent() } }
         macWidget.offer(snap, claude: claude)
+        if let id = macWidget.takeShowRequest() { showSession(id: id) }
+    }
+
+    /// What the Live Activity shows: Claude's sessions with when each entered its state, and the Gremlet on duty.
+    private func liveClaude() -> LiveClaude {
+        let status = terrariumBoard.snapshot(showNames: terrariumNames)
+        let lead = world.creatures.first { $0.job?.kind == .claude }?.species.id ?? world.creatures.first?.species.id ?? "kindlet"
+        let now = Date().timeIntervalSince1970
+        return LiveClaude(sessions: status.sessions.map { .init(id: $0.id, project: $0.project, state: $0.state, since: $0.since ?? now) },
+                          doneToday: widget.doneToday, lead: lead)
+    }
+
+    /// "Show on Mac" from the phone or the desktop widget: bring that Claude session's window to the front.
+    private func showSession(id: String) {
+        guard let key = terrariumBoard.key(forID: id), let cid = buddy.creatureID(session: key),
+              let c = world.creatures.first(where: { $0.id == cid }) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        focusSession(of: c)
     }
 
     /// What the iPhone widget shows: who's out (Claude's helpers first), Claude's sessions, and today's finished tasks.
@@ -153,12 +184,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let status = terrariumBoard.snapshot(showNames: terrariumNames)
         return WidgetSnapshot(at: Date().timeIntervalSince1970,
                               gremlets: out.map { .init(species: $0.species.id, name: $0.species.name, doing: WidgetLink.doing($0)) },
-                              sessions: status.sessions.map { .init(project: $0.project, state: $0.state) },
+                              sessions: status.sessions.map { .init(project: $0.project, state: $0.state, id: $0.id, since: $0.since) },
                               doneToday: widget.doneToday)
     }
 
     @objc private func addWidget() {
-        if !widget.isPaired { widget.pair() }
+        if !widget.isPaired { widget.pair(); push.forgetPhone() }
         offerWidgets(claude: true)
         if let url = URL(string: "http://127.0.0.1:\(ControlServer.defaultPort)/widget") { NSWorkspace.shared.open(url) }
         rebuildMenu()
@@ -166,8 +197,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func removeWidget() {
         widget.unpair()
+        push.forgetPhone()
         rebuildMenu()
     }
+
+    @objc private func sendTestPush() { push.sendTest() }
+    @objc private func toggleAlertsWhileHere() { push.alertsWhileHere.toggle(); rebuildMenu() }
+    @objc private func toggleDoneAlerts() { push.doneAlerts.toggle(); rebuildMenu() }
 
     @objc private func makeTerrarium() {
         if !bridge.linked || !bridge.sealed { bridge.create(side: bridge.side ?? "right"); updateDoor() }
@@ -827,6 +863,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let wm = NSMenu()
             let code = NSMenuItem(title: "Show Widget Code…", action: #selector(addWidget), keyEquivalent: ""); code.target = self; wm.addItem(code)
             let off = NSMenuItem(title: "Stop Sending to the Widget", action: #selector(removeWidget), keyEquivalent: ""); off.target = self; wm.addItem(off)
+            wm.addItem(.separator())
+            let status = !push.hasKey ? "Alerts: add your push key first" : (push.phoneKnown ? "Alerts: on" : "Alerts: open Gremlets on the iPhone once")
+            wm.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
+            if let e = push.lastError { wm.addItem(NSMenuItem(title: "Last problem: \(e)", action: nil, keyEquivalent: "")) }
+            let test = NSMenuItem(title: "Send a Test Alert", action: push.hasKey && push.phoneKnown ? #selector(sendTestPush) : nil, keyEquivalent: "")
+            test.target = self; wm.addItem(test)
+            let here = NSMenuItem(title: "Alert Me Even When I'm at the Mac", action: #selector(toggleAlertsWhileHere), keyEquivalent: "")
+            here.target = self; here.state = push.alertsWhileHere ? .on : .off
+            here.toolTip = "Off: the iPhone only buzzes when this Mac has been idle for two minutes."
+            wm.addItem(here)
+            let done = NSMenuItem(title: "Alert When Claude Finishes", action: #selector(toggleDoneAlerts), keyEquivalent: "")
+            done.target = self; done.state = push.doneAlerts ? .on : .off
+            wm.addItem(done)
             w.submenu = wm
             menu.addItem(w)
         } else {

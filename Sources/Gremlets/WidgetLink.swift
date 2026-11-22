@@ -68,7 +68,7 @@ final class WidgetLink {
     /// Posts `snap` if it shows something new, or the heartbeat is due. A Claude change (`claude`) goes out after
     /// 30 seconds instead of 10 minutes, so "Claude needs you" reaches the phone on its next redraw. Anything held
     /// back goes out on a later call (the app offers a snapshot every second).
-    func offer(_ snap: WidgetSnapshot, claude: Bool = false) {
+    func offer(_ snap: WidgetSnapshot, claude: Bool = false, sent: @escaping () -> Void = {}) {
         guard let pairing else { return }
         let now = snap.at
         let claudeChanged = lastSent.map { snap.sessions != $0.sessions || snap.doneToday != $0.doneToday } ?? true
@@ -84,7 +84,9 @@ final class WidgetLink {
         req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         // Keep the note in ntfy's cache, but never push it anywhere (the widget polls).
         req.setValue("no", forHTTPHeaderField: "X-Firebase")
-        URLSession.shared.dataTask(with: req).resume()
+        URLSession.shared.dataTask(with: req) { _, resp, _ in
+            if (resp as? HTTPURLResponse)?.statusCode == 200 { DispatchQueue.main.async(execute: sent) }
+        }.resume()
     }
 
     // MARK: Pairing page (served on 127.0.0.1 only)

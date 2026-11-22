@@ -26,6 +26,19 @@ final class MacWidgetFeed {
         return dir.appendingPathComponent(MacWidget.file)
     }()
 
+    private var lastShowAt: Double = 0
+
+    /// A "show this session" click on the desktop widget, if there's a new one (the widget writes `MacWidget.showFile`
+    /// into the shared folder; it can't reach other apps' windows itself).
+    func takeShowRequest() -> String? {
+        guard let dir = url?.deletingLastPathComponent(),
+              let d = try? Data(contentsOf: dir.appendingPathComponent(MacWidget.showFile)),
+              let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+              let id = o["session"] as? String, let at = (o["at"] as? NSNumber)?.doubleValue, at > lastShowAt else { return nil }
+        lastShowAt = at
+        return Date().timeIntervalSince1970 - at < 30 ? id : nil
+    }
+
     /// Called with a fresh snapshot whenever the app has one (about once a second, and on every Claude change).
     func offer(_ snap: WidgetSnapshot, claude: Bool = false) {
         let now = snap.at

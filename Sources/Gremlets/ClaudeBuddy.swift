@@ -9,6 +9,8 @@ final class ClaudeBuddy {
     private var lastTabCheck = Date.distantPast
     private var tabLookup: Process?
     private var sessions: [String: Session] = [:]
+    /// Claude's own first words when it finished each session's last task (for the phone's "done" alert).
+    private(set) var summaries: [String: String] = [:]
     private let world: World
     private let overlay: OverlayController
     private var lastCraft: Craft?
@@ -33,6 +35,8 @@ final class ClaudeBuddy {
         let session = String((q["session"] ?? "default").filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(64))
         let project = String((SpeechText.clean(q["project"]) ?? "Claude").prefix(40))
         let pid = q["pid"].flatMap { Int32($0) }
+        if q["event"] == "start" { summaries[session] = nil }
+        if q["event"] == "done", let sum = SpeechText.clean(q["summary"]) { summaries[session] = String(sum.prefix(140)) }
         switch q["event"] ?? "" {
         case "start", "tool": onState(session, project, .thinking)
         case "done": onState(session, project, .done)
@@ -185,6 +189,9 @@ final class ClaudeBuddy {
         tabLookup = p
         do { try p.run() } catch { tabLookup = nil }
     }
+
+    /// The Gremlet working on a session (to bring its window forward from the phone).
+    func creatureID(session: String) -> Int? { sessions[session]?.creatureID }
 
     private func close(_ session: String) {
         if let r = sessionLog.end(session) { onSessionEnded(r, world.bonsaiBook[r.project]) }

@@ -32,7 +32,9 @@ if ($Remove) {
 }
 
 New-Item -ItemType Directory -Force $app, $data, (Join-Path $data 'Push'), (Join-Path $data 'CloudKit') | Out-Null
-foreach ($f in 'gremlets-pc.js', 'gremlets-gate.js', 'hooks.js') { Copy-Item (Join-Path $PSScriptRoot $f) (Join-Path $app $f) -Force }
+foreach ($f in 'gremlets-pc.js', 'gremlets-gate.js', 'hooks.js', 'install.ps1', 'README.md') {
+  if ((Join-Path $PSScriptRoot $f) -eq (Join-Path $app $f)) { continue }   # running the installed copy
+  Copy-Item (Join-Path $PSScriptRoot $f) (Join-Path $app $f) -Force }
 
 if ($Code) {
   $parts = $Code.Trim() -split '-', 2

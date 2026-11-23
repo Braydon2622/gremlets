@@ -18,13 +18,17 @@ public struct PhoneNote: Codable, Equatable, Sendable {
     public var widget: String?
     /// "show" (bring that session's window forward on the Mac), "test" (send me a test alert) or "ended" (the Live
     /// Activity was swiped away).
+    /// Also, for the remote desk (RemoteDesk.swift): "allow", "always", "deny", "reply" (with `text`), "stop", "keep"
+    /// answer the ask `ask`; "queue" gives Claude a task (`text`) for `session`, or whichever session stops first.
     public var action: String?
     public var session: String?
+    public var ask: String?
+    public var text: String?
 
     public init(at: Double, device: String? = nil, start: String? = nil, activity: String? = nil, widget: String? = nil,
-                action: String? = nil, session: String? = nil) {
+                action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil) {
         self.at = at; self.device = device; self.start = start; self.activity = activity; self.widget = widget
-        self.action = action; self.session = session
+        self.action = action; self.session = session; self.ask = ask; self.text = text
     }
 
     public static func decode(_ data: Data) -> PhoneNote? {
@@ -42,9 +46,12 @@ public struct LiveClaude: Codable, Hashable, Sendable {
         public var state: TerrariumStatus.State
         /// When it entered this state, so the phone can show a live "for 4:12" timer.
         public var since: Double
-        public init(id: String, project: String, state: TerrariumStatus.State, since: Double) {
-            self.id = id; self.project = project; self.state = state; self.since = since
+        /// "job" for a command under `gremlet watch` (running = thinking, failed = waiting, finished = done).
+        public var kind: String?
+        public init(id: String, project: String, state: TerrariumStatus.State, since: Double, kind: String? = nil) {
+            self.id = id; self.project = project; self.state = state; self.since = since; self.kind = kind
         }
+        public var isJob: Bool { kind == "job" }
     }
     public var sessions: [Item]
     public var doneToday: Int
@@ -73,7 +80,11 @@ public struct LiveClaude: Codable, Hashable, Sendable {
     public var active: Bool { sessions.contains { $0.state != .done } }
 
     public func json() -> [String: Any] {
-        ["sessions": sessions.map { ["id": $0.id, "project": $0.project, "state": $0.state.rawValue, "since": ($0.since * 10).rounded() / 10] },
+        ["sessions": sessions.map { s -> [String: Any] in
+            var o: [String: Any] = ["id": s.id, "project": s.project, "state": s.state.rawValue, "since": (s.since * 10).rounded() / 10]
+            if let k = s.kind { o["kind"] = k }
+            return o
+         },
          "doneToday": doneToday, "lead": lead]
     }
 }

@@ -1,0 +1,400 @@
+import Foundation
+
+// MARK: - The remote desk: Claude's questions, your answers, queued tasks and long jobs, between the Mac and the iPhone.
+//
+// While you're away from the Mac, Claude Code's hooks (scripts/gremlet-phone-gate) hand the moments that need you to
+// the Gremlets app instead of showing them in the terminal: a permission prompt, a question when Claude stops, a
+// multiple-choice question. The app sends them to the phone as alerts with buttons, and the answer comes back through
+// the pairing's sealed channel (`PhoneNote`). The moment you touch the Mac again, anything still open goes back to the
+// terminal as usual.
+//
+// The Mac also posts a sealed `DeskNote` (beside the widget's snapshot, on the same channel) so the app can list what's
+// open, what's queued, the jobs running under `gremlet watch`, the overnight report and how much of Claude's usage
+// limit is left.
+
+/// One thing waiting on you.
+public struct DeskAsk: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable {
+        /// Claude wants to use a tool (run a command, edit a file...): Allow / Deny (/ Always allow).
+        case permission
+        /// Claude stopped; you can reply and it carries on.
+        case question
+        /// Claude asked a multiple-choice question (AskUserQuestion): pick an option or type an answer.
+        case choice
+        /// Claude seems stuck in a loop: Stop / Let it run.
+        case stuck
+    }
+    public var id: String
+    /// The board's short session id ("s3").
+    public var session: String
+    public var project: String
+    public var kind: Kind
+    /// A short line: "Run a command", "Edit a file", "Claude is done".
+    public var title: String
+    /// What exactly: the command, the file, Claude's question.
+    public var detail: String?
+    /// For `.choice`: the option labels, in order.
+    public var options: [String]?
+    /// For `.permission`: Claude Code offered an "always allow" rule for this.
+    public var canAlways: Bool?
+    public var at: Double
+
+    public init(id: String, session: String, project: String, kind: Kind, title: String, detail: String? = nil,
+                options: [String]? = nil, canAlways: Bool? = nil, at: Double) {
+        self.id = id; self.session = session; self.project = project; self.kind = kind; self.title = title
+        self.detail = detail; self.options = options; self.canAlways = canAlways; self.at = at
+    }
+
+    /// The alert's category on the phone (which buttons it has).
+    public var category: String {
+        switch kind {
+        case .permission: canAlways == true ? "APPROVE_ALWAYS" : "APPROVE"
+        case .question, .choice: "REPLY"
+        case .stuck: "STUCK"
+        }
+    }
+
+    public static func newID() -> String {
+        let a = Array("abcdefghijkmnpqrstuvwxyz23456789")
+        var rng = SystemRandomNumberGenerator()
+        return String((0..<10).map { _ in a[Int(rng.next() % UInt64(a.count))] })
+    }
+}
+
+/// How the phone (or the Mac itself) settled an ask.
+public enum DeskAnswer: Equatable, Sendable {
+    case allow, always, deny
+    case reply(String)
+    case stop, keepGoing
+    /// Hand it back to the terminal (you came back to the Mac, or nobody answered in time).
+    case pass
+
+    /// From a phone note's action and text.
+    public init?(action: String, text: String?) {
+        switch action {
+        case "allow": self = .allow
+        case "always": self = .always
+        case "deny": self = .deny
+        case "reply":
+            guard let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+            self = .reply(String(t.prefix(2000)))
+        case "stop": self = .stop
+        case "keep": self = .keepGoing
+        default: return nil
+        }
+    }
+
+    /// For the hook script: {"state": ..., "text": ...}.
+    public var wire: [String: String] {
+        switch self {
+        case .allow: ["state": "allow"]
+        case .always: ["state": "always"]
+        case .deny: ["state": "deny"]
+        case .reply(let t): ["state": "reply", "text": t]
+        case .stop: ["state": "stop"]
+        case .keepGoing: ["state": "pass"]
+        case .pass: ["state": "pass"]
+        }
+    }
+}
+
+/// A task you typed (or said to Siri) for Claude to do when it next stops.
+public struct DeskQueued: Codable, Equatable, Sendable {
+    public var id: String
+    /// The session it's for, or nil for "whichever stops first".
+    public var session: String?
+    public var text: String
+    public var at: Double
+    public init(id: String, session: String?, text: String, at: Double) { self.id = id; self.session = session; self.text = text; self.at = at }
+}
+
+/// A long command run under `gremlet watch`.
+public struct DeskJob: Codable, Equatable, Sendable {
+    public enum State: String, Codable, Sendable { case running, done, failed }
+    public var id: String
+    public var name: String
+    public var state: State
+    public var started: Double
+    public var ended: Double?
+    /// 0...100, when the command prints a percentage.
+    public var pct: Int?
+    public var code: Int?
+    /// The last lines it printed (failures only), trimmed.
+    public var tail: String?
+    public init(id: String, name: String, state: State, started: Double) { self.id = id; self.name = name; self.state = state; self.started = started }
+
+    public var seconds: Double { (ended ?? Date().timeIntervalSince1970) - started }
+}
+
+/// Claude's plan limits, from the status line (`rate_limits`), for the "you'll hit your limit at 3 PM" warning.
+public struct DeskUsage: Codable, Equatable, Sendable {
+    /// 0...100 of the five-hour window, and when it resets (Unix seconds).
+    public var fiveHour: Double?
+    public var fiveHourResets: Double?
+    public var week: Double?
+    public var weekResets: Double?
+    /// When the five-hour window will run out at the current pace, if before it resets.
+    public var runsOutAt: Double?
+    public var at: Double
+    public init(at: Double) { self.at = at }
+}
+
+/// What happened while you were away overnight, for the morning card.
+public struct DeskOvernight: Codable, Equatable, Sendable {
+    public var day: String
+    public var from: Double
+    public var tasks = 0
+    public var projects: [String] = []
+    public var jobsDone = 0, jobsFailed = 0
+    public var lines: [String] = []
+    public init(day: String, from: Double) { self.day = day; self.from = from }
+
+    public var headline: String {
+        var parts: [String] = []
+        if tasks > 0 {
+            parts.append("\(tasks) task\(tasks == 1 ? "" : "s") done" + (projects.isEmpty ? "" : " in " + DeskText.list(projects)))
+        }
+        if jobsDone > 0 { parts.append("\(jobsDone) job\(jobsDone == 1 ? "" : "s") finished") }
+        if jobsFailed > 0 { parts.append("\(jobsFailed) failed") }
+        return parts.isEmpty ? "A quiet night." : parts.joined(separator: " · ")
+    }
+}
+
+/// The Mac's desk, sealed beside the widget note (type "desk"). Kept small: ntfy caps a note at 4 KB.
+public struct DeskNote: Codable, Equatable, Sendable {
+    public var type = "desk"
+    public var at: Double
+    public var asks: [DeskAsk] = []
+    public var queue: [DeskQueued] = []
+    public var jobs: [DeskJob] = []
+    public var overnight: DeskOvernight?
+    public var usage: DeskUsage?
+    /// Sessions the phone can stop or send a task to right now: short id → project.
+    public var sessions: [String: String] = [:]
+    /// Sessions sitting at a stop the phone can answer (a task sent there starts at once).
+    public var listening: [String] = []
+
+    public init(at: Double) { self.at = at }
+
+    public func sameDesk(as o: DeskNote) -> Bool {
+        asks == o.asks && queue == o.queue && jobs == o.jobs && overnight == o.overnight && usage == o.usage
+            && sessions == o.sessions && listening == o.listening
+    }
+
+    /// Trims to fit a note: fewer asks and jobs, shorter details.
+    public func fitted() -> DeskNote {
+        var n = self
+        n.asks = Array(asks.suffix(4)).map { a in var a = a; a.detail = a.detail.map { DeskText.clip($0, 220) }; return a }
+        n.queue = Array(queue.suffix(4)).map { q in var q = q; q.text = DeskText.clip(q.text, 160); return q }
+        n.jobs = Array(jobs.suffix(4)).map { j in var j = j; j.tail = j.tail.map { DeskText.clip($0, 200) }; return j }
+        n.overnight?.lines = Array((overnight?.lines ?? []).prefix(4)).map { DeskText.clip($0, 90) }
+        return n
+    }
+
+    public static func decode(_ data: Data) -> DeskNote? {
+        guard let n = try? JSONDecoder().decode(DeskNote.self, from: data), n.type == "desk" else { return nil }
+        return n
+    }
+}
+
+extension WidgetPairing {
+    public func seal(_ n: DeskNote) throws -> String {
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return try NoteSeal.seal(try e.encode(n), key: key, room: room)
+    }
+
+    /// The newest desk note in an ntfy poll response.
+    public func latestDesk(inPoll body: Data) -> DeskNote? {
+        guard let text = String(data: body, encoding: .utf8) else { return nil }
+        let key = self.key
+        var best: DeskNote?
+        for line in text.split(whereSeparator: \.isNewline) {
+            guard let d = line.data(using: .utf8),
+                  let msg = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
+                  msg["event"] as? String == "message", let env = msg["message"] as? String,
+                  let plain = NoteSeal.open(env, key: key, room: room),
+                  let n = DeskNote.decode(plain) else { continue }
+            if best == nil || n.at > best!.at { best = n }
+        }
+        return best
+    }
+}
+
+// MARK: - Text
+
+public enum DeskText {
+    public static func clip(_ s: String, _ n: Int) -> String {
+        let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        return t.count <= n ? t : String(t.prefix(n - 1)) + "…"
+    }
+
+    /// "A", "A and B", "A, B and 2 more".
+    public static func list(_ xs: [String]) -> String {
+        switch xs.count {
+        case 0: return ""
+        case 1: return xs[0]
+        case 2: return "\(xs[0]) and \(xs[1])"
+        case 3: return "\(xs[0]), \(xs[1]) and \(xs[2])"
+        default: return "\(xs[0]), \(xs[1]) and \(xs.count - 2) more"
+        }
+    }
+
+    /// "4m 12s", "1h 05m".
+    public static func duration(_ s: Double) -> String {
+        let t = Int(max(0, s))
+        if t < 60 { return "\(t)s" }
+        if t < 3600 { return "\(t / 60)m \(String(format: "%02d", t % 60))s" }
+        return "\(t / 3600)h \(String(format: "%02d", (t % 3600) / 60))m"
+    }
+
+    /// What a permission prompt is for, in a few words, and the one detail that matters (the command, the file).
+    public static func permission(tool: String, input: [String: Any]) -> (title: String, detail: String?) {
+        func s(_ k: String) -> String? { (input[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
+        func file(_ p: String?) -> String? { p.map { ($0 as NSString).lastPathComponent } }
+        switch tool {
+        case "Bash": return ("Run a command", s("command").map { clip($0, 300) })
+        case "Edit", "MultiEdit": return ("Edit \(file(s("file_path")) ?? "a file")", s("file_path"))
+        case "Write": return ("Write \(file(s("file_path")) ?? "a file")", s("file_path"))
+        case "NotebookEdit": return ("Edit a notebook", s("notebook_path"))
+        case "Read": return ("Read \(file(s("file_path")) ?? "a file")", s("file_path"))
+        case "WebFetch": return ("Open a web page", s("url"))
+        case "WebSearch": return ("Search the web", s("query"))
+        case "Glob", "Grep": return ("Search files", s("pattern"))
+        case "Task", "Agent": return ("Start a helper agent", s("description"))
+        case "ExitPlanMode": return ("Start on the plan", s("plan").map { clip($0, 300) })
+        default:
+            if tool.hasPrefix("mcp__") {
+                let parts = tool.components(separatedBy: "__")
+                return ("Use \(parts.count > 1 ? parts[1] : "a tool"): \(parts.count > 2 ? parts[2...].joined(separator: "__") : tool)", nil)
+            }
+            return ("Use \(tool)", nil)
+        }
+    }
+
+    /// The part of Claude's last message worth showing on a Lock Screen: its last paragraph (where a question goes).
+    public static func lastQuestion(_ message: String) -> String {
+        let cleaned = message.replacingOccurrences(of: "```", with: "")
+            .replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+        let paras = cleaned.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        let pick = paras.last(where: { $0.contains("?") }) ?? paras.last ?? ""
+        return clip(pick, 240)
+    }
+
+    /// A reply like "2" picks the second option.
+    public static func choose(_ reply: String, from options: [String]) -> String {
+        let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let n = Int(t), (1...options.count).contains(n) { return options[n - 1] }
+        if let o = options.first(where: { $0.caseInsensitiveCompare(t) == .orderedSame }) { return o }
+        return t
+    }
+
+    /// The last percentage a command printed ("Uploading 42%", "[=====> ] 63 %").
+    public static func percent(in line: String) -> Int? {
+        var best: Int?
+        let chars = Array(line)
+        var i = 0
+        while i < chars.count {
+            if chars[i] == "%" {
+                var j = i - 1
+                while j >= 0 && chars[j] == " " { j -= 1 }
+                let end = j
+                while j >= 0 && (chars[j].isNumber || chars[j] == ".") { j -= 1 }
+                if end > j, let v = Double(String(chars[(j + 1)...end])), v >= 0, v <= 100 { best = Int(v) }
+            }
+            i += 1
+        }
+        return best
+    }
+}
+
+// MARK: - Guards
+
+/// Notices a session going round in circles: many failed tool calls in a short time, with few successes between.
+public struct LoopGuard {
+    public var window: Double = 10 * 60
+    public var minFailures = 6
+    /// After warning about a session, stay quiet about it this long.
+    public var quiet: Double = 30 * 60
+    private var events: [String: [(at: Double, failed: Bool)]] = [:]
+    private var warned: [String: Double] = [:]
+
+    public init() {}
+
+    /// Records a tool call; returns how many failures in the window when it's time to warn.
+    public mutating func record(session: String, failed: Bool, at now: Double) -> Int? {
+        var list = events[session, default: []].filter { now - $0.at <= window }
+        list.append((now, failed))
+        events[session] = list
+        guard failed else { return nil }
+        let fails = list.filter(\.failed).count
+        guard fails >= minFailures, Double(fails) / Double(list.count) >= 0.5 else { return nil }
+        if let w = warned[session], now - w < quiet { return nil }
+        warned[session] = now
+        return fails
+    }
+
+    public mutating func forget(_ session: String) { events[session] = nil; warned[session] = nil }
+}
+
+/// Watches the five-hour usage window and warns once per window when Claude is on course to run out before it resets.
+public struct UsageGuard {
+    private var samples: [(at: Double, pct: Double)] = []
+    private var warnedFor: Double?
+    public init() {}
+
+    /// Takes a reading; returns the projected run-out time (also set on the result) and whether to warn now.
+    public mutating func read(pct: Double, resets: Double?, at now: Double) -> (runsOutAt: Double?, warn: Bool) {
+        if let last = samples.last, pct + 5 < last.pct { samples.removeAll() }   // a new window started
+        samples.append((now, pct))
+        samples = samples.filter { now - $0.at <= 45 * 60 }
+        guard let first = samples.first, now - first.at >= 5 * 60, pct > first.pct else { return (nil, false) }
+        let rate = (pct - first.pct) / (now - first.at)   // percent per second
+        let out = now + (100 - pct) / rate
+        guard let resets, out < resets - 5 * 60 else { return (nil, false) }
+        let warn = pct >= 60 && out - now < 90 * 60 && warnedFor != resets
+        if warn { warnedFor = resets }
+        return (out, warn)
+    }
+}
+
+/// Things that happened, for the overnight report (the Mac keeps two days of them).
+public struct DeskEvent: Codable, Equatable, Sendable {
+    public enum Kind: String, Codable, Sendable { case task, jobDone, jobFailed, asked, answered, queued }
+    public var kind: Kind
+    public var project: String
+    public var text: String?
+    public var at: Double
+    public init(kind: Kind, project: String, text: String? = nil, at: Double) { self.kind = kind; self.project = project; self.text = text; self.at = at }
+}
+
+public enum MorningReport {
+    /// The report hour, and where "overnight" starts (the evening recap covers the day up to 9 PM).
+    public static let hour = 7
+    public static let fromHour = 21
+
+    /// The overnight window ending at `now`: from 9 PM yesterday.
+    public static func window(now: Double, calendar: Calendar = .current) -> Double {
+        let d = Date(timeIntervalSince1970: now)
+        let today9 = calendar.date(bySettingHour: fromHour, minute: 0, second: 0, of: d)!
+        let start = today9 > d ? calendar.date(byAdding: .day, value: -1, to: today9)! : today9
+        return start.timeIntervalSince1970
+    }
+
+    public static func make(events: [DeskEvent], openAsks: Int, now: Double, calendar: Calendar = .current) -> DeskOvernight? {
+        let from = window(now: now, calendar: calendar)
+        let night = events.filter { $0.at >= from && $0.at <= now }
+        guard night.contains(where: { $0.kind == .task || $0.kind == .jobDone || $0.kind == .jobFailed }) || openAsks > 0 else { return nil }
+        var r = DeskOvernight(day: StatsBook.dayKey(now, calendar: calendar), from: from)
+        let tasks = night.filter { $0.kind == .task }
+        r.tasks = tasks.count
+        var seen: [String] = []
+        for t in tasks where !seen.contains(t.project) { seen.append(t.project) }
+        r.projects = seen
+        r.jobsDone = night.filter { $0.kind == .jobDone }.count
+        r.jobsFailed = night.filter { $0.kind == .jobFailed }.count
+        for t in tasks.suffix(3) { r.lines.append(t.text.map { "\(t.project): \($0)" } ?? "\(t.project): done") }
+        for j in night.filter({ $0.kind == .jobFailed }).suffix(2) { r.lines.append("✗ \(j.project)" + (j.text.map { ": \($0)" } ?? "")) }
+        if openAsks > 0 { r.lines.append("\(openAsks) still waiting on you") }
+        return r
+    }
+}

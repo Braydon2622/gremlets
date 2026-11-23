@@ -89,7 +89,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let p = PushLink(pairing: { [weak self] in self?.widget.pairing })
         p.onShowSession = { [weak self] id in self?.showSession(id: id) }
         p.onChange = { [weak self] in self?.rebuildMenu() }
+        p.onDesk = { [weak self] n in self?.desk.phone(n) }
+        p.hasOpenAsk = { [weak self] id in self?.desk.hasOpen(session: id) ?? false }
+        p.fastPoll = { [weak self] in self?.desk.wantsFastPoll ?? false }
         return p
+    }()
+    /// The remote desk: Claude's prompts answered from the iPhone, queued tasks, `gremlet watch` jobs, the overnight
+    /// report and the stuck / usage guards (DeskLink.swift).
+    private lazy var desk: DeskLink = {
+        let k = DeskLink()
+        k.phoneReady = { [weak self] in
+            guard let self else { return false }
+            return self.widget.isPaired && self.push.hasKey && self.push.phoneKnown
+        }
+        k.pairing = { [weak self] in self?.widget.pairing }
+        k.shortID = { [weak self] key in self?.terrariumBoard.id(forKey: key) }
+        k.key = { [weak self] id in self?.terrariumBoard.key(forID: id) }
+        k.projectName = { [weak self] p in self.map { $0.terrariumBoard.name(p, showNames: $0.terrariumNames) } ?? p }
+        k.showDetails = { [weak self] in self?.terrariumNames ?? false }
+        k.doneAlerts = { [weak self] in self?.push.doneAlerts ?? true }
+        k.liveSessions = { [weak self] in self?.buddy.openSessions ?? [:] }
+        k.sendAlert = { [weak self] title, body, category, urgent, extra, collapse in
+            self?.push.sendDesk(title: title, body: body, category: category, urgent: urgent, extra: extra, collapse: collapse)
+        }
+        k.jobsChanged = { [weak self] alert in
+            guard let self else { return }
+            if self.widget.isPaired { self.push.liveChanged(self.liveClaude(), alert: alert) }
+        }
+        k.say = { [weak self] text in
+            guard let self, let id = self.world.say() else { return }
+            self.overlay.handle(self.world.drainEvents())
+            self.overlay.showBubble(text, on: id, seconds: 8)
+        }
+        k.onChange = { [weak self] in self?.rebuildMenu() }
+        return k
     }()
     private let bridge = ScreenBridge()
     private let sense = ScreenSense()
@@ -137,6 +170,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.stats.tool(edit: edit, testPassed: test, at: Date().timeIntervalSince1970)
             self?.saveStats()
         }
+        b.onToolCall = { [weak self] session, project, failed in self?.desk.tool(session: session, project: project, failed: failed) }
+        b.onUsage = { [weak self] q in self?.desk.usage(q) }
+        b.onStart = { [weak self] session in self?.desk.sessionStarted(session) }
         return b
     }()
 
@@ -165,7 +201,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if terrariumBoard.record(session: session, project: project, state: state, at: now) {
             UserDefaults.standard.set(terrariumBoard.aliases, forKey: "terrarium.aliases")
             bridge.sendStatus(terrariumBoard.snapshot(showNames: terrariumNames).json())
-            if state == .done { widget.countDone() }
+            if state == .done { widget.countDone(); desk.taskDone(project: project, summary: buddy.summaries[session]) }
             stats.state(session: session, project: project, state: state, at: now)
             saveStats(force: true)
             offerWidgets(claude: true)
@@ -191,6 +227,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         macWidget.offer(snap, claude: claude)
         if let id = macWidget.takeShowRequest() { showSession(id: id) }
+        desk.tick()
     }
 
     /// What the Live Activity shows: Claude's sessions with when each entered its state, and the Gremlet on duty.
@@ -198,8 +235,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let status = terrariumBoard.snapshot(showNames: terrariumNames)
         let lead = world.creatures.first { $0.job?.kind == .claude }?.species.id ?? world.creatures.first?.species.id ?? "kindlet"
         let now = Date().timeIntervalSince1970
-        return LiveClaude(sessions: status.sessions.map { .init(id: $0.id, project: $0.project, state: $0.state, since: $0.since ?? now) },
-                          doneToday: widget.doneToday, lead: lead)
+        let claude: [LiveClaude.Item] = status.sessions.map { .init(id: $0.id, project: $0.project, state: $0.state, since: $0.since ?? now) }
+        return LiveClaude(sessions: claude + desk.liveItems(), doneToday: widget.doneToday, lead: lead)
     }
 
     /// "Show on Mac" from the phone or the desktop widget: bring that Claude session's window to the front.
@@ -241,6 +278,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleAlertsWhileHere() { push.alertsWhileHere.toggle(); rebuildMenu() }
     @objc private func toggleDoneAlerts() { push.doneAlerts.toggle(); rebuildMenu() }
     @objc private func toggleRecap() { push.recapOn.toggle(); rebuildMenu() }
+    @objc private func toggleDesk() { desk.enabled.toggle(); rebuildMenu() }
+    @objc private func toggleMorning() { desk.morningOn.toggle(); rebuildMenu() }
+    @objc private func toggleGuards() { desk.guardsOn.toggle(); rebuildMenu() }
 
     @objc private func makeTerrarium() {
         if !bridge.linked || !bridge.sealed { bridge.create(side: bridge.side ?? "right"); updateDoor() }
@@ -917,6 +957,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recap.target = self; recap.state = push.recapOn ? .on : .off
             recap.toolTip = "A summary of what Claude did today, sent to the iPhone at 9 PM."
             wm.addItem(recap)
+            wm.addItem(.separator())
+            let remoteStatus = !desk.hookSeen ? "iPhone remote: run 6 Turn On iPhone Remote on this Mac"
+                : (desk.openCount > 0 ? "iPhone remote: \(desk.openCount) waiting on the phone" : "iPhone remote: on")
+            wm.addItem(NSMenuItem(title: remoteStatus, action: nil, keyEquivalent: ""))
+            let remote = NSMenuItem(title: "Answer Claude from the iPhone When I'm Away", action: #selector(toggleDesk), keyEquivalent: "")
+            remote.target = self; remote.state = desk.enabled ? .on : .off
+            remote.toolTip = "After 5 minutes away from the Mac, Claude's permission prompts and questions go to the iPhone. Touch the Mac and they come back here."
+            wm.addItem(remote)
+            let morning = NSMenuItem(title: "Overnight Report at 7 AM", action: #selector(toggleMorning), keyEquivalent: "")
+            morning.target = self; morning.state = desk.morningOn ? .on : .off
+            wm.addItem(morning)
+            let guards = NSMenuItem(title: "Warn When Claude Is Stuck or Near Its Limit", action: #selector(toggleGuards), keyEquivalent: "")
+            guards.target = self; guards.state = desk.guardsOn ? .on : .off
+            wm.addItem(guards)
             w.submenu = wm
             menu.addItem(w)
         } else {
@@ -1829,6 +1883,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard world.startHobbyNearCursor(craft: craft, onWindow: shelf, style: style) else {
                 return (409, #"{"ok":false,"error":"no free Gremlet on the floor or a window"}"#)
             }
+        case "desk/ask":
+            return desk.ask(query["_body"])
+        case "desk/wait":
+            return desk.wait(query)
+        case "job":
+            return desk.job(query, decoded: Self.decoded)
         case "claude":
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "claude.lastSeen")
             world.claudeAround = true

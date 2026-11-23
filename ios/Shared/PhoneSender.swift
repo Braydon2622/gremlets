@@ -21,12 +21,12 @@ enum PhoneSender {
 
     /// Posts a note with every token we have, plus `action` ("show", "test", "ended").
     @discardableResult
-    static func send(action: String? = nil, session: String? = nil) async -> Bool {
+    static func send(action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil) async -> Bool {
         guard let p = WidgetStore.pairing else { return false }
         let now = Date().timeIntervalSince1970
         let n = PhoneNote(at: now, device: d.string(forKey: "phone.device"), start: d.string(forKey: "phone.start"),
                           activity: d.string(forKey: "phone.activity"), widget: d.string(forKey: "phone.widget"),
-                          action: action, session: session)
+                          action: action, session: session, ask: ask, text: text)
         guard let body = try? p.seal(n), let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)") else { return false }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "POST"

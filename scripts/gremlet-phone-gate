@@ -1,0 +1,147 @@
+#!/bin/bash
+# Claude Code hook for the Gremlets remote desk: answer Claude from your iPhone while you're away from the Mac.
+#
+#   PermissionRequest            Claude wants to run something: Allow / Deny / Always allow from the phone.
+#   Stop                         Claude finished or asked something: reply from the notification and it carries on;
+#                                a task you queued on the phone (or with Siri) starts here.
+#   PreToolUse AskUserQuestion   Claude's multiple-choice questions: pick an option from the phone.
+#   PreToolUse (any tool), with the argument "halt"
+#                                "Stop it" on the phone ends the session's turn before its next tool call.
+#
+# While you're at the Mac (or the Gremlets app isn't running, or no iPhone is paired) this does nothing and Claude
+# shows its prompts in the terminal as always. While you're away, the prompt waits here instead; the moment you
+# touch the Mac again it goes back to the terminal. Talks only to the Gremlets app on 127.0.0.1; the app relays to
+# the phone, sealed with the pairing key.
+#
+# Installed by "6 Turn On iPhone Remote.command" (scripts/install-phone-remote).
+PORT="${GREMLETS_PORT:-47920}"
+HALT="$HOME/Library/Application Support/Gremlets/Halt"
+
+if [ "${1:-}" = "halt" ]; then
+  # Runs before every tool call, so it must be instant: nothing to do unless a stop was asked for.
+  [ -d "$HALT" ] && [ -n "$(ls -A "$HALT" 2>/dev/null)" ] || exit 0
+  input="$(cat)"
+  sid="$(printf '%s' "$input" | /usr/bin/python3 -c 'import json,sys
+try: print(json.load(sys.stdin).get("session_id",""))
+except Exception: print("")' 2>/dev/null)"
+  sid="${sid//[^A-Za-z0-9-]/}"
+  if [ -n "$sid" ] && [ -f "$HALT/$sid" ]; then
+    rm -f "$HALT/$sid"
+    printf '%s' '{"continue":false,"stopReason":"Stopped from your iPhone.","hookSpecificOutput":{"hookEventName":"PreToolUse","permissionDecision":"deny","permissionDecisionReason":"The user stopped this session from their iPhone. Stop here and wait for them."}}'
+  fi
+  exit 0
+fi
+
+input="$(cat)"
+printf '%s' "$input" | GREMLETS_PORT="$PORT" GATE_PID="$PPID" /usr/bin/python3 -c '
+import json, os, sys, time, urllib.request
+
+PORT = os.environ.get("GREMLETS_PORT", "47920")
+BASE = f"http://127.0.0.1:{PORT}"
+
+def call(path, body=None, timeout=3):
+    data = json.dumps(body).encode() if body is not None else b""
+    req = urllib.request.Request(BASE + path, data=data, method="POST",
+                                 headers={"X-Gremlets": "1", "Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode() or "{}")
+
+try:
+    d = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+event = d.get("hook_event_name", "")
+tool = d.get("tool_name", "")
+if event not in ("PermissionRequest", "Stop", "PreToolUse"):
+    sys.exit(0)
+if event == "PreToolUse" and tool != "AskUserQuestion":
+    sys.exit(0)
+
+tool_input = d.get("tool_input") or {}
+ask = {
+    "event": event,
+    "session": d.get("session_id", "default"),
+    "project": os.path.basename((d.get("cwd") or "").rstrip("/")) or "Claude",
+    "pid": os.environ.get("GATE_PID", ""),
+    "tool": tool,
+}
+if event == "PermissionRequest":
+    # Only what the phone needs to show: the command, the file, the address. Kept short.
+    keep = {}
+    for k in ("command", "description", "file_path", "notebook_path", "url", "query", "pattern", "plan"):
+        v = tool_input.get(k)
+        if isinstance(v, str) and v:
+            keep[k] = v[:600]
+    ask["input"] = keep
+    ask["always"] = bool(d.get("permission_suggestions"))
+elif event == "Stop":
+    msg = d.get("last_assistant_message") or ""
+    ask["message"] = msg[-1500:]
+    ask["again"] = bool(d.get("stop_hook_active"))
+else:
+    qs = []
+    for q in (tool_input.get("questions") or [])[:2]:
+        if isinstance(q, dict):
+            qs.append({"question": str(q.get("question", ""))[:300],
+                       "options": [str(o.get("label", ""))[:60] for o in (q.get("options") or []) if isinstance(o, dict)][:6]})
+    ask["questions"] = qs
+
+try:
+    r = call("/desk/ask", ask)
+except Exception:
+    sys.exit(0)   # the app isnt running: Claude goes on as usual
+
+def finish(ans):
+    state = ans.get("state", "pass")
+    text = ans.get("text") or ""
+    out = None
+    if event == "PermissionRequest":
+        if state in ("allow", "always"):
+            dec = {"behavior": "allow"}
+            if state == "always" and d.get("permission_suggestions"):
+                dec["updatedPermissions"] = d["permission_suggestions"]
+            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": dec}}
+        elif state == "deny":
+            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
+                "behavior": "deny", "message": "The user said no from their iPhone." + (f" They added: {text}" if text else "")}}}
+        elif state == "stop":
+            out = {"hookSpecificOutput": {"hookEventName": "PermissionRequest", "decision": {
+                "behavior": "deny", "message": "The user stopped this from their iPhone.", "interrupt": True}}}
+    elif event == "Stop":
+        if state == "reply" and text:
+            if ans.get("source") == "queue":
+                reason = "The user queued this next task for you from their iPhone (they are away from the Mac): " + text
+            else:
+                reason = "The user replied from their iPhone (they are away from the Mac): " + text
+            out = {"decision": "block", "reason": reason}
+    else:
+        answers = ans.get("answers")
+        if state == "reply" and isinstance(answers, dict) and answers:
+            new_input = dict(tool_input)
+            new_input["answers"] = answers
+            out = {"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "allow", "updatedInput": new_input}}
+    if out is not None:
+        sys.stdout.write(json.dumps(out))
+    sys.exit(0)
+
+if r.get("state"):
+    finish(r)   # answered at once (a queued task)
+ask_id = r.get("id")
+if not ask_id:
+    sys.exit(0)
+deadline = time.time() + float(r.get("wait", 1800))
+while time.time() < deadline:
+    time.sleep(1.5)
+    try:
+        a = call(f"/desk/wait?id={ask_id}")
+    except Exception:
+        sys.exit(0)
+    if a.get("state", "pending") != "pending":
+        finish(a)
+try:
+    call(f"/desk/wait?id={ask_id}&timeout=1")
+except Exception:
+    pass
+sys.exit(0)
+' 2>/dev/null
+exit 0

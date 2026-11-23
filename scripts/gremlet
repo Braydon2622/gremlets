@@ -63,6 +63,8 @@
 #   gremlet demo [seconds]       play a scripted Claude session on your front window and record it, plus a GIF (Movies/Gremlets)
 #   gremlet grow [tasks]         count Claude tasks toward the grove by hand (default 1)
 #   gremlet run <command...>     run a command, then pass/fail on its exit code (exit code is preserved)
+#   gremlet watch [--name N] <command...>   follow a long job on your iPhone: Lock Screen progress, an alert when
+#                                it ends (with the error lines if it failed); exit code is preserved
 #
 # Talks to the Gremlets app on 127.0.0.1 only. Set GREMLETS_PORT if you changed the port.
 PORT="${GREMLETS_PORT:-47920}"
@@ -176,6 +178,36 @@ except Exception: print("")')"
              plant) call "garden?do=plant&stage=${3:-4}" ;;
              *) call garden ;;
            esac; echo ;;
+  watch)
+    # Run a long command and follow it on the iPhone: progress on the Lock Screen, an alert when it ends (with the
+    # last lines it printed if it failed). The exit code is preserved.
+    shift
+    name=""
+    if [ "${1:-}" = "--name" ]; then name="${2:-}"; shift 2; fi
+    [ $# -gt 0 ] || { echo "usage: gremlet watch [--name \"Build\"] <command...>" >&2; exit 2; }
+    [ -n "$name" ] || name="$(basename "$1")${2:+ $2}${3:+ $3}"
+    id="j$(date +%s)$$"
+    log="$(mktemp -t gremlet-watch)"
+    curl -s -m 2 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=start" --data-urlencode "id=$id" --data-urlencode "name=$name" "${URL}/job" >/dev/null 2>&1 \
+      || echo "gremlet: the Gremlets app isn't running; running without it" >&2
+    (
+      last=""
+      while sleep 5; do
+        line="$(tail -c 600 "$log" 2>/dev/null | tr '\r' '\n' | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)"
+        if [ -n "$line" ] && [ "$line" != "$last" ]; then
+          last="$line"
+          curl -s -m 2 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=progress" --data-urlencode "id=$id" --data-urlencode "line=$line" "${URL}/job" >/dev/null 2>&1
+        fi
+      done
+    ) &
+    mon=$!
+    "$@" 2>&1 | tee "$log"
+    code=${PIPESTATUS[0]}
+    kill "$mon" 2>/dev/null; wait "$mon" 2>/dev/null
+    tail -n 15 "$log" | tr '\r' '\n' | sed $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-200 > "$log.tail"
+    curl -s -m 3 -X POST -H 'X-Gremlets: 1' --data-binary @"$log.tail" "${URL}/job?do=end&id=$id&code=$code" >/dev/null 2>&1
+    rm -f "$log" "$log.tail"
+    exit "$code" ;;
   run)
     shift
     [ $# -gt 0 ] || { echo "usage: gremlet run <command...>" >&2; exit 2; }

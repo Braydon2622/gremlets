@@ -48,6 +48,19 @@ if pct is not None:
         urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:'"$PORT"'/claude?{q}", method="POST", headers={"X-Gremlets": "1"}), timeout=0.5)
     except Exception:
         pass
+# The plan limits (Pro / Max), for the iPhone warning "you will hit your limit around 3 PM" warning: two percentages and
+# their reset times, nothing else.
+rl = d.get("rate_limits") or {}
+fh, wk = rl.get("five_hour") or {}, rl.get("seven_day") or {}
+if isinstance(fh, dict) and isinstance(fh.get("used_percentage"), (int, float)):
+    u = {"event": "usage", "session": d.get("session_id", "default"), "project": project,
+         "five": round(float(fh["used_percentage"]), 1), "fiveResets": int(fh.get("resets_at") or 0)}
+    if isinstance(wk, dict) and isinstance(wk.get("used_percentage"), (int, float)):
+        u["week"] = round(float(wk["used_percentage"]), 1); u["weekResets"] = int(wk.get("resets_at") or 0)
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"http://127.0.0.1:'"$PORT"'/claude?{urllib.parse.urlencode(u)}", method="POST", headers={"X-Gremlets": "1"}), timeout=0.5)
+    except Exception:
+        pass
 bar = ""
 if pct is not None:
     filled = pct // 10

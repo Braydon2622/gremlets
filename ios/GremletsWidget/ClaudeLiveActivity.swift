@@ -65,6 +65,13 @@ struct ClaudeLiveActivity: Widget {
 
 extension LiveClaude {
     var title: String {
+        if sessions.allSatisfy(\.isJob), !sessions.isEmpty {
+            switch headline {
+            case .waiting: return "A job failed"
+            case .thinking: return "Job running"
+            case .done, nil: return "Job finished"
+            }
+        }
         switch headline {
         case .waiting: return "Claude needs you"
         case .thinking: return "Claude is working"
@@ -89,9 +96,15 @@ struct LiveRow: View {
     var compact = false
     var body: some View {
         HStack(spacing: 8) {
-            Circle().fill(ClaudeBadge(state: item.state).fill(item.state)).frame(width: 8, height: 8)
+            if item.isJob {
+                Image(systemName: item.state == .thinking ? "hammer.fill" : (item.state == .done ? "checkmark" : "xmark"))
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(ClaudeBadge(state: item.state).fill(item.state)).frame(width: 10)
+            } else {
+                Circle().fill(ClaudeBadge(state: item.state).fill(item.state)).frame(width: 8, height: 8)
+            }
             Text(item.project).font(compact ? .caption : .subheadline.weight(.semibold)).lineLimit(1)
-            Text(item.state.word).font(.caption).foregroundStyle(.secondary)
+            Text(item.isJob ? (item.state == .thinking ? "running" : (item.state == .done ? "finished" : "failed")) : item.state.word)
+                .font(.caption).foregroundStyle(.secondary)
             Spacer(minLength: 4)
             if item.state != .done {
                 SinceTimer(since: item.since).font(.caption.weight(.semibold)).frame(maxWidth: 56, alignment: .trailing)

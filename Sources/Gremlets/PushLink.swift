@@ -21,6 +21,13 @@ final class PushLink {
     /// Tells the app to bring a session's window forward ("Show on Mac" on the phone), or to say something.
     var onShowSession: (String) -> Void = { _ in }
     var onChange: () -> Void = {}
+    /// Answers, queued tasks and stop requests for the remote desk (DeskLink.swift).
+    var onDesk: (PhoneNote) -> Void = { _ in }
+    /// A session has its own question out on the phone: skip the plain "needs you / done" alert for it.
+    var hasOpenAsk: (String) -> Bool = { _ in false }
+    /// Check the phone's channel every couple of seconds (while an answer is awaited) instead of every eight.
+    var fastPoll: () -> Bool = { false }
+    private var lastPoll: Double = 0
 
     private let d = UserDefaults.standard
     private var pairing: () -> WidgetPairing?
@@ -29,8 +36,11 @@ final class PushLink {
 
     init(pairing: @escaping () -> WidgetPairing?) {
         self.pairing = pairing
-        timer = Timer.scheduledTimer(withTimeInterval: 8, repeats: true) { [weak self] _ in self?.poll() }
-        timer?.tolerance = 2
+        timer = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in
+            guard let self else { return }
+            if self.fastPoll() || Date().timeIntervalSince1970 - self.lastPoll >= 8 { self.poll() }
+        }
+        timer?.tolerance = 0.5
         poll()
     }
 
@@ -86,12 +96,21 @@ final class PushLink {
             }
         }
         if state == nil { lastAlerted[id] = nil }
-        if !away { alert = nil }
+        if !away || hasOpenAsk(id) { alert = nil }
+        deliver(live, alert: alert, session: id, urgent: state == .waiting)
+    }
 
+    /// The Live Activity changed for another reason (a `gremlet watch` job), maybe with an alert.
+    func liveChanged(_ live: LiveClaude, alert: (title: String, body: String)?) {
+        guard pairing() != nil, deviceToken != nil || startToken != nil else { return }
+        deliver(live, alert: alert, session: nil, urgent: false, category: "JOB")
+    }
+
+    private func deliver(_ live: LiveClaude, alert: (title: String, body: String)?, session: String?, urgent: Bool, category: String? = nil) {
         updateActivity(live, alert: alert)
         // With a Live Activity up, its own alert does the buzzing; otherwise a normal notification.
         if let alert, activityToken == nil || activitySince == 0 {
-            sendAlert(title: alert.title, body: alert.body, session: id, urgent: state == .waiting)
+            sendAlert(title: alert.title, body: alert.body, session: session, urgent: urgent, category: category)
         }
     }
 
@@ -171,14 +190,22 @@ final class PushLink {
         sendAlert(title: "Today with Claude", body: s.recapLine, session: nil, urgent: false, category: "RECAP")
     }
 
-    func sendAlert(title: String, body: String, session: String?, urgent: Bool, category: String? = nil) {
+    func sendAlert(title: String, body: String, session: String?, urgent: Bool, category: String? = nil,
+                   extra: [String: Any] = [:], collapse: String? = nil) {
         guard let t = deviceToken else { return }
         var aps: [String: Any] = ["alert": ["title": title, "body": body], "sound": "default", "thread-id": "claude",
                                   "interruption-level": urgent ? "time-sensitive" : "active"]
         if let c = category ?? (session != nil ? "CLAUDE" : nil) { aps["category"] = c }
         var payload: [String: Any] = ["aps": aps]
         if let session { payload["session"] = session }
-        send(token: t, topic: Self.appID, type: "alert", priority: 10, payload: payload, collapse: session)
+        for (k, v) in extra { payload[k] = v }
+        send(token: t, topic: Self.appID, type: "alert", priority: 10, payload: payload, collapse: collapse ?? session)
+    }
+
+    /// A remote-desk alert (with Allow / Deny, Reply or Stop buttons, by category).
+    func sendDesk(title: String, body: String, category: String, urgent: Bool, extra: [String: Any], collapse: String?) {
+        sendAlert(title: title, body: body, session: extra["session"] as? String, urgent: urgent, category: category,
+                  extra: extra, collapse: collapse)
     }
 
     func sendTest() {
@@ -190,6 +217,7 @@ final class PushLink {
     private func poll() {
         guard !polling, let p = pairing(), let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)/json?poll=1&since=\(d.string(forKey: "push.lastID") ?? "24h")") else { return }
         polling = true
+        lastPoll = Date().timeIntervalSince1970
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
@@ -219,6 +247,7 @@ final class PushLink {
         case "show": if let s = n.session { onShowSession(s) }
         case "test": sendTest()
         case "ended": activitySince = 0; d.removeObject(forKey: "push.activity")
+        case .some: onDesk(n)
         default: break
         }
     }

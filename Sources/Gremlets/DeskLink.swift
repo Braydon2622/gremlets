@@ -1,0 +1,447 @@
+import AppKit
+import GremletsCore
+
+/// The remote desk, Mac side (GremletsCore/RemoteDesk.swift has the shapes). Claude Code's hooks
+/// (scripts/gremlet-phone-gate) bring the moments that need you here while you're away; this sends them to the paired
+/// iPhone, waits for the answer, and gives it back to the hook. It also keeps the tasks you queue from the phone, the
+/// jobs under `gremlet watch`, the overnight report, and two guards: a session stuck in a loop, and Claude's usage
+/// limit running out early.
+final class DeskLink {
+    /// Asks are only taken over when the Mac has been idle this long; touching it again hands them back.
+    static let awayAfter: Double = 300
+    static var haltFolder: URL {
+        FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Gremlets/Halt")
+    }
+
+    private struct Open {
+        var ask: DeskAsk
+        var key: String
+        var event: String
+        var questions: [(question: String, options: [String])] = []
+        var answer: DeskAnswer?
+        var source: String?
+        /// Whether a hook is waiting on it (stuck warnings have none), and when it last checked.
+        var hooked: Bool
+        var polled: Double
+    }
+
+    // Wiring (set by the app).
+    var phoneReady: () -> Bool = { false }
+    var pairing: () -> WidgetPairing? = { nil }
+    var shortID: (String) -> String? = { _ in nil }
+    var key: (String) -> String? = { _ in nil }
+    var projectName: (String) -> String = { $0 }
+    var showDetails: () -> Bool = { false }
+    var doneAlerts: () -> Bool = { true }
+    /// Sessions Claude has open right now: key → project.
+    var liveSessions: () -> [String: String] = { [:] }
+    var sendAlert: (_ title: String, _ body: String, _ category: String, _ urgent: Bool, _ extra: [String: Any], _ collapse: String?) -> Void = { _, _, _, _, _, _ in }
+    /// Jobs changed: redraw the Live Activity (with an alert when one ended).
+    var jobsChanged: (_ alert: (title: String, body: String)?) -> Void = { _ in }
+    var say: (String) -> Void = { _ in }
+    var onChange: () -> Void = {}
+
+    private let d = UserDefaults.standard
+    private var open: [String: Open] = [:]
+    private(set) var queue: [DeskQueued] = []
+    private(set) var jobs: [DeskJob] = []
+    private var events: [DeskEvent] = []
+    private var usage: DeskUsage?
+    private var loopGuard = LoopGuard()
+    private var usageGuard = UsageGuard()
+    private var lastPosted: DeskNote?
+    private var lastPostedAt: Double = 0
+
+    init() {
+        if let data = d.data(forKey: "desk.queue"), let q = try? JSONDecoder().decode([DeskQueued].self, from: data) { queue = q }
+        if let data = d.data(forKey: "desk.events"), let e = try? JSONDecoder().decode([DeskEvent].self, from: data) { events = e }
+    }
+
+    /// The menu's switch: hand Claude's prompts to the iPhone while you're away.
+    var enabled: Bool {
+        get { d.object(forKey: "desk.enabled") as? Bool ?? true }
+        set { d.set(newValue, forKey: "desk.enabled"); if !newValue { releaseAll() } }
+    }
+    var morningOn: Bool {
+        get { d.object(forKey: "desk.morning") as? Bool ?? true }
+        set { d.set(newValue, forKey: "desk.morning") }
+    }
+    var guardsOn: Bool {
+        get { d.object(forKey: "desk.guards") as? Bool ?? true }
+        set { d.set(newValue, forKey: "desk.guards") }
+    }
+    /// The hooks have talked to us at least once (so the menu can say whether the remote is installed).
+    var hookSeen: Bool { d.double(forKey: "desk.hookSeen") > 0 }
+
+    private var away: Bool { SystemSignals.idleSeconds() >= Self.awayAfter }
+    var openCount: Int { open.values.filter { $0.answer == nil }.count }
+    /// A session has a question out on the phone (so the plain "Claude is done" alert would be a double buzz).
+    func hasOpen(session short: String) -> Bool { open.values.contains { $0.ask.session == short && $0.answer == nil } }
+    var wantsFastPoll: Bool { openCount > 0 }
+
+    // MARK: From the hook
+
+    /// POST /desk/ask with the hook's JSON. Answers at once ({"pass":true}, or a queued task), or opens an ask and
+    /// tells the hook how long to wait for it.
+    func ask(_ body: String?) -> (Int, String) {
+        let now = Date().timeIntervalSince1970
+        d.set(now, forKey: "desk.hookSeen")
+        guard let body, let data = body.data(using: .utf8),
+              let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return (400, #"{"ok":false,"error":"send the hook's JSON"}"#) }
+        let event = j["event"] as? String ?? ""
+        let key = String(((j["session"] as? String) ?? "default").filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(64))
+        let rawProject = SpeechText.clean(j["project"] as? String) ?? "Claude"
+        let project = projectName(rawProject)
+        let short = shortID(key) ?? String(key.prefix(6))
+
+        // A task you queued on the phone starts as soon as Claude stops (whether you're here or not).
+        if event == "Stop", let i = queue.firstIndex(where: { $0.session == nil || $0.session == short }) {
+            let q = queue.remove(at: i)
+            saveQueue()
+            log(.queued, project: project, text: q.text)
+            say("\(rawProject): starting the task from your iPhone")
+            return (200, json(["state": "reply", "text": q.text, "source": "queue"]))
+        }
+        guard enabled, away, phoneReady() else { return (200, #"{"pass":true}"#) }
+
+        let id = DeskAsk.newID()
+        var o: Open
+        var wait: Double = 3600
+        switch event {
+        case "PermissionRequest":
+            let input = j["input"] as? [String: Any] ?? [:]
+            let (title, detail) = DeskText.permission(tool: j["tool"] as? String ?? "", input: input)
+            o = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .permission, title: title, detail: detail,
+                                  canAlways: (j["always"] as? Bool) == true, at: now),
+                     key: key, event: event, hooked: true, polled: now)
+            let body = showDetails() ? (detail ?? "Allow or deny from here.") : "Tap to see what it wants to do, then Allow or Deny."
+            sendAlert("\(project): \(title)?", body, o.ask.category, true, ["ask": id, "session": short], short)
+        case "Stop":
+            let message = j["message"] as? String ?? ""
+            let question = DeskText.lastQuestion(message)
+            let asking = question.contains("?")
+            o = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .question,
+                                  title: asking ? "Claude asks" : "Claude is done", detail: question.isEmpty ? nil : question, at: now),
+                     key: key, event: event, hooked: true, polled: now)
+            wait = 12 * 3600
+            if asking || doneAlerts() {
+                let body = showDetails() && !question.isEmpty ? question : (asking ? "Claude has a question. Reply here and it carries on." : "Reply here to give it the next step.")
+                sendAlert("\(project): \(o.ask.title)", body, o.ask.category, asking, ["ask": id, "session": short], short)
+            }
+        case "PreToolUse":
+            let qs = (j["questions"] as? [[String: Any]] ?? []).map { (question: $0["question"] as? String ?? "", options: $0["options"] as? [String] ?? []) }
+            guard let first = qs.first, !first.question.isEmpty else { return (200, #"{"pass":true}"#) }
+            o = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .choice, title: "Claude asks",
+                                  detail: DeskText.clip(first.question, 240), options: first.options, at: now),
+                     key: key, event: event, questions: qs, hooked: true, polled: now)
+            let numbered = first.options.enumerated().map { "\($0.offset + 1) \($0.element)" }.joined(separator: " · ")
+            let body = showDetails() ? "\(DeskText.clip(first.question, 140))\n\(numbered)" : "Claude has a question with \(first.options.count) choices. Reply with a number."
+            sendAlert("\(project): Claude asks", body, o.ask.category, true, ["ask": id, "session": short], short)
+        default:
+            return (200, #"{"pass":true}"#)
+        }
+        open[id] = o
+        log(.asked, project: project, text: o.ask.title)
+        changed()
+        return (200, json(["id": id, "wait": wait]))
+    }
+
+    /// POST /desk/wait?id= — the hook checking in (every second or two).
+    func wait(_ q: [String: String]) -> (Int, String) {
+        guard let id = q["id"], var o = open[id] else { return (200, #"{"state":"pass"}"#) }
+        if q["timeout"] != nil { open[id] = nil; changed(); return (200, #"{"state":"pass"}"#) }
+        guard let a = o.answer else {
+            o.polled = Date().timeIntervalSince1970; open[id] = o
+            return (200, #"{"state":"pending"}"#)
+        }
+        open[id] = nil
+        changed()
+        var wire: [String: Any] = a.wire
+        if let s = o.source { wire["source"] = s }
+        if o.event == "PermissionRequest", case .reply(let text) = a { wire = ["state": "deny", "text": text] }
+        if o.event == "PreToolUse", case .reply(let text) = a {
+            // One answer per question: "2" or "Vue" for one question; "2; 1" for two.
+            let parts = text.split(separator: ";").map { $0.trimmingCharacters(in: .whitespaces) }
+            var answers: [String: String] = [:]
+            for (i, item) in o.questions.enumerated() {
+                answers[item.question] = DeskText.choose(i < parts.count ? parts[i] : parts.first ?? text, from: item.options)
+            }
+            wire["answers"] = answers
+        }
+        return (200, json(wire))
+    }
+
+    // MARK: From the phone
+
+    func phone(_ n: PhoneNote) {
+        guard let action = n.action else { return }
+        let now = Date().timeIntervalSince1970
+        if action == "queue" {
+            guard let text = n.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
+            let target = n.session.flatMap { $0.isEmpty ? nil : $0 }
+            // Claude is sitting at a stop waiting for the phone: it starts right away.
+            if let (id, _) = open.first(where: { $0.value.event == "Stop" && $0.value.answer == nil && (target == nil || $0.value.ask.session == target) }) {
+                open[id]?.answer = .reply(String(text.prefix(2000))); open[id]?.source = "queue"
+            } else {
+                queue.append(DeskQueued(id: DeskAsk.newID(), session: target, text: String(text.prefix(2000)), at: now))
+                if queue.count > 10 { queue.removeFirst(queue.count - 10) }
+                saveQueue()
+                say("Queued from your iPhone: \(DeskText.clip(text, 60))")
+            }
+            changed()
+            return
+        }
+        if action == "unqueue", let id = n.ask { queue.removeAll { $0.id == id }; saveQueue(); changed(); return }
+        if action == "stop", n.ask == nil, let s = n.session, let key = key(s) {
+            halt(key)
+            return
+        }
+        guard let id = n.ask, let o = open[id], o.answer == nil, let answer = DeskAnswer(action: action, text: n.text) else { return }
+        log(.answered, project: o.ask.project, text: action)
+        switch o.ask.kind {
+        case .stuck:
+            if answer == .stop { halt(o.key) }
+            open[id] = nil
+        case .permission:
+            // A typed reply to a permission prompt means "no, do this instead" (see wait()).
+            guard answer != .keepGoing, answer != .pass else { return }
+            open[id]?.answer = answer
+        case .question, .choice:
+            if case .reply = answer { open[id]?.answer = answer } else if answer == .stop || answer == .deny { open[id]?.answer = .pass }
+        }
+        changed()
+    }
+
+    /// Ends a session's turn before its next tool call (the PreToolUse hook finds this file).
+    private func halt(_ key: String) {
+        try? FileManager.default.createDirectory(at: Self.haltFolder, withIntermediateDirectories: true)
+        FileManager.default.createFile(atPath: Self.haltFolder.appendingPathComponent(key).path, contents: Data("stop".utf8))
+        // Anything that session has open on the phone ends too.
+        for (id, o) in open where o.key == key && o.answer == nil { open[id]?.answer = .stop }
+        say("Stopping that Claude session (from your iPhone)")
+        changed()
+    }
+
+    // MARK: From Claude's other hooks
+
+    /// A session started a new turn: any stop request is spent.
+    func sessionStarted(_ key: String) {
+        try? FileManager.default.removeItem(at: Self.haltFolder.appendingPathComponent(key))
+        loopGuard.forget(key)
+    }
+
+    /// A finished task, for the overnight report.
+    func taskDone(project: String, summary: String?) {
+        log(.task, project: projectName(project), text: showDetails() ? summary.map { DeskText.clip($0, 80) } : nil)
+    }
+
+    /// Every tool call: watches for a session going round in circles.
+    func tool(session key: String, project: String, failed: Bool) {
+        guard guardsOn, let fails = loopGuard.record(session: key, failed: failed, at: Date().timeIntervalSince1970) else { return }
+        guard away, phoneReady() else { return }
+        let name = projectName(project)
+        let short = shortID(key) ?? String(key.prefix(6))
+        let id = DeskAsk.newID()
+        let a = DeskAsk(id: id, session: short, project: name, kind: .stuck, title: "Claude may be stuck",
+                        detail: "\(fails) failed steps in the last 10 minutes.", at: Date().timeIntervalSince1970)
+        open[id] = Open(ask: a, key: key, event: "stuck", hooked: false, polled: a.at)
+        sendAlert("\(name): Claude may be stuck", "\(fails) failed steps in 10 minutes. Stop it, or let it keep trying.", a.category, true, ["ask": id, "session": short], "stuck-\(short)")
+        changed()
+    }
+
+    /// The status line's plan-limit reading.
+    func usage(_ q: [String: String]) {
+        guard let five = q["five"].flatMap(Double.init) else { return }
+        let now = Date().timeIntervalSince1970
+        var u = DeskUsage(at: now)
+        u.fiveHour = five
+        u.fiveHourResets = q["fiveResets"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil }
+        u.week = q["week"].flatMap(Double.init)
+        u.weekResets = q["weekResets"].flatMap(Double.init).flatMap { $0 > 0 ? $0 : nil }
+        let (out, warn) = usageGuard.read(pct: five, resets: u.fiveHourResets, at: now)
+        u.runsOutAt = out.map { ($0 / 300).rounded() * 300 }
+        // Only a whole-percent change (or a new forecast) is news.
+        if let old = usage, Int(old.fiveHour ?? -1) == Int(five), Int(old.week ?? -1) == Int(u.week ?? -1), old.runsOutAt == u.runsOutAt {
+        } else {
+            usage = u
+            changed(quietly: true)
+        }
+        if warn, guardsOn, phoneReady(), let out, let resets = u.fiveHourResets {
+            let f = DateFormatter(); f.timeStyle = .short; f.dateStyle = .none
+            sendAlert("Claude limit: \(Int(five))% used",
+                      "At this pace you'll run out around \(f.string(from: Date(timeIntervalSince1970: out))), \(DeskText.duration(resets - out)) before it resets at \(f.string(from: Date(timeIntervalSince1970: resets))).",
+                      "USAGE", false, [:], "usage")
+        }
+    }
+
+    // MARK: gremlet watch
+
+    /// POST /job?do=start|progress|end
+    func job(_ q: [String: String], decoded: (String) -> String) -> (Int, String) {
+        let now = Date().timeIntervalSince1970
+        guard let id = q["id"].map({ String(decoded($0).filter { $0.isLetter || $0.isNumber }.prefix(32)) }), !id.isEmpty else {
+            return (400, #"{"ok":false,"error":"id is required"}"#)
+        }
+        switch q["do"] ?? "" {
+        case "start":
+            let name = DeskText.clip(SpeechText.clean(q["name"].map(decoded)) ?? "A job", 40)
+            jobs.removeAll { $0.id == id }
+            jobs.append(DeskJob(id: id, name: name, state: .running, started: now))
+            jobs = Array(jobs.filter { $0.state == .running || now - ($0.ended ?? now) < 2 * 3600 }.suffix(6))
+            jobsChanged(nil)
+        case "progress":
+            guard let i = jobs.firstIndex(where: { $0.id == id }), let line = q["line"].map(decoded),
+                  let p = DeskText.percent(in: line), p != jobs[i].pct else { return (200, #"{"ok":true}"#) }
+            jobs[i].pct = p
+            jobsChanged(nil)
+        case "end":
+            guard let i = jobs.firstIndex(where: { $0.id == id }) else { return (200, #"{"ok":true}"#) }
+            let code = q["code"].flatMap(Int.init) ?? 0
+            jobs[i].ended = now; jobs[i].code = code
+            jobs[i].state = code == 0 ? .done : .failed
+            let j = jobs[i]
+            let took = DeskText.duration(j.seconds)
+            if code == 0 {
+                log(.jobDone, project: j.name, text: took)
+                jobsChanged(("✓ \(j.name) finished", "Took \(took)."))
+            } else {
+                let lines = (q["_body"] ?? "").split(whereSeparator: \.isNewline).map(String.init)
+                let tail = lines.suffix(3).joined(separator: "\n")
+                jobs[i].tail = tail.isEmpty ? nil : DeskText.clip(lines.suffix(6).joined(separator: " ⏎ "), 200)
+                log(.jobFailed, project: j.name, text: "exit \(code)")
+                jobsChanged(("✗ \(j.name) failed (exit \(code))", tail.isEmpty ? "After \(took)." : DeskText.clip(tail, 180)))
+            }
+            say(code == 0 ? "\(j.name): done ✓" : "\(j.name): failed")
+        default:
+            return (400, #"{"ok":false,"error":"do must be start, progress or end"}"#)
+        }
+        changed()
+        return (200, #"{"ok":true}"#)
+    }
+
+    /// Jobs as Live Activity rows (running = working, failed = needs you, finished = done).
+    func liveItems() -> [LiveClaude.Item] {
+        let now = Date().timeIntervalSince1970
+        return jobs.filter { $0.state == .running || now - ($0.ended ?? now) < 20 * 60 }.map { j in
+            let label = j.pct.map { "\(j.name) \($0)%" } ?? j.name
+            let state: TerrariumStatus.State = j.state == .running ? .thinking : (j.state == .failed ? .waiting : .done)
+            return LiveClaude.Item(id: j.id, project: label, state: state, since: j.ended ?? j.started, kind: "job")
+        }
+    }
+
+    // MARK: Every second
+
+    func tick() {
+        let now = Date().timeIntervalSince1970
+        // Back at the Mac: everything still open goes back to the terminal.
+        if !open.isEmpty, SystemSignals.idleSeconds() < 2 {
+            var any = false
+            for (id, o) in open where o.answer == nil && now - o.ask.at > 3 {
+                if o.hooked { open[id]?.answer = .pass } else { open[id] = nil }
+                any = true
+            }
+            if any { changed() }
+        }
+        // A hook that stopped asking (the session was closed, or you pressed Esc) leaves its ask behind.
+        for (id, o) in open where o.hooked && now - o.polled > 30 { open[id] = nil; changed() }
+        morning(now)
+        post(now)
+    }
+
+    private func releaseAll() {
+        for (id, o) in open where o.answer == nil { if o.hooked { open[id]?.answer = .pass } else { open[id] = nil } }
+        changed()
+    }
+
+    // MARK: The overnight report
+
+    private var overnight: DeskOvernight?
+
+    private func morning(_ now: Double) {
+        let hour = Calendar.current.component(.hour, from: Date(timeIntervalSince1970: now))
+        if let o = overnight, hour >= 12 || o.day != StatsBook.dayKey(now) { overnight = nil; changed() }
+        let day = StatsBook.dayKey(now)
+        guard morningOn, hour >= MorningReport.hour, hour < 12, d.string(forKey: "desk.morningDay") != day else { return }
+        d.set(day, forKey: "desk.morningDay")
+        guard let r = MorningReport.make(events: events, openAsks: openCount, now: now) else { return }
+        overnight = r
+        changed()
+        if phoneReady() {
+            sendAlert("Overnight with Claude", r.headline + (openCount > 0 ? " · \(openCount) waiting on you" : ""), "MORNING", false, [:], "morning")
+        }
+    }
+
+    private func log(_ kind: DeskEvent.Kind, project: String, text: String?) {
+        let now = Date().timeIntervalSince1970
+        events.append(DeskEvent(kind: kind, project: project, text: text, at: now))
+        events = Array(events.filter { now - $0.at < 2 * 86400 }.suffix(300))
+        if let data = try? JSONEncoder().encode(events) { d.set(data, forKey: "desk.events") }
+    }
+
+    private func saveQueue() {
+        if let data = try? JSONEncoder().encode(queue) { d.set(data, forKey: "desk.queue") }
+    }
+
+    // MARK: The desk note
+
+    private var dirty = true
+    private func changed(quietly: Bool = false) {
+        dirty = true
+        if !quietly { onChange() }
+    }
+
+    func note(now: Double) -> DeskNote {
+        var n = DeskNote(at: now)
+        n.asks = open.values.filter { $0.answer == nil }.map(\.ask).sorted { $0.at < $1.at }
+        n.queue = queue
+        n.jobs = jobs
+        n.overnight = overnight
+        n.usage = usage
+        var s: [String: String] = [:]
+        for (key, project) in liveSessions() { if let id = shortID(key) { s[id] = projectName(project) } }
+        n.sessions = s
+        n.listening = open.values.filter { $0.event == "Stop" && $0.answer == nil }.map(\.ask.session)
+        return n.fitted()
+    }
+
+    /// Posts the desk when it changed (at most every 3 seconds), and every 15 minutes while anything is on it.
+    private func post(_ now: Double) {
+        guard let p = pairing() else { return }
+        let gap = now - lastPostedAt
+        guard gap >= 3, dirty || gap >= 15 * 60 else { return }
+        var n = note(now: now)
+        if let last = lastPosted, n.sameDesk(as: last), gap < 15 * 60 { dirty = false; return }
+        // Questions and answers go out at once; job progress and usage at most every 30 seconds (every note stays
+        // in the relay's cache for 12 hours, and the phone reads them all).
+        let urgent = lastPosted.map { n.asks != $0.asks || n.queue != $0.queue || n.listening != $0.listening || n.overnight != $0.overnight
+            || n.jobs.map(\.state) != $0.jobs.map(\.state) } ?? true
+        if !urgent && gap < 30 { return }
+        if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil && n.usage == nil && n.sessions.isEmpty {
+            dirty = false; return
+        }
+        guard var body = try? p.seal(n) else { return }
+        // ntfy keeps notes under 4 KB as messages; trim until it fits.
+        while body.utf8.count > 3900 {
+            if (n.overnight?.lines.count ?? 0) > 0 { n.overnight?.lines.removeLast() }
+            else if n.jobs.count > 1 { n.jobs.removeFirst() }
+            else if n.queue.count > 1 { n.queue.removeFirst() }
+            else if n.asks.count > 1 { n.asks.removeFirst() }
+            else { n.asks = n.asks.map { var a = $0; a.detail = a.detail.map { DeskText.clip($0, 80) }; return a }; n.jobs = n.jobs.map { var j = $0; j.tail = nil; return j } }
+            guard let b = try? p.seal(n) else { return }
+            if b == body { break }
+            body = b
+        }
+        lastPosted = n; lastPostedAt = now; dirty = false
+        guard let url = URL(string: "\(WidgetPairing.relay)/\(p.topic)") else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "POST"
+        req.httpBody = Data(body.utf8)
+        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
+        req.setValue("no", forHTTPHeaderField: "X-Firebase")
+        URLSession.shared.dataTask(with: req).resume()
+    }
+
+    private func json(_ o: [String: Any]) -> String {
+        (try? JSONSerialization.data(withJSONObject: o)).flatMap { String(data: $0, encoding: .utf8) } ?? "{}"
+    }
+}

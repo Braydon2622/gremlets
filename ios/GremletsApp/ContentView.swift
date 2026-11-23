@@ -10,6 +10,7 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if model.pairing != nil { DeskSections() }
                     if model.pairing != nil, model.state.stats != nil { recapSection }
                     WidgetPreview(state: model.pairing == nil ? .live(.sample) : model.state)
                     if model.pairing == nil { pairSection } else { pairedSection; alertsSection }
@@ -25,6 +26,13 @@ struct ContentView: View {
             .refreshable { await model.refresh() }
         }
         .task { await model.refresh() }
+        .task {
+            // While the app is open, keep the desk current (questions come and go quickly).
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(6))
+                if phase == .active { await model.refreshDesk() }
+            }
+        }
         .onChange(of: phase) { _, p in if p == .active { Task { await model.refresh() } } }
     }
 
@@ -90,7 +98,7 @@ struct ContentView: View {
             Text("Alerts").font(.headline)
             switch model.alerts {
             case .authorized, .provisional, .ephemeral:
-                Text("Your iPhone buzzes when Claude needs you or finishes, and Claude's progress shows on the Lock Screen and in the Dynamic Island while it works. Tap **Show on Mac** to bring that session's window forward.")
+                Text("When you're away from the Mac, Claude's permission prompts and questions come here: **Allow**, **Deny** or **Reply** right from the alert, and Claude carries on. Progress shows on the Lock Screen and in the Dynamic Island while it works.")
                     .font(.subheadline).foregroundStyle(.secondary)
                 if model.snapshot?.pushReady == false {
                     Label("Your Mac doesn't have its push key yet, so it can't send alerts. On the Mac, double-click **5 Turn On iPhone Alerts** in the AppleRelease folder.", systemImage: "key.fill")

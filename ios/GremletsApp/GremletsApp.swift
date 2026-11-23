@@ -27,8 +27,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication, didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         let center = UNUserNotificationCenter.current()
         center.delegate = self
-        let show = UNNotificationAction(identifier: "show", title: "Show on Mac", options: [])
-        center.setNotificationCategories([UNNotificationCategory(identifier: "CLAUDE", actions: [show], intentIdentifiers: [])])
+        center.setNotificationCategories(DeskAlerts.categories)
         if WidgetStore.pairing != nil { application.registerForRemoteNotifications() }
         LiveTokens.watch()
         return true
@@ -49,9 +48,53 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        if response.actionIdentifier == "show", let s = response.notification.request.content.userInfo["session"] as? String {
-            await PhoneSender.send(action: "show", session: s)
+        let info = response.notification.request.content.userInfo
+        let session = info["session"] as? String
+        let ask = info["ask"] as? String
+        switch response.actionIdentifier {
+        case "show":
+            if let session { await PhoneSender.send(action: "show", session: session) }
+        case "allow", "always", "deny", "stop", "keep":
+            guard let ask else { return }
+            await PhoneSender.send(action: response.actionIdentifier, session: session, ask: ask)
+        case "reply":
+            guard let text = (response as? UNTextInputNotificationResponse)?.userText else { return }
+            if let ask {
+                await PhoneSender.send(action: "reply", session: session, ask: ask, text: text)
+            } else {
+                // A reply to a plain "Claude is done" alert: it becomes the next task for that session.
+                await PhoneSender.send(action: "queue", session: session, text: text)
+            }
+        default:
+            break   // tapped the alert itself: the app opens on the desk
         }
+    }
+}
+
+/// The alert buttons. Anything that lets Claude act (Allow, Always, a reply, Stop) needs the phone unlocked first.
+enum DeskAlerts {
+    static var categories: Set<UNNotificationCategory> {
+        let show = UNNotificationAction(identifier: "show", title: "Show on Mac", options: [])
+        let allow = UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired])
+        let always = UNNotificationAction(identifier: "always", title: "Always Allow", options: [.authenticationRequired])
+        let deny = UNNotificationAction(identifier: "deny", title: "Deny", options: [.destructive])
+        let reply = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [.authenticationRequired],
+                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Tell Claude…")
+        let next = UNTextInputNotificationAction(identifier: "reply", title: "Give It a Next Step", options: [.authenticationRequired],
+                                                 textInputButtonTitle: "Send", textInputPlaceholder: "Next, …")
+        let stop = UNNotificationAction(identifier: "stop", title: "Stop It", options: [.destructive, .authenticationRequired])
+        let keep = UNNotificationAction(identifier: "keep", title: "Let It Keep Going", options: [])
+        return [
+            UNNotificationCategory(identifier: "CLAUDE", actions: [next, show], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "APPROVE", actions: [allow, deny, reply], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "APPROVE_ALWAYS", actions: [allow, always, deny], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "REPLY", actions: [reply, show], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "STUCK", actions: [stop, keep], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "JOB", actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "MORNING", actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "USAGE", actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "RECAP", actions: [], intentIdentifiers: []),
+        ]
     }
 }
 
@@ -142,10 +185,64 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    // MARK: The remote desk
+
+    @Published private(set) var desk: DeskNote?
+    /// Asks answered here, hidden until the Mac's next note drops them.
+    @Published private(set) var answered: Set<String> = []
+
+    var openAsks: [DeskAsk] { (desk?.asks ?? []).filter { !answered.contains($0.id) } }
+
+    func answer(_ a: DeskAsk, _ action: String, text: String? = nil) {
+        answered.insert(a.id)
+        Task {
+            if !(await PhoneSender.send(action: action, session: a.session, ask: a.id, text: text)) {
+                answered.remove(a.id)
+                message = "Couldn't reach the relay. Check the internet connection."
+            }
+        }
+    }
+
+    /// Gives Claude a task: it starts the next time that session (or any, with nil) stops.
+    func queue(_ text: String, session: String?) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        Task {
+            let ok = await PhoneSender.send(action: "queue", session: session, text: t)
+            let now = session.map { desk?.listening.contains($0) == true } ?? !(desk?.listening.isEmpty ?? true)
+            message = ok ? (now ? "Sent. Claude is starting on it." : "Queued. Claude starts on it as soon as it finishes what it's doing.")
+                         : "Couldn't reach the relay. Check the internet connection."
+            try? await Task.sleep(for: .seconds(4))
+            await refreshDesk()
+        }
+    }
+
+    func unqueue(_ q: DeskQueued) {
+        Task { await PhoneSender.send(action: "unqueue", ask: q.id); try? await Task.sleep(for: .seconds(4)); await refreshDesk() }
+    }
+
+    func stop(session: String) {
+        Task {
+            let ok = await PhoneSender.send(action: "stop", session: session)
+            message = ok ? "Asked the Mac to stop that session before its next step." : "Couldn't reach the relay."
+        }
+    }
+
+    func refreshDesk() async {
+        guard pairing != nil else { return }
+        if let d = await WidgetStore.fetchDesk() {
+            desk = d
+            answered = answered.intersection(Set(d.asks.map(\.id)))
+        }
+    }
+
     func refresh() async {
         guard pairing != nil else { return }
         loading = true
-        snapshot = await WidgetStore.fetch()
+        async let snap = WidgetStore.fetch()
+        async let deskNote = WidgetStore.fetchDesk()
+        snapshot = await snap
+        if let d = await deskNote { desk = d; answered = answered.intersection(Set(d.asks.map(\.id))) }
         loading = false
         await checkAlerts()
         if alerts == .notDetermined { await turnOnAlerts() }

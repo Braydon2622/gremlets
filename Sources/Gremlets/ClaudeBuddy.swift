@@ -22,6 +22,12 @@ final class ClaudeBuddy {
     var onState: (String, String, TerrariumStatus.State?) -> Void = { _, _, _ in }
     /// Claude used a tool: (it was an edit, it was a passing test run). For the stats.
     var onTool: (Bool, Bool) -> Void = { _, _ in }
+    /// Every tool call, for the stuck-loop guard: (session, project, it failed).
+    var onToolCall: (String, String, Bool) -> Void = { _, _, _ in }
+    /// The status line's plan-limit reading (query: five, fiveResets, week, weekResets).
+    var onUsage: ([String: String]) -> Void = { _ in }
+    /// A new turn began in a session (you sent a prompt).
+    var onStart: (String) -> Void = { _ in }
     /// A session closed with its record and the project's tree as it is now.
     var onSessionEnded: (SessionRecord, Bonsai?) -> Void = { _, _ in }
 
@@ -37,7 +43,9 @@ final class ClaudeBuddy {
         let session = String((q["session"] ?? "default").filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(64))
         let project = String((SpeechText.clean(q["project"]) ?? "Claude").prefix(40))
         let pid = q["pid"].flatMap { Int32($0) }
-        if q["event"] == "start" { summaries[session] = nil }
+        if q["event"] == "start" { summaries[session] = nil; onStart(session) }
+        if q["event"] == "usage" { onUsage(q); return (200, #"{"ok":true}"#) }
+        if q["event"] == "tool" || q["event"] == "toolfail" { onToolCall(session, project, q["event"] == "toolfail") }
         if q["event"] == "done", let sum = SpeechText.clean(q["summary"]) { summaries[session] = String(sum.prefix(140)) }
         switch q["event"] ?? "" {
         case "start", "tool": onState(session, project, .thinking)
@@ -195,6 +203,11 @@ final class ClaudeBuddy {
 
     /// The Gremlet working on a session (to bring its window forward from the phone).
     func creatureID(session: String) -> Int? { sessions[session]?.creatureID }
+
+    /// Sessions open now (key → project), minus the scripted demo.
+    var openSessions: [String: String] {
+        sessions.filter { !$0.key.hasPrefix("showcase-") }.mapValues(\.project)
+    }
 
     private func close(_ session: String) {
         if let r = sessionLog.end(session) { onSessionEnded(r, world.bonsaiBook[r.project]) }

@@ -58,6 +58,16 @@ enum WidgetStore {
         return lastSnapshot
     }
 
+    /// The Mac's latest desk note (questions waiting, queued tasks, jobs, the overnight report), for the app.
+    static func fetchDesk() async -> DeskNote? {
+        guard let p = pairing else { return nil }
+        var req = URLRequest(url: p.pollURL, timeoutInterval: 12)
+        req.cachePolicy = .reloadIgnoringLocalCacheData
+        guard let (data, resp) = try? await URLSession.shared.data(for: req),
+              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return p.latestDesk(inPoll: data)
+    }
+
     // MARK: Keychain (shared with the widget through the App Group)
 
     private static func query(_ account: String) -> [String: Any] {

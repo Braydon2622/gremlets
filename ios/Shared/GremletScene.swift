@@ -431,69 +431,104 @@ struct LargeScene: View {
 #if os(iOS)
 // MARK: Lock Screen sizes
 
-/// Circle: a ring that fills over the hour while Claude works; a bell when it needs you; today's count otherwise.
+/// One line of Mission Control: a session on the Mac, or something on the PC.
+struct MissionRow: Identifiable {
+    var id: String
+    var name: String
+    var state: TerrariumStatus.State
+    var since: Double?
+    var pc: Bool
+}
+
+extension SceneState {
+    /// Everything Claude is doing, on both computers: what needs you first, then what's working, then what's done.
+    func missions(pc: DeskNote?) -> [MissionRow] {
+        var rows = sessions.map { MissionRow(id: $0.id ?? $0.project, name: $0.project, state: $0.state, since: $0.since, pc: false) }
+        if let pc {
+            let asking = Set(pc.asks.map(\.session))
+            rows += pc.asks.map { MissionRow(id: "pc-\($0.id)", name: $0.project, state: .waiting, since: $0.at, pc: true) }
+            rows += pc.sessions.filter { !asking.contains($0.key) }.sorted { $0.key < $1.key }
+                .map { MissionRow(id: "pc-\($0.key)", name: $0.value, state: .thinking, since: nil, pc: true) }
+        }
+        func rank(_ s: TerrariumStatus.State) -> Int { s == .waiting ? 0 : (s == .thinking ? 1 : 2) }
+        return rows.sorted { rank($0.state) != rank($1.state) ? rank($0.state) < rank($1.state) : ($0.since ?? .infinity) < ($1.since ?? .infinity) }
+    }
+}
+
+/// Circle: one segment per session (bright where it needs you), and how many need you in the middle.
 struct CircularScene: View {
     var state: SceneState
+    var pc: DeskNote? = nil
     var body: some View {
-        if let top = state.top, top.state == .thinking, let since = top.since {
-            let start = Date(timeIntervalSince1970: since)
-            ProgressView(timerInterval: start...start.addingTimeInterval(3600), countsDown: false) {
-                EmptyView()
-            } currentValueLabel: {
-                Image(systemName: "hammer.fill").font(.system(size: 18, weight: .bold))
-            }
-            .progressViewStyle(.circular)
-            .widgetAccentable()
-        } else if state.top?.state == .waiting {
-            ZStack {
-                AccessoryWidgetBackground()
-                VStack(spacing: 1) {
-                    Image(systemName: "bell.fill").font(.system(size: 20, weight: .bold)).widgetAccentable()
-                    Text("Claude").font(.system(size: 10, weight: .heavy))
+        let rows = Array(state.missions(pc: pc).prefix(6))
+        let waiting = rows.filter { $0.state == .waiting }.count
+        let working = rows.filter { $0.state == .thinking }.count
+        ZStack {
+            AccessoryWidgetBackground()
+            if rows.isEmpty {
+                Circle().stroke(.white.opacity(0.3), lineWidth: 4).padding(4)
+            } else {
+                let n = Double(rows.count), gap = rows.count > 1 ? 0.025 : 0
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
+                    Circle().trim(from: Double(i) / n + gap, to: Double(i + 1) / n - gap)
+                        .stroke(.white.opacity(r.state == .waiting ? 1 : (r.state == .thinking ? 0.5 : 0.25)),
+                                style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90)).padding(4)
                 }
             }
-        } else {
-            Gauge(value: Double(min(state.doneToday, 10)), in: 0...10) {
-                Image(systemName: "checkmark")
-            } currentValueLabel: {
-                Text("\(state.doneToday)").font(.system(size: 20, weight: .heavy, design: .rounded))
+            VStack(spacing: -2) {
+                if waiting > 0 {
+                    Text("\(waiting)").font(.system(size: 22, weight: .heavy, design: .rounded))
+                    Text("NEEDS YOU").font(.system(size: 6.5, weight: .heavy))
+                } else if working > 0 {
+                    Text("\(working)").font(.system(size: 22, weight: .heavy, design: .rounded))
+                    Text("WORKING").font(.system(size: 6.5, weight: .heavy))
+                } else {
+                    Image(systemName: "checkmark").font(.system(size: 16, weight: .heavy))
+                    Text(state.doneToday > 0 ? "\(state.doneToday) TODAY" : "QUIET").font(.system(size: 6.5, weight: .heavy))
+                }
             }
-            .gaugeStyle(.accessoryCircular)
             .widgetAccentable()
         }
     }
 }
 
-/// Rectangle: state and timer on top, the project, then what else is going on.
+/// Rectangle: every session at a glance, the one that needs you first, each with its timer.
 struct RectangularScene: View {
     var state: SceneState
+    var pc: DeskNote? = nil
     var body: some View {
-        let top = state.top
-        let more = state.sessions.filter { $0.state != .done }.count - 1
-        VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 4) {
-                Image(systemName: state.symbol)
-                Text(top.map { $0.state == .waiting ? "Needs you" : "Working" } ?? state.title).lineLimit(1)
-                Spacer(minLength: 2)
-                if let top { SinceTimer(since: top.since).frame(maxWidth: 64, alignment: .trailing) }
+        let rows = state.missions(pc: pc)
+        VStack(alignment: .leading, spacing: 1) {
+            if rows.isEmpty {
+                Label(state.title, systemImage: state.symbol).font(.headline).widgetAccentable()
+                Text(state.emptyLine).font(.caption).lineLimit(1)
+                if state.doneToday > 0 { Text("\(state.doneToday) done today").font(.caption).foregroundStyle(.secondary) }
+            } else {
+                ForEach(Array(rows.prefix(3).enumerated()), id: \.offset) { i, r in
+                    HStack(spacing: 4) {
+                        Image(systemName: r.state == .waiting ? "exclamationmark.circle.fill" : (r.state == .thinking ? "circle.dotted" : "checkmark.circle"))
+                            .font(.system(size: 11, weight: .bold))
+                        Text(r.name + (r.pc ? " · PC" : "")).font(.system(size: 13, weight: r.state == .waiting ? .heavy : .semibold))
+                            .lineLimit(1).minimumScaleFactor(0.8)
+                        Spacer(minLength: 2)
+                        if r.state != .done, let since = r.since {
+                            Text(Date(timeIntervalSince1970: since), style: .timer)
+                                .font(.system(size: 13, weight: .bold).monospacedDigit())
+                                .multilineTextAlignment(.trailing).frame(maxWidth: 52, alignment: .trailing)
+                        }
+                    }
+                    .opacity(r.state == .waiting ? 1 : 0.8)
+                    .widgetAccentable(r.state == .waiting)
+                }
+                if rows.count > 3 {
+                    Text("+\(rows.count - 3) more").font(.caption2).foregroundStyle(.secondary)
+                }
             }
-            .font(.headline)
-            .widgetAccentable()
-            Text(top?.project ?? state.emptyLine).font(.subheadline.weight(.semibold)).lineLimit(1)
-            Text(footer(more: more)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
-
-    private func footer(more: Int) -> String {
-        var parts: [String] = []
-        if more > 0 { parts.append("+\(more) more") }
-        if state.doneToday > 0 { parts.append("\(state.doneToday) done today") }
-        if parts.isEmpty, let lead = state.lead { parts.append("\(lead.name) is \(lead.doing.label)") }
-        return parts.joined(separator: " · ")
-    }
 }
-
 struct InlineScene: View {
     var state: SceneState
     var body: some View {

@@ -290,6 +290,23 @@ struct Scenery {
             }
         }
 
+        // A windmill on the far hills (its sails turn with the hour), and village lights after dark.
+        do {
+            let wx = cols * 3 / 10 + seed % 5, wy = gRow - Int(Double(rows) * 0.11)
+            let mill = far.mix(L.hill, 0.3).scaled(0.95)
+            px(wx - 1, wy - 5, 3, 6, mill.color); px(wx - 2, wy, 5, 1, mill.color)
+            let turn = Int(hour * 4) % 2
+            let sail = far.mix(RGB(1, 1, 1), 0.25).scaled(dim)
+            if turn == 0 { px(wx - 3, wy - 5, 7, 1, sail.color); px(wx, wy - 8, 1, 7, sail.color) }
+            else { for k in -3...3 { px(wx + k, wy - 5 + k, 1, 1, sail.color); px(wx + k, wy - 5 - k, 1, 1, sail.color) } }
+            if L.light < 0.55 {
+                for i in 0..<6 {
+                    let vx = (h(i, 131) % cols), vy = gRow - Int(Double(rows) * 0.09) + h(i, 132) % 3
+                    glow(vx, vy, p * 1.6, RGB(1, 0.8, 0.45), 0.5)
+                    px(vx, vy, 1, 1, RGB(1, 0.85, 0.5).color)
+                }
+            }
+        }
         // A dark line of forest in the middle distance.
         let forest = far.mix(L.hill, 0.55).scaled(0.92)
         for c in 0..<cols {
@@ -347,6 +364,41 @@ struct Scenery {
             px(x, y, 1, 1, decor[h(i, 23) % decor.count].scaled(dim).color)
         }
 
+        // A pond on the left, holding the sky (and the moon or sun's sparkle), with lily pads.
+        if groundRows > 6 && weather != .snow {
+            let pw = max(8, cols / 6), px0 = 2 + seed % 3, py = gRow + max(2, groundRows / 3)
+            let water = (snowy ? RGB(0.75, 0.85, 0.95) : L.bottom.mix(L.top, 0.4)).scaled(0.9)
+            px(px0 + 2, py, pw - 4, 1, water.color); px(px0, py + 1, pw, 2, water.color); px(px0 + 2, py + 3, pw - 4, 1, water.color)
+            px(px0 + 3, py + 1, pw / 3, 1, water.mix(RGB(1, 1, 1), 0.4).color(0.7))   // a glint
+            if !snowy {
+                let pad = RGB(0.30, 0.62, 0.30).scaled(dim)
+                px(px0 + pw - 5, py + 2, 2, 1, pad.color); px(px0 + 4, py + 2, 2, 1, pad.color)
+                if season == .summer || season == .spring { px(px0 + pw - 5, py + 1, 1, 1, RGB(1, 0.7, 0.85).color) }
+                // Reeds at the edge.
+                let reed = RGB(0.35, 0.50, 0.25).scaled(dim)
+                for k in 0..<3 { px(px0 + pw - 1 + k, py - 2 + k % 2, 1, 3 - k % 2, reed.color) }
+            }
+        }
+        // Bushes and rocks along the ground line, and mushrooms in autumn.
+        for i in 0..<max(2, cols / 14) {
+            let x = h(i, 141) % cols
+            if let cc = cottageCol, abs(x - cc) < 10 { continue }
+            if i % 3 == 0 {
+                let rock = RGB(0.55, 0.55, 0.60).scaled(dim)
+                px(x, gRow - 1, 3, 2, rock.color); px(x + 1, gRow - 2, 1, 1, rock.mix(RGB(1, 1, 1), 0.3).color)
+            } else {
+                let bush = (snowy ? RGB(0.85, 0.9, 0.97) : L.grass.scaled(0.75)).scaled(snowy ? dim : 1)
+                px(x - 1, gRow - 2, 4, 2, bush.color); px(x, gRow - 3, 2, 1, bush.color)
+                if season == .summer || season == .spring { px(x + 1, gRow - 3, 1, 1, RGB(1, 0.5, 0.55).scaled(dim).color) }
+            }
+        }
+        if season == .autumn && groundRows > 3 {
+            for i in 0..<3 {
+                let x = h(i, 151) % cols, y = gRow + 1 + h(i, 152) % 2
+                px(x, y, 2, 1, RGB(0.85, 0.25, 0.20).scaled(dim).color); px(x, y + 1, 1, 1, RGB(0.95, 0.9, 0.85).scaled(dim).color)
+            }
+        }
+
         // A worn path from the cottage door down to the bottom edge.
         if let cx = cottageCol, groundRows > 3, !snowy {
             let dirt = RGB(0.62, 0.50, 0.36).scaled(dim).mix(top, snowy ? 0.6 : 0.25)
@@ -367,6 +419,24 @@ struct Scenery {
 
         // The cottage, which shows what Claude is doing.
         if let cx = cottageCol { cottage(cx, gRow, L: L, dim: dim, px: px, glow: glow) }
+
+        // Butterflies over the grass on fair days.
+        if L.light > 0.75 && overcast < 0.5 && season != .winter {
+            let wings = [RGB(1, 0.85, 0.3), RGB(0.95, 0.55, 0.85), RGB(0.6, 0.85, 1)]
+            for i in 0..<3 {
+                let x = (h(i, 161) + Int(hour * 20)) % cols, y = gRow - 4 - h(i, 162) % 5
+                let wcol = wings[i % 3].color
+                px(x, y, 1, 1, wcol); px(x + 2, y, 1, 1, wcol); px(x + 1, y + 1, 1, 1, RGB(0.2, 0.15, 0.1).color)
+            }
+        }
+        // Leaves drifting down in autumn.
+        if season == .autumn && weather != .rain && weather != .storm {
+            for i in 0..<8 {
+                // Down among the trees, below the words.
+                let x = (h(i, 171) + Int(hour * 7)) % cols, y = gRow * 6 / 10 + (h(i, 172) + Int(hour * 11)) % max(1, gRow * 4 / 10)
+                px(x, y, 1, 1, [RGB(0.92, 0.5, 0.2), RGB(0.8, 0.3, 0.2), RGB(0.95, 0.75, 0.3)][i % 3].scaled(dim).color(0.9))
+            }
+        }
 
         // Fog lying in bands across the hills and the ground.
         if weather == .fog {

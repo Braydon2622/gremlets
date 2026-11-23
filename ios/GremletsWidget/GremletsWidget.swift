@@ -16,6 +16,8 @@ struct GremletsWidgetBundle: WidgetBundle {
 struct GremletsEntry: TimelineEntry {
     let date: Date
     let state: SceneState
+    /// The PC's desk (its sessions and what's waiting there), for the Lock Screen's Mission Control.
+    var pc: DeskNote? = nil
 }
 
 struct GremletsProvider: TimelineProvider {
@@ -39,19 +41,20 @@ struct GremletsProvider: TimelineProvider {
         Task {
             let now = Date()
             let pairing = WidgetStore.pairing
-            let snap = await WidgetStore.fetch()
-            var entries = [GremletsEntry(date: now, state: SceneState(pairing: pairing, snapshot: snap, now: now))]
+            let fetched = await WidgetStore.fetchAll()
+            let snap = fetched.snapshot, pc = fetched.pcDesk
+            var entries = [GremletsEntry(date: now, state: SceneState(pairing: pairing, snapshot: snap, now: now), pc: pc)]
             // If the Mac goes quiet before the next refresh, tuck the Gremlets in on time.
             if let s = snap {
                 let stale = Date(timeIntervalSince1970: s.at + WidgetSnapshot.staleAfter + 1)
                 if stale > now && stale < now.addingTimeInterval(60 * 60) {
-                    entries.append(GremletsEntry(date: stale, state: SceneState(pairing: pairing, snapshot: snap, now: stale)))
+                    entries.append(GremletsEntry(date: stale, state: SceneState(pairing: pairing, snapshot: snap, now: stale), pc: pc))
                 }
             }
             // The sky follows the clock: a fresh picture every 20 minutes for the next two hours (sun, moon, light).
             for k in 1...6 {
                 let d = now.addingTimeInterval(Double(k) * 20 * 60)
-                entries.append(GremletsEntry(date: d, state: SceneState(pairing: pairing, snapshot: snap, now: d)))
+                entries.append(GremletsEntry(date: d, state: SceneState(pairing: pairing, snapshot: snap, now: d), pc: pc))
             }
             entries.sort { $0.date < $1.date }
             // Ask to come back in 15 minutes (iOS decides how often it really can; pairing reloads right away).
@@ -70,8 +73,8 @@ struct GremletsWidgetView: View {
             case .systemSmall: SmallScene(state: entry.state, date: entry.date)
             case .systemMedium: MediumScene(state: entry.state, date: entry.date)
             case .systemLarge, .systemExtraLarge: LargeScene(state: entry.state, date: entry.date)
-            case .accessoryCircular: CircularScene(state: entry.state)
-            case .accessoryRectangular: RectangularScene(state: entry.state)
+            case .accessoryCircular: CircularScene(state: entry.state, pc: entry.pc)
+            case .accessoryRectangular: RectangularScene(state: entry.state, pc: entry.pc)
             case .accessoryInline: InlineScene(state: entry.state)
             @unknown default: SmallScene(state: entry.state, date: entry.date)
             }

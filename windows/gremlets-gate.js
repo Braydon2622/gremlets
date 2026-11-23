@@ -15,7 +15,7 @@ const http = require('http');
 const { execFileSync } = require('child_process');
 
 const PORT = Number(process.env.GREMLETS_PC_PORT || 47921);
-const HOME = path.join(process.env.APPDATA || '', 'Gremlets');
+const HOME = process.env.GREMLETS_HOME || path.join(require('os').homedir(), '.gremlets');
 const mode = process.argv[2] || '';
 
 function readStdin() {

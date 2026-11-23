@@ -15,7 +15,7 @@ Needs Node.js 18 or newer. No other installs.
    powershell -ExecutionPolicy Bypass -File install.ps1 -Code <paste the code>
    ```
 
-3. Put the keys in `%APPDATA%\Gremlets`:
+3. Put the keys in `%USERPROFILE%\.gremlets` (not under AppData: packaged apps such as the Claude desktop app see a private copy of it):
    - `Push\AuthKey_<KEYID>.p8`: the same Apple push key as the Mac's.
    - `CloudKit\eckey.pem` and `CloudKit\keyid.txt`: the CloudKit server-to-server key (the Mac's is in
      `~/Library/Application Support/Gremlets/CloudKit`).
@@ -26,7 +26,7 @@ Needs Node.js 18 or newer. No other installs.
 ## What's where
 
 - `gremlets-pc.js`: the helper. It runs in the background from the Startup folder and listens on 127.0.0.1:47921.
-  Its log is `%APPDATA%\Gremlets\gremlets-pc.log`.
+  Its log is `%USERPROFILE%\.gremlets\gremlets-pc.log`.
 - `gremlets-gate.js`: the Claude Code hook (the PC twin of `scripts/gremlet-phone-gate`).
 - `hooks.js`: adds and removes the hooks in `~/.claude/settings.json`, keeping a backup.
 

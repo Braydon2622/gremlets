@@ -12,8 +12,9 @@
 #>
 param([string]$Code, [switch]$Remove, [switch]$NoHooks)
 $ErrorActionPreference = 'Stop'
-$app = Join-Path $env:LOCALAPPDATA 'Gremlets'
-$data = Join-Path $env:APPDATA 'Gremlets'
+# One folder for the program and its data, outside AppData (packaged apps see a private copy of AppData).
+$app = Join-Path $env:USERPROFILE '.gremlets'
+$data = $app
 $startup = Join-Path ([Environment]::GetFolderPath('Startup')) 'Gremlets.vbs'
 $node = (Get-Command node -ErrorAction SilentlyContinue).Source
 if (-not $node) { Write-Host 'Gremlets needs Node.js (https://nodejs.org). Install it, then run this again.' -ForegroundColor Red; exit 1 }

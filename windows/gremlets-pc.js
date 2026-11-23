@@ -26,7 +26,8 @@ const path = require('path');
 const { spawn } = require('child_process');
 
 const PORT = Number(process.env.GREMLETS_PC_PORT || 47921);
-const HOME = path.join(process.env.APPDATA || path.join(require('os').homedir(), '.config'), 'Gremlets');
+// Not under AppData: packaged (MSIX) apps get a private copy of AppData, so files there may be invisible to Claude Code.
+const HOME = process.env.GREMLETS_HOME || path.join(require('os').homedir(), '.gremlets');
 const AWAY_AFTER = 300;            // seconds idle before the phone takes over
 const CONTAINER = 'iCloud.com.braydonhart.gremlets';
 const APP_ID = 'com.braydonhart.gremlets.ios';

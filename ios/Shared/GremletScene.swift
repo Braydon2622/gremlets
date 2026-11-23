@@ -103,14 +103,14 @@ extension SceneState {
             case .waiting: return "Needs you"
             case .thinking: return "Working"
             case .done: return "All done"
-            case nil: return "All quiet"
+            case nil: return "Mac is on"
             }
         }
     }
     /// The line under the title when no Claude session is live.
     var emptyLine: String {
         switch self {
-        case .live: return doneToday > 0 ? "\(doneToday) done today" : "Nothing running on the Mac"
+        case .live: return doneToday > 0 ? "No Claude sessions now · \(doneToday) done today" : "No Claude sessions on the Mac"
         default: return detail ?? ""
         }
     }
@@ -357,7 +357,7 @@ struct MediumScene: View {
                         }
                         .foregroundStyle(sky.ink).legible(sky.isDark)
                     } else {
-                        Text(state.snapshot == nil ? state.emptyLine : "Nothing running on the Mac")
+                        Text(state.snapshot == nil ? state.emptyLine : "No Claude sessions on the Mac")
                             .font(.subheadline.weight(.semibold)).foregroundStyle(sky.ink).legible(sky.isDark)
                     }
                     Spacer(minLength: 0)

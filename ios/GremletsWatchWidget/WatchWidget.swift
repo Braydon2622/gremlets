@@ -70,7 +70,7 @@ struct ClaudeComplication: View {
         if !entry.paired { return "Pair in Gremlets" }
         if entry.waiting > 0 { return "\(entry.waiting) waiting on you" }
         if entry.working > 0 { return "\(entry.working) working" }
-        return "All quiet"
+        return "Nothing waiting"
     }
 }
 

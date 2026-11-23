@@ -127,6 +127,9 @@ final class PushLink {
         let now = Date().timeIntervalSince1970
         if activitySince > 0 && now - activitySince > 7.5 * 3600 { activitySince = 0; d.removeObject(forKey: "push.activity") }
         defer { lastLive = live }
+        // Its token never came back (the phone couldn't reach the relay): we can't update or end that one, so stop
+        // waiting on it once there's nothing left to show. (The app ends it on the phone the next time it opens.)
+        if activitySince > 0, activityToken == nil, !live.active, now - activitySince > 120 { activitySince = 0 }
         let running = activitySince > 0
 
         if live.active && !running {
@@ -138,6 +141,8 @@ final class PushLink {
             let title = alert?.title ?? (live.headline == .waiting ? "Claude needs you" : "Claude is working")
             var aps: [String: Any] = [
                 "timestamp": Int(now), "event": "start", "content-state": live.json(),
+                // If the Mac loses touch with it, iOS marks it out of date after a while instead of trusting it forever.
+                "stale-date": Int(now + 3 * 3600),
                 "attributes-type": "ClaudeActivityAttributes", "attributes": ["started": Int(now)],
                 "alert": ["title": title, "body": top?.project ?? "Claude"],
             ]

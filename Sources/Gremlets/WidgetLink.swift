@@ -8,9 +8,11 @@ import GremletsCore
 final class WidgetLink {
     private let roomKey = "widget.room", secretKey = "widget.secret"
     private let doneDayKey = "widget.doneDay", doneCountKey = "widget.doneCount"
-    static let minGap: Double = 10 * 60
-    static let forcedGap: Double = 30
-    static let heartbeat: Double = 15 * 60
+    // Every post counts against the relay's daily quota (RelayBudget.swift). Alerts, the Live Activity and widget
+    // redraws go through Apple's pushes, so the widget note can be unhurried.
+    static let minGap: Double = 15 * 60
+    static let forcedGap: Double = 4 * 60
+    static let heartbeat: Double = 30 * 60
 
     private(set) var pairing: WidgetPairing?
     private var lastSent: WidgetSnapshot?
@@ -76,17 +78,10 @@ final class WidgetLink {
         let gap = now - lastSentAt
         let due = gap >= Self.heartbeat || (claudeChanged && gap >= Self.forcedGap) || (changed && gap >= Self.minGap) || lastSent == nil
         guard due || (claude && gap >= Self.forcedGap) else { return }
-        lastSent = snap; lastSentAt = now
         guard let body = try? pairing.seal(snap), let url = URL(string: "\(WidgetPairing.relay)/\(pairing.topic)") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.httpBody = Data(body.utf8)
-        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         // Keep the note in ntfy's cache, but never push it anywhere (the widget polls).
-        req.setValue("no", forHTTPHeaderField: "X-Firebase")
-        URLSession.shared.dataTask(with: req) { _, resp, _ in
-            if (resp as? HTTPURLResponse)?.statusCode == 200 { DispatchQueue.main.async(execute: sent) }
-        }.resume()
+        guard RelayBudget.post(Data(body.utf8), to: url, urgent: false, done: { ok in if ok { sent() } }) else { return }
+        lastSent = snap; lastSentAt = now
     }
 
     // MARK: Pairing page (served on 127.0.0.1 only)
@@ -115,7 +110,7 @@ final class WidgetLink {
             <li>Long-press your Home Screen or Lock Screen → Edit → Add Widget → Gremlets.</li>
           </ol>
           <p>Code: <code>\(p.code)</code></p>
-          <p style="font-size: .85rem">Every 15 minutes or so, and when something changes, the Mac posts which Gremlets are out, what they're doing and what Claude is up to to ntfy.sh, a free public relay, sealed with a key that only lives in this code. Project names are sent only if Show Project Names is on. Remove the widget link from the menu any time.</p>
+          <p style="font-size: .85rem">Every half hour or so, and when something changes, the Mac posts which Gremlets are out, what they're doing and what Claude is up to to ntfy.sh, a free public relay, sealed with a key that only lives in this code. Project names are sent only if Show Project Names is on. Remove the widget link from the menu any time.</p>
         </main>
         """
     }

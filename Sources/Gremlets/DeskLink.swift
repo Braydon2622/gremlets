@@ -404,19 +404,19 @@ final class DeskLink {
         return n.fitted()
     }
 
-    /// Posts the desk when it changed (at most every 3 seconds), and every 15 minutes while anything is on it.
+    /// Posts the desk when it changed. Questions, answers, queued tasks and finished jobs go out at once; job
+    /// progress, usage and the session list at most every 10 minutes. No heartbeat: every post counts against the
+    /// relay's daily quota (RelayBudget.swift), and the alerts themselves go through Apple, not the relay.
     private func post(_ now: Double) {
-        guard let p = pairing() else { return }
+        guard let p = pairing(), dirty else { return }
         let gap = now - lastPostedAt
-        guard gap >= 3, dirty || gap >= 15 * 60 else { return }
+        guard gap >= 3 else { return }
         var n = note(now: now)
-        if let last = lastPosted, n.sameDesk(as: last), gap < 15 * 60 { dirty = false; return }
-        // Questions and answers go out at once; job progress and usage at most every 30 seconds (every note stays
-        // in the relay's cache for 12 hours, and the phone reads them all).
+        if let last = lastPosted, n.sameDesk(as: last) { dirty = false; return }
         let urgent = lastPosted.map { n.asks != $0.asks || n.queue != $0.queue || n.listening != $0.listening || n.overnight != $0.overnight
             || n.jobs.map(\.state) != $0.jobs.map(\.state) } ?? true
-        if !urgent && gap < 30 { return }
-        if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil && n.usage == nil && n.sessions.isEmpty {
+        if !urgent && gap < 10 * 60 { return }
+        if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil {
             dirty = false; return
         }
         guard var body = try? p.seal(n) else { return }
@@ -431,14 +431,9 @@ final class DeskLink {
             if b == body { break }
             body = b
         }
+        guard let url = URL(string: "\(WidgetPairing.relay)/\(p.topic)"),
+              RelayBudget.post(Data(body.utf8), to: url, urgent: urgent) else { return }
         lastPosted = n; lastPostedAt = now; dirty = false
-        guard let url = URL(string: "\(WidgetPairing.relay)/\(p.topic)") else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.httpBody = Data(body.utf8)
-        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        req.setValue("no", forHTTPHeaderField: "X-Firebase")
-        URLSession.shared.dataTask(with: req).resume()
     }
 
     private func json(_ o: [String: Any]) -> String {

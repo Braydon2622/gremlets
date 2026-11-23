@@ -43,7 +43,8 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     /// A note older than this means the Mac stopped posting (asleep, quit, offline).
-    public static let staleAfter: Double = 40 * 60
+    /// (The Mac posts at least every 30 minutes; this allows for one missed beat.)
+    public static let staleAfter: Double = 75 * 60
     /// At most this many Gremlets go in a note (the large widget shows four).
     public static let maxGremlets = 4
 

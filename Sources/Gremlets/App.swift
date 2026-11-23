@@ -944,6 +944,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let status = !push.hasKey ? "Alerts: add your push key first" : (push.phoneKnown ? "Alerts: on" : "Alerts: open Gremlets on the iPhone once")
             wm.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
             if let e = push.lastError { wm.addItem(NSMenuItem(title: "Last problem: \(e)", action: nil, keyEquivalent: "")) }
+            if RelayBudget.limited {
+                let r = NSMenuItem(title: "The relay's daily limit is used up: widget updates are paused for now", action: nil, keyEquivalent: "")
+                r.toolTip = "ntfy.sh takes about 250 messages a day from one internet connection. Alerts still arrive (they go through Apple)."
+                wm.addItem(r)
+            }
             let test = NSMenuItem(title: "Send a Test Alert", action: push.hasKey && push.phoneKnown ? #selector(sendTestPush) : nil, keyEquivalent: "")
             test.target = self; wm.addItem(test)
             let here = NSMenuItem(title: "Alert Me Even When I'm at the Mac", action: #selector(toggleAlertsWhileHere), keyEquivalent: "")

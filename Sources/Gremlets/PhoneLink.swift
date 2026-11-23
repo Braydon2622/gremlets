@@ -110,11 +110,7 @@ final class PhoneLink {
     private func post(_ note: [String: Any]) {
         guard let topic, let url = URL(string: "\(PhoneLink.relay)/\(topic)"),
               let body = try? JSONSerialization.data(withJSONObject: note) else { return }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.httpBody = body
-        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        URLSession.shared.dataTask(with: req).resume()
+        RelayBudget.post(body, to: url, urgent: true, firebase: true)   // a Gremlet jumping to the phone: you just asked
     }
 
     // MARK: Pairing page (served on 127.0.0.1 only)

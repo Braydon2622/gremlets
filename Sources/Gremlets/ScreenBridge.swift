@@ -144,7 +144,13 @@ final class ScreenBridge {
                     req.timeoutInterval = 300
                     let (bytes, response) = try await URLSession.shared.bytes(for: req)
                     guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
-                    await MainActor.run { self.connected = true; self.onStatus(); self.send(["type": "hello", "side": self.side ?? "right", "moss": self.moss(), "device": "mac"]) }
+                    await MainActor.run {
+                        self.connected = true; self.onStatus()
+                        // A reconnect of the listening stream needn't announce us again if we did lately.
+                        if self.lastHello.map({ Date().timeIntervalSince($0) > 5 * 60 }) ?? true {
+                            self.send(["type": "hello", "side": self.side ?? "right", "moss": self.moss(), "device": "mac"])
+                        }
+                    }
                     backoff = 2
                     for try await line in bytes.lines { self.handle(line) }
                 } catch {
@@ -158,7 +164,14 @@ final class ScreenBridge {
         beat?.invalidate()
         beat = Timer.scheduledTimer(withTimeInterval: 45, repeats: true) { [weak self] _ in
             guard let self else { return }
-            self.send(["type": "hello", "side": self.side ?? "right", "moss": self.moss(), "device": "mac"])
+            // Say hello every 45 seconds only while the other screen is actually there; otherwise every 20 minutes.
+            // (A screen that opens says hello itself and gets an answer at once, so nobody waits.) Every post counts
+            // against the relay's daily quota, which the iPhone's answers share.
+            let peerHere = self.peerSeen.map { Date().timeIntervalSince($0) < 180 } ?? false
+            let quietFor = self.lastHello.map { Date().timeIntervalSince($0) } ?? .infinity
+            if peerHere || quietFor > 20 * 60 {
+                self.send(["type": "hello", "side": self.side ?? "right", "moss": self.moss(), "device": "mac"])
+            }
             self.onStatus()   // lets the door close when the other screen has gone quiet
         }
     }
@@ -219,6 +232,7 @@ final class ScreenBridge {
         }
     }
 
+    /// Posts a note (within the relay budget: hellos and status can wait, a Gremlet walking across can't).
     func send(_ note: [String: Any]) {
         guard let topic, let url = URL(string: "\(ScreenBridge.relay)/\(topic)") else { return }
         var full = note
@@ -229,12 +243,11 @@ final class ScreenBridge {
             guard let s = try? NoteSeal.seal(json, key: key, room: room) else { return }
             body = Data(s.utf8)
         } else { body = json }
-        var req = URLRequest(url: url)
-        req.httpMethod = "POST"
-        req.httpBody = body
-        req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
-        URLSession.shared.dataTask(with: req).resume()
+        let type = note["type"] as? String ?? ""
+        if type == "hello" { lastHello = Date() }
+        RelayBudget.post(body, to: url, urgent: type == "walk" || type == "visitor", firebase: true)
     }
+    private var lastHello: Date?
 
     /// Claude's sessions, for a Terrarium on the other side (never to a friend's Mac or a plain linked screen).
     func sendStatus(_ note: [String: Any]) {

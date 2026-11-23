@@ -15,7 +15,9 @@ enum PhoneSender {
         for (k, v) in [("phone.device", device), ("phone.start", start), ("phone.activity", activity), ("phone.widget", widget)] {
             if let v, !v.isEmpty, d.string(forKey: k) != v { d.set(v, forKey: k); changed = true }
         }
-        guard changed || Date().timeIntervalSince1970 - d.double(forKey: "phone.sentAt") > 6 * 3600 else { return true }
+        // A note that didn't get through (no signal, or the relay's daily quota) is retried on the next call.
+        if changed { d.set(true, forKey: "phone.unsent") }
+        guard d.bool(forKey: "phone.unsent") || Date().timeIntervalSince1970 - d.double(forKey: "phone.sentAt") > 6 * 3600 else { return true }
         return await send()
     }
 
@@ -34,7 +36,8 @@ enum PhoneSender {
         req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         req.setValue("no", forHTTPHeaderField: "X-Firebase")
         let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
-        if ok && action == nil { d.set(now, forKey: "phone.sentAt") }
+        // Every note carries all the tokens, so any one that gets through settles them.
+        if ok { d.set(now, forKey: "phone.sentAt"); d.set(false, forKey: "phone.unsent") }
         return ok
     }
 

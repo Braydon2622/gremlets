@@ -111,6 +111,21 @@ enum LiveTokens {
         Task {
             for await a in ActivityKit.Activity<ClaudeActivityAttributes>.activityUpdates { watch(a) }
         }
+        // Ones that started before the app was launched.
+        for a in ActivityKit.Activity<ClaudeActivityAttributes>.activities { watch(a) }
+    }
+
+    /// The Mac couldn't reach a Live Activity (its token never arrived) and the picture says nothing is running any
+    /// more: end it here, so a finished job doesn't sit on the Lock Screen counting up.
+    static func endStale(snapshot: WidgetSnapshot?, desk: DeskNote?) async {
+        let now = Date().timeIntervalSince1970
+        guard let snapshot, now - snapshot.at < 10 * 60 else { return }
+        let claudeBusy = snapshot.sessions.contains { $0.state != .done }
+        let jobsBusy = desk?.jobs.contains { $0.state == .running } ?? false
+        guard !claudeBusy, !jobsBusy else { return }
+        for a in ActivityKit.Activity<ClaudeActivityAttributes>.activities where a.activityState == .active {
+            await a.end(nil, dismissalPolicy: .immediate)
+        }
     }
 
     private static func watch(_ a: ActivityKit.Activity<ClaudeActivityAttributes>) {
@@ -244,6 +259,7 @@ final class PhoneModel: ObservableObject {
         snapshot = await snap
         if let d = await deskNote { desk = d; answered = answered.intersection(Set(d.asks.map(\.id))) }
         loading = false
+        await LiveTokens.endStale(snapshot: snapshot, desk: desk)
         await checkAlerts()
         if alerts == .notDetermined { await turnOnAlerts() }
         await PhoneSender.update()

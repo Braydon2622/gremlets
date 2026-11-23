@@ -148,7 +148,10 @@ struct Scenery {
         let dim = 0.25 + 0.75 * L.light
         func px(_ x: Int, _ y: Int, _ w: Int = 1, _ hgt: Int = 1, _ c: Color) {
             guard w > 0, hgt > 0 else { return }
-            ctx.fill(Path(CGRect(x: CGFloat(x) * p, y: CGFloat(y) * p, width: CGFloat(w) * p, height: CGFloat(hgt) * p)), with: .color(c))
+            // Edges snapped to whole points, so neighbouring pixels meet exactly (no hairline seams between rows).
+            let x0 = (CGFloat(x) * p).rounded(.down), x1 = (CGFloat(x + w) * p).rounded(.down)
+            let y0 = (CGFloat(y) * p).rounded(.down), y1 = (CGFloat(y + hgt) * p).rounded(.down)
+            ctx.fill(Path(CGRect(x: x0, y: y0, width: x1 - x0, height: y1 - y0)), with: .color(c))
         }
         func disc(_ x: Int, _ y: Int, _ r: Int, _ c: Color) {
             for dy in -r...r {
@@ -166,8 +169,29 @@ struct Scenery {
             return L.top.mix(L.bottom, t)
         }
 
-        // Sky, in banded steps like an old game.
-        for r in 0..<gRow { px(0, r, cols, 1, skyAt(r).color) }
+        // Sky, in banded steps like an old game, dithered where two bands meet (a 4×4 ordered pattern).
+        let bayer = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]]
+        let bands = 10.0
+        for r in 0..<gRow {
+            let t = Double(r) / Double(gRow) * bands
+            let lo = t.rounded(.down), frac = t - lo
+            let a = L.top.mix(L.bottom, lo / bands), b = L.top.mix(L.bottom, min(1, (lo + 1) / bands))
+            if frac < 0.07 || frac > 0.93 { px(0, r, cols, 1, (frac > 0.93 ? b : a).color); continue }
+            px(0, r, cols, 1, a.color)
+            for x in 0..<cols where frac > (Double(bayer[r % 4][x % 4]) + 0.5) / 16 { px(x, r, 1, 1, b.color) }
+        }
+        // The northern lights, some clear winter nights.
+        if season == .winter && L.light < 0.5 && overcast < 0.3 && seed % 3 == 0 {
+            for c in 0..<cols {
+                let x = Double(c)
+                let y = Int(Double(gRow) * (0.22 + 0.10 * sin(x * 0.09 + Double(seed)) + 0.05 * sin(x * 0.27)))
+                let len = 5 + Int(4 * (1 + sin(x * 0.21 + 1)))
+                for k in 0..<len {
+                    let tint = RGB(0.35, 1.0, 0.65).mix(RGB(0.70, 0.45, 1.0), Double(k) / Double(len))
+                    px(c, y - k, 1, 1, tint.color(0.30 * (1 - Double(k) / Double(len))))
+                }
+            }
+        }
 
         // Stars.
         if L.light < 0.7 && overcast < 0.4 {
@@ -181,6 +205,11 @@ struct Scenery {
                     px(x, y - 1, 1, 1, Color.white.opacity(a * 0.35)); px(x, y + 1, 1, 1, Color.white.opacity(a * 0.35))
                 }
             }
+            // A shooting star in some of the night's pictures.
+            if h(Int(hour * 6), 81) % 3 == 0 {
+                let sx = cols / 5 + h(Int(hour * 6), 82) % (cols / 3), sy = 2 + h(Int(hour * 6), 83) % max(1, gRow / 4)
+                for k in 0..<7 { px(sx - k, sy + k / 2, 1, 1, Color.white.opacity(a * (0.95 - Double(k) * 0.13))) }
+            }
         }
 
         // Sun or moon on its arc.
@@ -193,6 +222,21 @@ struct Scenery {
             let x = arcX(f), y = Int(Double(gRow) * (0.80 - 0.50 * lift))
             let sun = RGB(1.0, 0.93, 0.55).mix(RGB(1.0, 0.55, 0.28), 1 - lift)
             glow(x, y, p * 9, sun, 0.35)
+            if lift < 0.45 {
+                // Long low light: a few rays fanning out from the sun.
+                let strength = (0.45 - lift) / 0.45 * 0.10
+                for k in 0..<5 {
+                    let ang = Double.pi * (0.62 + Double(k) * 0.09)
+                    var ray = Path()
+                    let c0 = CGPoint(x: (CGFloat(x) + 0.5) * p, y: (CGFloat(y) + 0.5) * p)
+                    let far = CGFloat(cols) * p
+                    ray.move(to: c0)
+                    ray.addLine(to: CGPoint(x: c0.x + far * CGFloat(cos(ang - 0.025)), y: c0.y + far * CGFloat(sin(ang - 0.025)) * 0.6))
+                    ray.addLine(to: CGPoint(x: c0.x + far * CGFloat(cos(ang + 0.025)), y: c0.y + far * CGFloat(sin(ang + 0.025)) * 0.6))
+                    ray.closeSubpath()
+                    ctx.fill(ray, with: .color(sun.color(strength)))
+                }
+            }
             disc(x, y, 3, sun.color)
             px(x - 1, y - 2, 2, 1, Color.white.opacity(0.5))
         } else {
@@ -218,6 +262,15 @@ struct Scenery {
                 px(x + 1, y + 3, w - 2, 1, c.mix(L.top, 0.35).color(0.75))
             }
         }
+        // Birds by day, in fair weather.
+        if L.light > 0.8 && overcast < 0.5 {
+            let bird = L.top.scaled(0.45).color(0.8)
+            for i in 0..<3 {
+                // Low over the hills, between the words and the sun.
+                let bx = cols / 4 + (h(i, 91) + Int(hour * 9)) % max(1, cols / 4), by = gRow * 5 / 10 + h(i, 92) % max(1, gRow / 6)
+                px(bx - 1, by, 1, 1, bird); px(bx, by + 1, 1, 1, bird); px(bx + 1, by, 1, 1, bird)
+            }
+        }
 
         // Far mountains, snow on the high peaks (all of them in winter).
         // Two ranges: a pale far one and a deeper one in front, so the land has depth.
@@ -237,14 +290,29 @@ struct Scenery {
             }
         }
 
-        // Near hills, and the trees along them.
+        // A dark line of forest in the middle distance.
+        let forest = far.mix(L.hill, 0.55).scaled(0.92)
+        for c in 0..<cols {
+            let tip = 2 + (h(c, 101) % 3) + (c % 3 == 0 ? 2 : 0)
+            let base = gRow - Int(Double(rows) * 0.07)
+            px(c, base - tip, 1, tip + 4, forest.color)
+        }
+
+        // Near hills, and the trees along them. Their tops catch the light on the sun's side.
         var hillTop = [Int](repeating: gRow, count: cols)
+        let sunSide = hour < 13 ? 1 : -1
         for c in 0..<cols {
             let x = Double(c)
             let n = 0.5 + 0.3 * sin(x * 0.06 + Double(seed % 5)) + 0.2 * sin(x * 0.17 + 2)
             let ht = Int(n * Double(rows) * 0.12) + 1
             hillTop[c] = gRow - ht
             px(c, gRow - ht, 1, ht, L.hill.color)
+        }
+        if L.light > 0.45 && overcast < 0.6 {
+            let rim = L.hill.mix(L.bottom, 0.45).mix(RGB(1, 0.92, 0.7), 0.25)
+            for c in 1..<(cols - 1) where hillTop[c - sunSide] > hillTop[c] || hillTop[c] < hillTop[c + sunSide] {
+                px(c, hillTop[c], 1, 1, rim.color(0.9))
+            }
         }
         let cottageCol = cottageAt.map { Int($0 * CGFloat(cols)) }
         var tc = h(3, 3) % 4
@@ -277,6 +345,24 @@ struct Scenery {
         for i in 0..<(cols / 7) {
             let x = h(i, 21) % cols, y = gRow + 1 + h(i, 22) % max(1, min(4, groundRows - 2))
             px(x, y, 1, 1, decor[h(i, 23) % decor.count].scaled(dim).color)
+        }
+
+        // A worn path from the cottage door down to the bottom edge.
+        if let cx = cottageCol, groundRows > 3, !snowy {
+            let dirt = RGB(0.62, 0.50, 0.36).scaled(dim).mix(top, snowy ? 0.6 : 0.25)
+            for r in 0..<groundRows {
+                let w = 2 + r / 3, off = r / 4
+                px(cx + 1 - off, gRow + r, w, 1, dirt.color(0.85))
+            }
+        }
+        // Tufts of tall grass along the bottom edge, nearest of all.
+        if groundRows > 5 {
+            let tuft = top.scaled(0.62)
+            for i in 0..<(cols / 3) {
+                let x = h(i, 111) % cols, ht = 1 + h(i, 112) % 3
+                px(x, rows - ht, 1, ht, tuft.color)
+                if ht > 1 { px(x - 1, rows - ht + 1, 1, ht - 1, tuft.color(0.8)); px(x + 1, rows - 1, 1, 1, tuft.color(0.8)) }
+            }
         }
 
         // The cottage, which shows what Claude is doing.
@@ -332,7 +418,7 @@ struct Scenery {
         }
 
         // Fireflies at dusk and night (not in the rain).
-        if L.light < 0.65 && (weather == nil || weather == .clear || weather == .cloudy) {
+        if L.light < 0.65 && season != .winter && (weather == nil || weather == .clear || weather == .cloudy) {
             for i in 0..<9 {
                 let x = (h(i, 31) + mins * (i % 3 + 1)) % cols, y = gRow - 7 + h(i + mins, 32) % 9
                 glow(x, y, p * 2.2, RGB(0.85, 1, 0.45), 0.45)
@@ -392,13 +478,26 @@ struct Scenery {
         if snowy { for k in 2..<5 { px(cx - 6 + k, g - 7 - k, 12 - 2 * k, 1, RGB(0.95, 0.97, 1).scaled(dim).color) } }
         px(cx + 1, g - 4, 2, 4, wood.color)
         if lit { glow(cx - 3, g - 4, 4 * 4.5, warm, 0.45) }
-        px(cx - 4, g - 5, 3, 2, lit ? warm.color : RGB(0.25, 0.32, 0.42).scaled(dim).color)
+        // Working: the window flickers screen-blue, like someone's at a computer in there.
+        let screen = RGB(0.55, 0.80, 1.0)
+        if working { glow(cx - 3, g - 4, 4 * 3.5, screen, 0.45) }
+        px(cx - 4, g - 5, 3, 2, working ? screen.mix(warm, 0.25).color : (lit ? warm.color : RGB(0.25, 0.32, 0.42).scaled(dim).color))
         px(cx - 3, g - 5, 1, 2, wood.color(0.6))
+        // A little fence beside the house.
+        for k in 0..<3 { px(cx + 6 + k * 2, g - 3, 1, 3, wood.scaled(1.15).color) }
+        px(cx + 6, g - 2, 5, 1, wood.scaled(1.15).color)
+        if working {
+            // Sparks from the chimney.
+            for k in 0..<3 { px(cx + 1 + k * 2, g - 15 - k * 3 - (h(k, 121) % 2), 1, 1, RGB(1.0, 0.75, 0.35).color(0.9 - Double(k) * 0.2)) }
+        }
         // A lantern on a post when Claude needs you.
         if waiting {
             px(cx - 9, g - 8, 1, 8, wood.color)
             glow(cx - 9, g - 9, 4 * 6, RGB(1.0, 0.60, 0.25), 0.65)
             px(cx - 10, g - 10, 3, 2, RGB(1.0, 0.70, 0.30).color)
+            // A sign over the door: "!"
+            px(cx - 1, g - 17, 3, 5, RGB(1.0, 0.85, 0.30).color)
+            px(cx, g - 16, 1, 2, RGB(0.35, 0.20, 0.10).color); px(cx, g - 13, 1, 1, RGB(0.35, 0.20, 0.10).color)
         }
         // A flag when it's done.
         if mood == .done {

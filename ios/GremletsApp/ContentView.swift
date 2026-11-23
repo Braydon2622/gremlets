@@ -128,7 +128,7 @@ struct ContentView: View {
             Text("Add the widget").font(.headline)
             Text("Touch and hold the Home Screen or Lock Screen, tap **Edit**, then **Add Widget**, and pick **Gremlets**. Your Mac updates it within seconds of a change.")
                 .font(.subheadline).foregroundStyle(.secondary)
-            Text("Notes come through ntfy.sh, a free public relay, sealed with a key that only your Mac and this iPhone have. Project names appear only if you turn on Show Project Names on the Mac.")
+            Text("Notes come through iCloud (or ntfy.sh, a free public relay, until the Mac moves over), sealed with a key that only your computers, this iPhone and your watch have. Project names appear only if you turn on Show Project Names on the Mac.")
                 .font(.footnote).foregroundStyle(.tertiary)
         }
     }

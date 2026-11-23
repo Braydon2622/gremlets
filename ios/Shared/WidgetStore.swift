@@ -43,29 +43,54 @@ enum WidgetStore {
         if let d = try? s.encoded() { defaults.set(d, forKey: snapKey) }
     }
 
-    /// Asks ntfy for the Mac's recent notes and returns the newest snapshot (remembered for next time), or the last
-    /// one we had if the network or the relay let us down.
-    static func fetch() async -> WidgetSnapshot? {
-        guard let p = pairing else { return nil }
-        var req = URLRequest(url: p.pollURL, timeoutInterval: 12)
-        req.cachePolicy = .reloadIgnoringLocalCacheData
-        if let (data, resp) = try? await URLSession.shared.data(for: req),
-           (resp as? HTTPURLResponse)?.statusCode == 200,
-           let snap = p.latest(inPoll: data) {
-            if (lastSnapshot?.at ?? 0) <= snap.at { remember(snap) }
-            return lastSnapshot ?? snap
-        }
-        return lastSnapshot
+    /// Everything the Mac and the PC have posted: the widget's snapshot and both desks. CloudKit first; ntfy.sh too,
+    /// for a Mac that hasn't moved over yet (the newer note wins).
+    struct Fetched {
+        var snapshot: WidgetSnapshot?
+        var desk: DeskNote?
+        var pcDesk: DeskNote?
     }
 
-    /// The Mac's latest desk note (questions waiting, queued tasks, jobs, the overnight report), for the app.
-    static func fetchDesk() async -> DeskNote? {
+    static func fetchAll(snapshotOnly: Bool = false) async -> Fetched {
+        guard let p = pairing else { return Fetched() }
+        let names = snapshotOnly ? [p.cloudName(.widget)] : [p.cloudName(.widget), p.cloudName(.desk), p.cloudName(.pcDesk)]
+        async let cloud = CloudStore.fetch(names)
+        async let ntfy = poll(p)
+        let (c, n) = await (cloud, ntfy)
+        var f = Fetched()
+        let cloudSnap = p.openSnapshot(c?[p.cloudName(.widget)])
+        let ntfySnap = n.flatMap { p.latest(inPoll: $0) }
+        f.snapshot = [cloudSnap, ntfySnap].compactMap { $0 }.max { $0.at < $1.at }
+        if let s = f.snapshot, (lastSnapshot?.at ?? 0) <= s.at { remember(s) }
+        f.snapshot = lastSnapshot ?? f.snapshot
+        if !snapshotOnly {
+            let cloudDesk = p.openDesk(c?[p.cloudName(.desk)])
+            let ntfyDesk = n.flatMap { p.latestDesk(inPoll: $0) }
+            f.desk = [cloudDesk, ntfyDesk].compactMap { $0 }.max { $0.at < $1.at }
+            f.pcDesk = p.openDesk(c?[p.cloudName(.pcDesk)]).flatMap { Date().timeIntervalSince1970 - $0.at < 24 * 3600 ? $0 : nil }
+            if let v = f.desk?.via { defaults.set(v, forKey: "mac.via") }
+        }
+        return f
+    }
+
+    /// The newest snapshot (remembered for next time), or the last one we had if the network let us down.
+    static func fetch() async -> WidgetSnapshot? { await fetchAll(snapshotOnly: true).snapshot }
+
+    /// How the Mac hears the phone: "cloud" or "ntfy" (from its latest desk note).
+    static var macVia: String { defaults.string(forKey: "mac.via") ?? "ntfy" }
+
+    /// A computer's change reviews (diffs), from CloudKit.
+    static func fetchReviews(pc: Bool) async -> DeskReviews? {
         guard let p = pairing else { return nil }
+        let name = p.cloudName(pc ? .pcReviews : .reviews)
+        return p.openReviews(await CloudStore.fetch([name])?[name])
+    }
+
+    private static func poll(_ p: WidgetPairing) async -> Data? {
         var req = URLRequest(url: p.pollURL, timeoutInterval: 12)
         req.cachePolicy = .reloadIgnoringLocalCacheData
-        guard let (data, resp) = try? await URLSession.shared.data(for: req),
-              (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-        return p.latestDesk(inPoll: data)
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        return data
     }
 
     // MARK: Keychain (shared with the widget through the App Group)

@@ -76,9 +76,19 @@ final class WidgetLink {
         let claudeChanged = lastSent.map { snap.sessions != $0.sessions || snap.doneToday != $0.doneToday } ?? true
         let changed = lastSent.map { !snap.sameScene(as: $0) } ?? true
         let gap = now - lastSentAt
-        let due = gap >= Self.heartbeat || (claudeChanged && gap >= Self.forcedGap) || (changed && gap >= Self.minGap) || lastSent == nil
-        guard due || (claude && gap >= Self.forcedGap) else { return }
+        let cloud = CloudRelay.shared.ready
+        // CloudKit has no daily quota: post much more readily there.
+        let (minGap, forcedGap, heartbeat) = cloud ? (60.0, 20.0, 10 * 60.0) : (Self.minGap, Self.forcedGap, Self.heartbeat)
+        let due = gap >= heartbeat || (claudeChanged && gap >= forcedGap) || (changed && gap >= minGap) || lastSent == nil
+        guard due || (claude && gap >= forcedGap) else { return }
         guard let body = try? pairing.seal(snap), let url = URL(string: "\(WidgetPairing.relay)/\(pairing.topic)") else { return }
+        if cloud {
+            lastSent = snap; lastSentAt = now
+            CloudRelay.shared.save(pairing.cloudName(.widget), data: Data(body.utf8)) { [weak self] ok in
+                if ok { sent() } else { self?.lastSentAt = now - heartbeat + 60 }   // try again in a minute
+            }
+            return
+        }
         // Keep the note in ntfy's cache, but never push it anywhere (the widget polls).
         guard RelayBudget.post(Data(body.utf8), to: url, urgent: false, done: { ok in if ok { sent() } }) else { return }
         lastSent = snap; lastSentAt = now

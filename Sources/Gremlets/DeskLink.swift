@@ -116,6 +116,18 @@ final class DeskLink {
                      key: key, event: event, hooked: true, polled: now)
             let body = showDetails() ? (detail ?? "Allow or deny from here.") : "Tap to see what it wants to do, then Allow or Deny."
             sendAlert("\(project): \(title)?", body, o.ask.category, true, ["ask": id, "session": short], short)
+        case "Stop" where (j["review"] as? [String: Any]).flatMap({ DeskReview(hook: $0, id: id, project: project, at: now) }) != nil:
+            // Claude finished with changes in the repo: review them from the phone.
+            var r = DeskReview(hook: j["review"] as! [String: Any], id: id, project: project, at: now)!
+            if !showDetails() { r.summary = nil }
+            o = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .review, title: "Review changes",
+                                  detail: r.line, at: now),
+                     key: key, event: event, hooked: true, polled: now)
+            wait = 12 * 3600
+            reviews.add(r)
+            postReviews()
+            sendAlert("\(project): review Claude's changes", r.line + ". Commit, ask for changes, or discard.", o.ask.category, false,
+                      ["ask": id, "session": short], short)
         case "Stop":
             let message = j["message"] as? String ?? ""
             let question = DeskText.lastQuestion(message)
@@ -174,7 +186,7 @@ final class DeskLink {
     // MARK: From the phone
 
     func phone(_ n: PhoneNote) {
-        guard let action = n.action else { return }
+        guard let action = n.action, n.isFor("mac") else { return }
         let now = Date().timeIntervalSince1970
         if action == "queue" {
             guard let text = n.text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return }
@@ -208,8 +220,24 @@ final class DeskLink {
             open[id]?.answer = answer
         case .question, .choice:
             if case .reply = answer { open[id]?.answer = answer } else if answer == .stop || answer == .deny { open[id]?.answer = .pass }
+        case .review:
+            switch answer {
+            case .commit, .discard, .reply: open[id]?.answer = answer
+            case .stop, .deny, .pass: open[id]?.answer = .pass
+            default: return
+            }
         }
         changed()
+    }
+
+    // MARK: Reviews
+
+    private var reviews = DeskReviews()
+
+    /// The diffs go in their own record (CloudKit only: they're far too big for an ntfy note).
+    private func postReviews() {
+        guard let p = pairing(), CloudRelay.shared.ready, let body = try? p.seal(reviews) else { return }
+        CloudRelay.shared.save(p.cloudName(.reviews), data: Data(body.utf8))
     }
 
     /// Ends a session's turn before its next tool call (the PreToolUse hook finds this file).
@@ -401,6 +429,8 @@ final class DeskLink {
         for (key, project) in liveSessions() { if let id = shortID(key) { s[id] = projectName(project) } }
         n.sessions = s
         n.listening = open.values.filter { $0.event == "Stop" && $0.answer == nil }.map(\.ask.session)
+        n.machine = "mac"
+        n.via = CloudRelay.shared.ready ? "cloud" : "ntfy"
         return n.fitted()
     }
 
@@ -415,9 +445,19 @@ final class DeskLink {
         if let last = lastPosted, n.sameDesk(as: last) { dirty = false; return }
         let urgent = lastPosted.map { n.asks != $0.asks || n.queue != $0.queue || n.listening != $0.listening || n.overnight != $0.overnight
             || n.jobs.map(\.state) != $0.jobs.map(\.state) } ?? true
-        if !urgent && gap < 10 * 60 { return }
-        if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil {
+        let cloud = CloudRelay.shared.ready
+        if !urgent && gap < (cloud ? 60 : 10 * 60) { return }
+        if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil && !cloud {
             dirty = false; return
+        }
+        if cloud {
+            // No 4 KB cap and no quota on CloudKit.
+            guard let body = try? p.seal(n) else { return }
+            lastPosted = n; lastPostedAt = now; dirty = false
+            CloudRelay.shared.save(p.cloudName(.desk), data: Data(body.utf8)) { [weak self] ok in
+                if !ok { self?.lastPosted = nil; self?.dirty = true }   // try again on the next tick (after the back-off)
+            }
+            return
         }
         guard var body = try? p.seal(n) else { return }
         // ntfy keeps notes under 4 KB as messages; trim until it fits.

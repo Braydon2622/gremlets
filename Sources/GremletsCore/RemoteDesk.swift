@@ -23,6 +23,8 @@ public struct DeskAsk: Codable, Equatable, Sendable {
         case choice
         /// Claude seems stuck in a loop: Stop / Let it run.
         case stuck
+        /// Claude finished with changes in the repo: Commit / Ask for changes / Discard (the diff is in `DeskReviews`).
+        case review
     }
     public var id: String
     /// The board's short session id ("s3").
@@ -51,6 +53,7 @@ public struct DeskAsk: Codable, Equatable, Sendable {
         case .permission: canAlways == true ? "APPROVE_ALWAYS" : "APPROVE"
         case .question, .choice: "REPLY"
         case .stuck: "STUCK"
+        case .review: "REVIEW"
         }
     }
 
@@ -66,6 +69,8 @@ public enum DeskAnswer: Equatable, Sendable {
     case allow, always, deny
     case reply(String)
     case stop, keepGoing
+    /// A change review: commit it, or put it away (`git stash`, so nothing is lost).
+    case commit, discard
     /// Hand it back to the terminal (you came back to the Mac, or nobody answered in time).
     case pass
 
@@ -80,6 +85,8 @@ public enum DeskAnswer: Equatable, Sendable {
             self = .reply(String(t.prefix(2000)))
         case "stop": self = .stop
         case "keep": self = .keepGoing
+        case "commit": self = .commit
+        case "discard": self = .discard
         default: return nil
         }
     }
@@ -93,6 +100,8 @@ public enum DeskAnswer: Equatable, Sendable {
         case .reply(let t): ["state": "reply", "text": t]
         case .stop: ["state": "stop"]
         case .keepGoing: ["state": "pass"]
+        case .commit: ["state": "commit"]
+        case .discard: ["state": "discard"]
         case .pass: ["state": "pass"]
         }
     }
@@ -173,12 +182,18 @@ public struct DeskNote: Codable, Equatable, Sendable {
     public var sessions: [String: String] = [:]
     /// Sessions sitting at a stop the phone can answer (a task sent there starts at once).
     public var listening: [String] = []
+    /// Which computer this desk is: "mac" (nil from older Macs) or "pc".
+    public var machine: String?
+    /// How that computer hears the phone: "cloud" (CloudKit) or "ntfy" (nil means ntfy).
+    public var via: String?
 
     public init(at: Double) { self.at = at }
 
+    public var isPC: Bool { machine == "pc" }
+
     public func sameDesk(as o: DeskNote) -> Bool {
         asks == o.asks && queue == o.queue && jobs == o.jobs && overnight == o.overnight && usage == o.usage
-            && sessions == o.sessions && listening == o.listening
+            && sessions == o.sessions && listening == o.listening && machine == o.machine && via == o.via
     }
 
     /// Trims to fit a note: fewer asks and jobs, shorter details.
@@ -217,6 +232,115 @@ extension WidgetPairing {
             if best == nil || n.at > best!.at { best = n }
         }
         return best
+    }
+}
+
+// MARK: - Reviewing Claude's changes from the phone
+
+/// What Claude changed in its repo before it stopped: the files, the diff, and whether the tests it ran passed.
+/// The hook gathers it (`git diff HEAD` plus new files); the phone shows it with Commit / Ask for changes / Discard.
+public struct DeskReview: Codable, Equatable, Sendable {
+    public struct File: Codable, Equatable, Sendable {
+        public var path: String
+        /// "M" changed, "A" new, "D" deleted, "R" renamed.
+        public var status: String
+        public var added: Int
+        public var removed: Int
+        public init(path: String, status: String, added: Int, removed: Int) {
+            self.path = path; self.status = status; self.added = added; self.removed = removed
+        }
+    }
+    /// The ask it belongs to.
+    public var id: String
+    public var project: String
+    public var branch: String?
+    public var files: [File]
+    /// The unified diff, trimmed to `maxDiff`.
+    public var diff: String
+    public var truncated: Bool
+    /// "passed", "failed" or nil (no tests run this turn), and the command that decided it.
+    public var tests: String?
+    public var testCommand: String?
+    /// Claude's own last words about it.
+    public var summary: String?
+    public var at: Double
+
+    public static let maxDiff = 60_000
+    public static let maxFiles = 60
+
+    public init(id: String, project: String, branch: String?, files: [File], diff: String, tests: String?, testCommand: String?,
+                summary: String?, at: Double) {
+        self.id = id; self.project = project; self.branch = branch
+        self.files = Array(files.prefix(Self.maxFiles))
+        self.truncated = diff.utf8.count > Self.maxDiff
+        self.diff = self.truncated ? String(decoding: Data(diff.utf8).prefix(Self.maxDiff), as: UTF8.self) : diff
+        self.tests = tests; self.testCommand = testCommand; self.summary = summary; self.at = at
+    }
+
+    public var added: Int { files.reduce(0) { $0 + $1.added } }
+    public var removed: Int { files.reduce(0) { $0 + $1.removed } }
+
+    /// "3 files · +120 −14 · tests passed"
+    public var line: String {
+        var parts = ["\(files.count) file\(files.count == 1 ? "" : "s")", "+\(added) −\(removed)"]
+        if let tests { parts.append("tests \(tests)") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// From the hook's `review` object (scripts/gremlet-phone-gate, gremlets-pc).
+    public init?(hook j: [String: Any], id: String, project: String, at: Double) {
+        let files = (j["files"] as? [[String: Any]] ?? []).compactMap { f -> File? in
+            guard let p = f["path"] as? String, !p.isEmpty else { return nil }
+            return File(path: String(p.prefix(300)), status: String((f["status"] as? String ?? "M").prefix(1)),
+                        added: f["added"] as? Int ?? 0, removed: f["removed"] as? Int ?? 0)
+        }
+        guard !files.isEmpty else { return nil }
+        let tests = (j["tests"] as? String).flatMap { ["passed", "failed"].contains($0) ? $0 : nil }
+        self.init(id: id, project: project, branch: (j["branch"] as? String).map { String($0.prefix(80)) }, files: files,
+                  diff: j["diff"] as? String ?? "", tests: tests, testCommand: (j["testCommand"] as? String).map { DeskText.clip($0, 120) },
+                  summary: (j["summary"] as? String).map { DeskText.clip($0, 600) }, at: at)
+    }
+
+    /// The diff split per file, for the phone's file-by-file view.
+    public var perFile: [(path: String, lines: [Substring])] {
+        var out: [(String, [Substring])] = []
+        for line in diff.split(separator: "\n", omittingEmptySubsequences: false) {
+            if line.hasPrefix("diff --git ") {
+                let path = line.split(separator: " ").last.map { $0.hasPrefix("b/") ? String($0.dropFirst(2)) : String($0) } ?? ""
+                out.append((path, []))
+            } else if !out.isEmpty {
+                out[out.count - 1].1.append(line)
+            }
+        }
+        return out
+    }
+}
+
+/// The latest reviews (newest last), in their own sealed record: diffs are too big for the desk note.
+public struct DeskReviews: Codable, Equatable, Sendable {
+    public var type = "reviews"
+    public var reviews: [DeskReview] = []
+    public init() {}
+    public static let keep = 3
+
+    public mutating func add(_ r: DeskReview) {
+        reviews.removeAll { $0.id == r.id }
+        reviews.append(r)
+        if reviews.count > Self.keep { reviews.removeFirst(reviews.count - Self.keep) }
+    }
+
+    public func review(_ id: String) -> DeskReview? { reviews.first { $0.id == id } }
+
+    public static func decode(_ data: Data) -> DeskReviews? {
+        guard let r = try? JSONDecoder().decode(DeskReviews.self, from: data), r.type == "reviews" else { return nil }
+        return r
+    }
+}
+
+extension WidgetPairing {
+    public func seal(_ r: DeskReviews) throws -> String {
+        let e = JSONEncoder(); e.outputFormatting = [.sortedKeys]
+        return try NoteSeal.seal(try e.encode(r), key: key, room: room)
     }
 }
 

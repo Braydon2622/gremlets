@@ -1,22 +1,30 @@
 #!/usr/bin/env python3
-"""Writes ios/Gremlets.xcodeproj/project.pbxproj (an iOS app + its WidgetKit extension, both using the
-GremletsCore library from the Swift package at the repo root). Re-run after adding or removing source files:
+"""Writes ios/Gremlets.xcodeproj/project.pbxproj (an iOS app + its WidgetKit extension, and the Apple Watch app + its
+complication, all using the GremletsCore library from the Swift package at the repo root). Re-run after adding or
+removing source files:
     python3 ios/scripts/make-project.py
+GREMLETS_WATCH=0 leaves the watch out (for a team with no Apple Watch registered).
 """
 import hashlib, os
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))  # ios/
+WATCH = os.environ.get("GREMLETS_WATCH", "1") != "0"
 
 def uid(*parts):
     return hashlib.md5("/".join(parts).encode()).hexdigest()[:24].upper()
 
 APP_ID = "com.braydonhart.gremlets.ios"
 WIDGET_ID = APP_ID + ".widget"
+WATCH_ID = APP_ID + ".watchkitapp"
+WATCH_WIDGET_ID = WATCH_ID + ".widget"
 TEAM = "3X47URKK6N"  # Braydon Hart (the Apple Developer account); Xcode signs automatically with it
 
 def swift_files(d):
     return sorted(f for f in os.listdir(os.path.join(ROOT, d)) if f.endswith(".swift"))
 
 groups = {"GremletsApp": swift_files("GremletsApp"), "GremletsWidget": swift_files("GremletsWidget"), "Shared": swift_files("Shared")}
+if WATCH:
+    groups.update({"GremletsWatch": swift_files("GremletsWatch"), "GremletsWatchWidget": swift_files("GremletsWatchWidget"),
+                   "WatchShared": swift_files("WatchShared")})
 objs = []
 def obj(i, body): objs.append((i, body))
 
@@ -32,12 +40,22 @@ extra = {
     ("GremletsWidget", "Info.plist"): "text.plist.xml", ("GremletsWidget", "GremletsWidget.entitlements"): "text.plist.entitlements",
     ("Shared", "Sprites"): "folder",
 }
+if WATCH:
+    extra.update({("GremletsWatch", "Info.plist"): "text.plist.xml", ("GremletsWatch", "GremletsWatch.entitlements"): "text.plist.entitlements",
+                  ("GremletsWatchWidget", "Info.plist"): "text.plist.xml",
+                  ("GremletsWatchWidget", "GremletsWatchWidget.entitlements"): "text.plist.entitlements"})
 for (g, f), t in extra.items():
     ref[(g, f)] = uid("ref", g, f)
     obj(ref[(g, f)], f'{{isa = PBXFileReference; lastKnownFileType = {t}; path = "{f}"; sourceTree = "<group>"; }}')
 APP_PRODUCT, WIDGET_PRODUCT = uid("product", "app"), uid("product", "widget")
+WATCH_PRODUCT, WATCH_WIDGET_PRODUCT = uid("product", "watch"), uid("product", "watchwidget")
 obj(APP_PRODUCT, '{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gremlets.app; sourceTree = BUILT_PRODUCTS_DIR; }')
 obj(WIDGET_PRODUCT, '{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GremletsWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; }')
+products = [APP_PRODUCT, WIDGET_PRODUCT]
+if WATCH:
+    obj(WATCH_PRODUCT, '{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GremletsWatch.app; sourceTree = BUILT_PRODUCTS_DIR; }')
+    obj(WATCH_WIDGET_PRODUCT, '{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GremletsWatchWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; }')
+    products += [WATCH_PRODUCT, WATCH_WIDGET_PRODUCT]
 
 # Groups
 MAIN, PRODUCTS = uid("group", "main"), uid("group", "products")
@@ -45,22 +63,29 @@ gid = {g: uid("group", g) for g in groups}
 for g in groups:
     kids = [ref[k] for k in ref if k[0] == g]
     obj(gid[g], '{isa = PBXGroup; children = (%s); path = %s; sourceTree = "<group>"; }' % (", ".join(kids), g))
-obj(PRODUCTS, '{isa = PBXGroup; children = (%s, %s); name = Products; sourceTree = "<group>"; }' % (APP_PRODUCT, WIDGET_PRODUCT))
+obj(PRODUCTS, '{isa = PBXGroup; children = (%s); name = Products; sourceTree = "<group>"; }' % ", ".join(products))
 obj(MAIN, '{isa = PBXGroup; children = (%s, %s); sourceTree = "<group>"; }' % (", ".join(gid.values()), PRODUCTS))
 
 # Package
-PKG, CORE_APP, CORE_WIDGET = uid("pkg"), uid("pkgdep", "app"), uid("pkgdep", "widget")
+PKG = uid("pkg")
 obj(PKG, '{isa = XCLocalSwiftPackageReference; relativePath = ..; }')
-obj(CORE_APP, '{isa = XCSwiftPackageProductDependency; package = %s; productName = GremletsCore; }' % PKG)
-obj(CORE_WIDGET, '{isa = XCSwiftPackageProductDependency; package = %s; productName = GremletsCore; }' % PKG)
+def core(name):
+    i = uid("pkgdep", name)
+    obj(i, '{isa = XCSwiftPackageProductDependency; package = %s; productName = GremletsCore; }' % PKG)
+    return i
 
-def target(name, src_groups, resources, product, product_type, pkgdep, info, ents, bundle_id, extra_settings, deps=(), extra_phases=()):
+PROJECT = uid("project")
+
+def target(name, src_groups, resources, product, product_type, pkgdep, info, ents, bundle_id, extra_settings,
+           deps=(), extra_phases=(), extra_srcs=()):
     t = uid("target", name)
     bf = lambda *p: uid("bf", name, *p)
     srcs = []
     for g in src_groups:
         for f in groups[g]:
             obj(bf("src", g, f), '{isa = PBXBuildFile; fileRef = %s; }' % ref[(g, f)]); srcs.append(bf("src", g, f))
+    for g, f in extra_srcs:
+        obj(bf("src", g, f), '{isa = PBXBuildFile; fileRef = %s; }' % ref[(g, f)]); srcs.append(bf("src", g, f))
     res = []
     for k in resources:
         obj(bf("res", *k), '{isa = PBXBuildFile; fileRef = %s; }' % ref[k]); res.append(bf("res", *k))
@@ -91,27 +116,54 @@ def target(name, src_groups, resources, product, product_type, pkgdep, info, ent
         % (cl, ", ".join(phases), ", ".join(deps), name, pkgdep, name, product, product_type))
     return t
 
-PROJECT = uid("project")
+def embed(key, target_t, target_name, product, subfolder, dst, phase_name):
+    """A dependency on `target_t` and a copy phase that puts its product inside the parent."""
+    proxy, dep, ebf, phase = uid("proxy", key), uid("dep", key), uid("bf", "embed", key), uid("phase", "embed", key)
+    obj(proxy, '{isa = PBXContainerItemProxy; containerPortal = %s; proxyType = 1; remoteGlobalIDString = %s; remoteInfo = %s; }' % (PROJECT, target_t, target_name))
+    obj(dep, '{isa = PBXTargetDependency; target = %s; targetProxy = %s; }' % (target_t, proxy))
+    obj(ebf, '{isa = PBXBuildFile; fileRef = %s; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; }' % product)
+    obj(phase, '{isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "%s"; dstSubfolderSpec = %d; files = (%s); name = "%s"; runOnlyForDeploymentPostprocessing = 0; }' % (dst, subfolder, ebf, phase_name))
+    return dep, phase
+
 widget_t = target("GremletsWidgetExtension", ["GremletsWidget", "Shared"], [("Shared", "Sprites")], WIDGET_PRODUCT,
-                  "com.apple.product-type.app-extension", CORE_WIDGET, "GremletsWidget/Info.plist",
+                  "com.apple.product-type.app-extension", core("widget"), "GremletsWidget/Info.plist",
                   "GremletsWidget/GremletsWidget.entitlements", WIDGET_ID,
                   {"SKIP_INSTALL": "YES", "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
                    "INFOPLIST_KEY_NSHumanReadableCopyright": '""'})
-# The app embeds the widget.
-proxy, dep, embed_bf, embed = uid("proxy"), uid("dep"), uid("bf", "embed"), uid("phase", "embed")
-obj(proxy, '{isa = PBXContainerItemProxy; containerPortal = %s; proxyType = 1; remoteGlobalIDString = %s; remoteInfo = GremletsWidgetExtension; }' % (PROJECT, widget_t))
-obj(dep, '{isa = PBXTargetDependency; target = %s; targetProxy = %s; }' % (widget_t, proxy))
-obj(embed_bf, '{isa = PBXBuildFile; fileRef = %s; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; }' % WIDGET_PRODUCT)
-obj(embed, '{isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = ""; dstSubfolderSpec = 13; files = (%s); name = "Embed Foundation Extensions"; runOnlyForDeploymentPostprocessing = 0; }' % embed_bf)
+app_deps, app_phases, all_targets = [], [], [widget_t]
+dep, phase = embed("widget", widget_t, "GremletsWidgetExtension", WIDGET_PRODUCT, 13, "", "Embed Foundation Extensions")
+app_deps.append(dep); app_phases.append(phase)
+
+# The watch app, with its complication inside, goes inside the iPhone app (Watch/).
+if WATCH:
+    watch_common = {"SDKROOT": "watchos", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "TARGETED_DEVICE_FAMILY": "4"}
+    wwidget_t = target("GremletsWatchWidgetExtension", ["GremletsWatchWidget", "WatchShared"], [], WATCH_WIDGET_PRODUCT,
+                       "com.apple.product-type.app-extension", core("watchwidget"), "GremletsWatchWidget/Info.plist",
+                       "GremletsWatchWidget/GremletsWatchWidget.entitlements", WATCH_WIDGET_ID,
+                       dict(watch_common, SKIP_INSTALL="YES",
+                            LD_RUNPATH_SEARCH_PATHS='"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"'),
+                       extra_srcs=[("Shared", "CloudStore.swift")])
+    wdep, wphase = embed("watchwidget", wwidget_t, "GremletsWatchWidgetExtension", WATCH_WIDGET_PRODUCT, 13, "", "Embed Foundation Extensions")
+    watch_t = target("GremletsWatch", ["GremletsWatch", "WatchShared"], [], WATCH_PRODUCT, "com.apple.product-type.application",
+                     core("watch"), "GremletsWatch/Info.plist", "GremletsWatch/GremletsWatch.entitlements", WATCH_ID,
+                     dict(watch_common, SKIP_INSTALL="YES", INFOPLIST_KEY_WKCompanionAppBundleIdentifier=APP_ID,
+                          INFOPLIST_KEY_UISupportedInterfaceOrientations='"UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"',
+                          LD_RUNPATH_SEARCH_PATHS='"$(inherited) @executable_path/Frameworks"'),
+                     deps=[wdep], extra_phases=[wphase], extra_srcs=[("Shared", "CloudStore.swift")])
+    dep, phase = embed("watch", watch_t, "GremletsWatch", WATCH_PRODUCT, 16, "$(CONTENTS_FOLDER_PATH)/Watch", "Embed Watch Content")
+    app_deps.append(dep); app_phases.append(phase)
+    all_targets += [watch_t, wwidget_t]
+
 app_t = target("Gremlets", ["GremletsApp", "Shared"], [("GremletsApp", "Assets.xcassets"), ("Shared", "Sprites")], APP_PRODUCT,
-               "com.apple.product-type.application", CORE_APP, "GremletsApp/Info.plist", "GremletsApp/GremletsApp.entitlements", APP_ID,
+               "com.apple.product-type.application", core("app"), "GremletsApp/Info.plist", "GremletsApp/GremletsApp.entitlements", APP_ID,
                {"ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
                 "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES", "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",
                 "INFOPLIST_KEY_UISupportedInterfaceOrientations": "UIInterfaceOrientationPortrait",
                 "INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad": '"UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight"',
-                "INFOPLIST_KEY_LSApplicationCategoryType": '"public.app-category.entertainment"',
+                "INFOPLIST_KEY_LSApplicationCategoryType": '"public.app-category.developer-tools"',
                 "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks"', "ENABLE_PREVIEWS": "YES"},
-               deps=[dep], extra_phases=[embed])
+               deps=app_deps, extra_phases=app_phases)
+all_targets = [app_t] + all_targets
 
 pcfgs = []
 for c in ("Debug", "Release"):
@@ -127,8 +179,9 @@ for c in ("Debug", "Release"):
     pcfgs.append(ci)
 pcl = uid("pcfglist")
 obj(pcl, '{isa = XCConfigurationList; buildConfigurations = (%s); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; }' % ", ".join(pcfgs))
-obj(PROJECT, '{isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {%s = {CreatedOnToolsVersion = 15.0; }; %s = {CreatedOnToolsVersion = 15.0; }; }; }; buildConfigurationList = %s; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = %s; packageReferences = (%s); productRefGroup = %s; projectDirPath = ""; projectRoot = ""; targets = (%s, %s); }'
-    % (app_t, widget_t, pcl, MAIN, PKG, PRODUCTS, app_t, widget_t))
+attrs = " ".join("%s = {CreatedOnToolsVersion = 15.0; };" % t for t in all_targets)
+obj(PROJECT, '{isa = PBXProject; attributes = {BuildIndependentTargetsInParallel = 1; LastSwiftUpdateCheck = 1500; LastUpgradeCheck = 1500; TargetAttributes = {%s}; }; buildConfigurationList = %s; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; hasScannedForEncodings = 0; knownRegions = (en, Base); mainGroup = %s; packageReferences = (%s); productRefGroup = %s; projectDirPath = ""; projectRoot = ""; targets = (%s); }'
+    % (attrs, pcl, MAIN, PKG, PRODUCTS, ", ".join(all_targets)))
 
 out = "// !$*UTF8*$!\n{\n\tarchiveVersion = 1;\n\tclasses = {\n\t};\n\tobjectVersion = 60;\n\tobjects = {\n"
 for i, b in sorted(objs):
@@ -136,7 +189,7 @@ for i, b in sorted(objs):
 out += f"\t}};\n\trootObject = {PROJECT};\n}}\n"
 os.makedirs(os.path.join(ROOT, "Gremlets.xcodeproj"), exist_ok=True)
 open(os.path.join(ROOT, "Gremlets.xcodeproj", "project.pbxproj"), "w").write(out)
-print("wrote", len(objs), "objects")
+print("wrote", len(objs), "objects", "(with the watch app)" if WATCH else "(no watch app)")
 
 # A shared scheme named "Gremlets iPhone". Without it Xcode's automatic "Gremlets" scheme can pick the Mac app
 # from the Swift package at the repo root (it has a product called Gremlets too) and try to build it for iOS.

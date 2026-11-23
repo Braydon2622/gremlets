@@ -219,10 +219,22 @@ final class PushLink {
 
     // MARK: Phone notes (tokens and taps)
 
+    private var seenTaps: [String] = []
+    private var cloudPolling = false
+    private var lastNtfyPoll: Double = 0
+
     private func poll() {
-        guard !polling, let p = pairing(), let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)/json?poll=1&since=\(d.string(forKey: "push.lastID") ?? "24h")") else { return }
+        guard let p = pairing() else { return }
+        let now = Date().timeIntervalSince1970
+        lastPoll = now
+        if CloudRelay.shared.ready {
+            pollCloud(p)
+            // ntfy stays on as the fallback (a phone without iCloud, or an older app), checked less often.
+            guard now - lastNtfyPoll >= 30 else { return }
+        }
+        lastNtfyPoll = now
+        guard !polling, let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)/json?poll=1&since=\(d.string(forKey: "push.lastID") ?? "24h")") else { return }
         polling = true
-        lastPoll = Date().timeIntervalSince1970
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.cachePolicy = .reloadIgnoringLocalCacheData
         URLSession.shared.dataTask(with: req) { [weak self] data, resp, _ in
@@ -237,6 +249,25 @@ final class PushLink {
         }.resume()
     }
 
+    /// The phone's and the watch's CloudKit inboxes: whatever came in since we last looked.
+    private func pollCloud(_ p: WidgetPairing) {
+        guard !cloudPolling else { return }
+        cloudPolling = true
+        let slots: [CloudBox.Slot] = [.phone, .watch]
+        CloudRelay.shared.fetch(slots.map { p.cloudName($0) }) { [weak self] recs in
+            guard let self else { return }
+            self.cloudPolling = false
+            guard let recs else { return }
+            for slot in slots {
+                let k = "cloud.seen.\(slot.rawValue)"
+                let first = self.d.object(forKey: k) == nil
+                let (notes, seq) = p.phoneNotes(inbox: recs[p.cloudName(slot)], after: self.d.integer(forKey: k))
+                if seq != self.d.integer(forKey: k) || first { self.d.set(seq, forKey: k) }
+                for n in notes { self.take(n) }
+            }
+        }
+    }
+
     private func take(_ n: PhoneNote) {
         // Old notes (from before a restart) only update tokens; their taps are stale.
         let fresh = Date().timeIntervalSince1970 - n.at < 120
@@ -247,7 +278,11 @@ final class PushLink {
         set(n.activity, "push.activity")
         if activityToken != hadActivity && activityToken != nil { activityTokenArrived() }
         if changed { onChange() }
-        guard fresh else { return }
+        guard fresh, n.isFor("mac") else { return }
+        // The same tap can arrive through both relays: act on it once.
+        let tap = "\(n.at)|\(n.action ?? "")|\(n.ask ?? "")"
+        guard !seenTaps.contains(tap) else { return }
+        seenTaps.append(tap); if seenTaps.count > 50 { seenTaps.removeFirst() }
         switch n.action {
         case "show": if let s = n.session { onShowSession(s) }
         case "test": sendTest()

@@ -3,6 +3,7 @@ import WidgetKit
 import UserNotifications
 import ActivityKit
 import GremletsCore
+import Combine
 
 /// The iPhone app: pairs with the Mac (scan the QR code from the Gremlets menu → Add iPhone Widget, or paste the
 /// code), turns on alerts, and previews the widget. The Mac does the rest with pushes: alerts when Claude needs you,
@@ -17,6 +18,7 @@ struct GremletsApp: App {
             ContentView()
                 .environmentObject(model)
                 .onOpenURL { model.open($0) }
+                .task { await Plus.shared.start() }
         }
     }
 }
@@ -30,6 +32,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         center.setNotificationCategories(DeskAlerts.categories)
         if WidgetStore.pairing != nil { application.registerForRemoteNotifications() }
         LiveTokens.watch()
+        WatchLink.shared.start()
         return true
     }
 
@@ -51,22 +54,26 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         let info = response.notification.request.content.userInfo
         let session = info["session"] as? String
         let ask = info["ask"] as? String
+        let to = info["to"] as? String   // "pc" for the PC's asks
         switch response.actionIdentifier {
         case "show":
-            if let session { await PhoneSender.send(action: "show", session: session) }
-        case "allow", "always", "deny", "stop", "keep":
+            if let session { await PhoneSender.send(action: "show", session: session, to: to) }
+        case "allow", "always", "deny", "stop", "keep", "commit", "discard":
             guard let ask else { return }
-            await PhoneSender.send(action: response.actionIdentifier, session: session, ask: ask)
+            await PhoneSender.send(action: response.actionIdentifier, session: session, ask: ask, to: to)
         case "reply":
             guard let text = (response as? UNTextInputNotificationResponse)?.userText else { return }
             if let ask {
-                await PhoneSender.send(action: "reply", session: session, ask: ask, text: text)
+                await PhoneSender.send(action: "reply", session: session, ask: ask, text: text, to: to)
             } else {
                 // A reply to a plain "Claude is done" alert: it becomes the next task for that session.
-                await PhoneSender.send(action: "queue", session: session, text: text)
+                await PhoneSender.send(action: "queue", session: session, text: text, to: to)
             }
         default:
-            break   // tapped the alert itself: the app opens on the desk
+            // Tapped the alert itself (or "See the Changes"): the app opens on the desk, with the review up.
+            if response.notification.request.content.categoryIdentifier == "REVIEW", let ask {
+                await MainActor.run { PhoneModel.showReview.send(ReviewRef(ask: ask, pc: to == "pc")) }
+            }
         }
     }
 }
@@ -84,12 +91,18 @@ enum DeskAlerts {
                                                  textInputButtonTitle: "Send", textInputPlaceholder: "Next, …")
         let stop = UNNotificationAction(identifier: "stop", title: "Stop It", options: [.destructive, .authenticationRequired])
         let keep = UNNotificationAction(identifier: "keep", title: "Let It Keep Going", options: [])
+        let commit = UNNotificationAction(identifier: "commit", title: "Commit", options: [.authenticationRequired])
+        let changes = UNTextInputNotificationAction(identifier: "reply", title: "Ask for Changes", options: [.authenticationRequired],
+                                                    textInputButtonTitle: "Send", textInputPlaceholder: "Change…")
+        let discard = UNNotificationAction(identifier: "discard", title: "Discard (Stash)", options: [.destructive, .authenticationRequired])
+        let review = UNNotificationAction(identifier: "open", title: "See the Changes", options: [.foreground])
         return [
             UNNotificationCategory(identifier: "CLAUDE", actions: [next, show], intentIdentifiers: []),
             UNNotificationCategory(identifier: "APPROVE", actions: [allow, deny, reply], intentIdentifiers: []),
             UNNotificationCategory(identifier: "APPROVE_ALWAYS", actions: [allow, always, deny], intentIdentifiers: []),
             UNNotificationCategory(identifier: "REPLY", actions: [reply, show], intentIdentifiers: []),
             UNNotificationCategory(identifier: "STUCK", actions: [stop, keep], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "REVIEW", actions: [review, commit, changes, discard], intentIdentifiers: []),
             UNNotificationCategory(identifier: "JOB", actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: "MORNING", actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: "USAGE", actions: [], intentIdentifiers: []),
@@ -166,6 +179,7 @@ final class PhoneModel: ObservableObject {
         pairing = p
         snapshot = nil
         message = "Paired with your Mac."
+        WatchLink.shared.sync()
         Task {
             await turnOnAlerts()
             await PhoneSender.send()
@@ -175,6 +189,7 @@ final class PhoneModel: ObservableObject {
 
     func unpair() {
         WidgetStore.forget()
+        WatchLink.shared.sync()
         pairing = nil
         snapshot = nil
         message = nil
@@ -202,29 +217,46 @@ final class PhoneModel: ObservableObject {
 
     // MARK: The remote desk
 
+    /// Which review to show (from an alert's "See the Changes", or a tap on the card).
+    static let showReview = PassthroughSubject<ReviewRef, Never>()
+    @Published var review: ReviewRef?
+    private var subs: Set<AnyCancellable> = []
+
+    init() {
+        Self.showReview.receive(on: RunLoop.main).sink { [weak self] in self?.review = $0 }.store(in: &subs)
+    }
+
+    /// The Mac's desk and the PC's (nil until the PC helper has posted one).
     @Published private(set) var desk: DeskNote?
-    /// Asks answered here, hidden until the Mac's next note drops them.
+    @Published private(set) var pcDesk: DeskNote?
+    /// Asks answered here, hidden until the computer's next note drops them.
     @Published private(set) var answered: Set<String> = []
 
-    var openAsks: [DeskAsk] { (desk?.asks ?? []).filter { !answered.contains($0.id) } }
+    /// Everything waiting on you, from both computers, oldest first.
+    var openAsks: [MachineAsk] {
+        let mac = (desk?.asks ?? []).map { MachineAsk(ask: $0, pc: false) }
+        let pc = (pcDesk?.asks ?? []).map { MachineAsk(ask: $0, pc: true) }
+        return (mac + pc).filter { !answered.contains($0.ask.id) }.sorted { $0.ask.at < $1.ask.at }
+    }
 
-    func answer(_ a: DeskAsk, _ action: String, text: String? = nil) {
-        answered.insert(a.id)
+    func answer(_ a: MachineAsk, _ action: String, text: String? = nil) {
+        answered.insert(a.ask.id)
         Task {
-            if !(await PhoneSender.send(action: action, session: a.session, ask: a.id, text: text)) {
-                answered.remove(a.id)
-                message = "Couldn't reach the relay. Check the internet connection."
+            if !(await PhoneSender.send(action: action, session: a.ask.session, ask: a.ask.id, text: text, to: a.pc ? "pc" : nil)) {
+                answered.remove(a.ask.id)
+                message = "Couldn't reach your \(a.pc ? "PC" : "Mac"). Check the internet connection."
             }
         }
     }
 
     /// Gives Claude a task: it starts the next time that session (or any, with nil) stops.
-    func queue(_ text: String, session: String?) {
+    func queue(_ text: String, session: String?, pc: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
         Task {
-            let ok = await PhoneSender.send(action: "queue", session: session, text: t)
-            let now = session.map { desk?.listening.contains($0) == true } ?? !(desk?.listening.isEmpty ?? true)
+            let ok = await PhoneSender.send(action: "queue", session: session, text: t, to: pc ? "pc" : nil)
+            let d = pc ? pcDesk : desk
+            let now = session.map { d?.listening.contains($0) == true } ?? !(d?.listening.isEmpty ?? true)
             message = ok ? (now ? "Sent. Claude is starting on it." : "Queued. Claude starts on it as soon as it finishes what it's doing.")
                          : "Couldn't reach the relay. Check the internet connection."
             try? await Task.sleep(for: .seconds(4))
@@ -232,32 +264,36 @@ final class PhoneModel: ObservableObject {
         }
     }
 
-    func unqueue(_ q: DeskQueued) {
-        Task { await PhoneSender.send(action: "unqueue", ask: q.id); try? await Task.sleep(for: .seconds(4)); await refreshDesk() }
+    func unqueue(_ q: DeskQueued, pc: Bool = false) {
+        Task { await PhoneSender.send(action: "unqueue", ask: q.id, to: pc ? "pc" : nil); try? await Task.sleep(for: .seconds(4)); await refreshDesk() }
     }
 
-    func stop(session: String) {
+    func stop(session: String, pc: Bool = false) {
         Task {
-            let ok = await PhoneSender.send(action: "stop", session: session)
-            message = ok ? "Asked the Mac to stop that session before its next step." : "Couldn't reach the relay."
+            let ok = await PhoneSender.send(action: "stop", session: session, to: pc ? "pc" : nil)
+            message = ok ? "Asked your \(pc ? "PC" : "Mac") to stop that session before its next step." : "Couldn't reach the relay."
         }
     }
+
+    private func take(_ f: WidgetStore.Fetched) {
+        if let d = f.desk { desk = d }
+        pcDesk = f.pcDesk
+        answered = answered.intersection(Set(openIDs))
+    }
+
+    private var openIDs: [String] { (desk?.asks ?? []).map(\.id) + (pcDesk?.asks ?? []).map(\.id) }
 
     func refreshDesk() async {
         guard pairing != nil else { return }
-        if let d = await WidgetStore.fetchDesk() {
-            desk = d
-            answered = answered.intersection(Set(d.asks.map(\.id)))
-        }
+        take(await WidgetStore.fetchAll())
     }
 
     func refresh() async {
         guard pairing != nil else { return }
         loading = true
-        async let snap = WidgetStore.fetch()
-        async let deskNote = WidgetStore.fetchDesk()
-        snapshot = await snap
-        if let d = await deskNote { desk = d; answered = answered.intersection(Set(d.asks.map(\.id))) }
+        let f = await WidgetStore.fetchAll()
+        snapshot = f.snapshot
+        take(f)
         loading = false
         await LiveTokens.endStale(snapshot: snapshot, desk: desk)
         await checkAlerts()
@@ -265,4 +301,17 @@ final class PhoneModel: ObservableObject {
         await PhoneSender.update()
         WidgetCenter.shared.reloadAllTimelines()
     }
+}
+
+/// An ask, and which computer it came from.
+struct MachineAsk: Identifiable, Equatable {
+    var ask: DeskAsk
+    var pc: Bool
+    var id: String { ask.id }
+}
+
+struct ReviewRef: Identifiable, Equatable {
+    var ask: String
+    var pc: Bool
+    var id: String { ask }
 }

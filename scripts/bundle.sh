@@ -42,6 +42,8 @@ done
 # NFT ownership: token id → species, plus the contract location once it's deployed (testnet).
 cp nft/tokens.json "$APP/Contents/Resources/tokens.json"
 if [[ -f nft/deployment.json ]]; then cp nft/deployment.json "$APP/Contents/Resources/deployment.json"; fi
+# The Claude Code hook, for the menu's one-click "Set Up the iPhone Remote" (ClaudeSetup.swift).
+cp scripts/gremlet-phone-gate "$APP/Contents/Resources/gremlet-phone-gate"
 
 VERSION=$(git describe --tags --always 2>/dev/null || echo "0.1.0")
 cat > "$APP/Contents/Info.plist" <<PLIST

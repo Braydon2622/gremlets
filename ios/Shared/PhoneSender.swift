@@ -21,24 +21,40 @@ enum PhoneSender {
         return await send()
     }
 
-    /// Posts a note with every token we have, plus `action` ("show", "test", "ended").
+    /// Posts a note with every token we have, plus `action` ("show", "test", "ended"). `to` is "pc" for the PC's asks.
+    /// It goes into our CloudKit inbox when the Mac reads CloudKit (the PC only does), else to ntfy.sh. Notes that
+    /// only carry tokens go both ways, so either computer, on either relay, knows where to push.
     @discardableResult
-    static func send(action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil) async -> Bool {
+    static func send(action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil, to: String? = nil) async -> Bool {
         guard let p = WidgetStore.pairing else { return false }
         let now = Date().timeIntervalSince1970
         let n = PhoneNote(at: now, device: d.string(forKey: "phone.device"), start: d.string(forKey: "phone.start"),
                           activity: d.string(forKey: "phone.activity"), widget: d.string(forKey: "phone.widget"),
-                          action: action, session: session, ask: ask, text: text)
-        guard let body = try? p.seal(n), let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)") else { return false }
+                          action: action, session: session, ask: ask, text: text, to: to)
+        guard let body = try? p.seal(n) else { return false }
+        let pc = to == "pc"
+        var ok = false
+        if pc || action == nil || WidgetStore.macVia == "cloud" {
+            ok = await CloudStore.append(body, to: p.cloudName(.phone))
+            if pc || (ok && action != nil) {
+                if ok { d.set(now, forKey: "phone.sentAt"); d.set(false, forKey: "phone.unsent") }
+                return ok
+            }
+        }
+        let viaNtfy = await post(body, p)
+        if ok || viaNtfy { d.set(now, forKey: "phone.sentAt"); d.set(false, forKey: "phone.unsent") }
+        return ok || viaNtfy
+    }
+
+    private static func post(_ body: String, _ p: WidgetPairing) async -> Bool {
+        guard let url = URL(string: "\(WidgetPairing.relay)/\(p.phoneTopic)") else { return false }
         var req = URLRequest(url: url, timeoutInterval: 15)
         req.httpMethod = "POST"
         req.httpBody = Data(body.utf8)
         req.setValue("text/plain", forHTTPHeaderField: "Content-Type")
         req.setValue("no", forHTTPHeaderField: "X-Firebase")
-        let ok = ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
         // Every note carries all the tokens, so any one that gets through settles them.
-        if ok { d.set(now, forKey: "phone.sentAt"); d.set(false, forKey: "phone.unsent") }
-        return ok
+        return ((try? await URLSession.shared.data(for: req))?.1 as? HTTPURLResponse)?.statusCode == 200
     }
 
     /// After pairing with a (new) Mac: forget that we already told the old one.

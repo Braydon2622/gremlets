@@ -282,6 +282,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc private func toggleMorning() { desk.morningOn.toggle(); rebuildMenu() }
     @objc private func toggleGuards() { desk.guardsOn.toggle(); rebuildMenu() }
 
+    @objc private func setUpRemote() {
+        let a = NSAlert()
+        do {
+            if ClaudeSetup.installed {
+                try ClaudeSetup.remove()
+                a.messageText = "The iPhone remote is off"
+                a.informativeText = "Claude Code's Gremlets hooks are gone (a backup of your settings is beside them in ~/.claude). Claude sessions that are already open keep them until they restart."
+            } else {
+                try ClaudeSetup.install()
+                a.messageText = "The iPhone remote is on"
+                a.informativeText = "New Claude Code sessions send their prompts, questions and finished work to your iPhone after you've been away from the Mac for 5 minutes. Sessions that are already open pick it up when they restart."
+            }
+        } catch {
+            a.messageText = "Couldn't change Claude Code's settings"
+            a.informativeText = error.localizedDescription
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        a.runModal()
+        rebuildMenu()
+    }
+
+    /// For the PC helper (windows/install.ps1 -Code ...): the same pairing as the phone's.
+    @objc private func copyPairingCode() {
+        guard let p = widget.pairing else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(p.code, forType: .string)
+        if let id = world.say() { overlay.showBubble("Pairing code copied for your PC", on: id, seconds: 6) }
+    }
+
     @objc private func makeTerrarium() {
         if !bridge.linked || !bridge.sealed { bridge.create(side: bridge.side ?? "right"); updateDoor() }
         if let url = URL(string: "http://127.0.0.1:\(ControlServer.defaultPort)/terrarium") { NSWorkspace.shared.open(url) }
@@ -963,9 +992,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recap.toolTip = "A summary of what Claude did today, sent to the iPhone at 9 PM."
             wm.addItem(recap)
             wm.addItem(.separator())
-            let remoteStatus = !desk.hookSeen ? "iPhone remote: run 6 Turn On iPhone Remote on this Mac"
+            let hooks = ClaudeSetup.installed
+            let remoteStatus = !hooks ? "iPhone remote: not set up for Claude Code yet"
                 : (desk.openCount > 0 ? "iPhone remote: \(desk.openCount) waiting on the phone" : "iPhone remote: on")
             wm.addItem(NSMenuItem(title: remoteStatus, action: nil, keyEquivalent: ""))
+            let setup = NSMenuItem(title: hooks ? "Turn Off the iPhone Remote for Claude Code" : "Set Up the iPhone Remote for Claude Code",
+                                   action: #selector(setUpRemote), keyEquivalent: "")
+            setup.target = self
+            setup.toolTip = "Adds (or removes) the Gremlets hooks in Claude Code's settings (~/.claude/settings.json). A backup is kept."
+            wm.addItem(setup)
+            let cloud = CloudRelay.shared
+            let relay = cloud.ready ? (cloud.lastError.map { "Relay: iCloud (problem: \($0))" } ?? "Relay: iCloud")
+                                    : "Relay: ntfy.sh (add the CloudKit key to switch to iCloud)"
+            wm.addItem(NSMenuItem(title: relay, action: nil, keyEquivalent: ""))
+            let pc = NSMenuItem(title: "Copy Pairing Code for Your PC", action: #selector(copyPairingCode), keyEquivalent: "")
+            pc.target = self
+            pc.toolTip = "Gremlets for Windows (windows/install.ps1 -Code <code>) answers Claude on your PC from the same iPhone."
+            wm.addItem(pc)
             let remote = NSMenuItem(title: "Answer Claude from the iPhone When I'm Away", action: #selector(toggleDesk), keyEquivalent: "")
             remote.target = self; remote.state = desk.enabled ? .on : .off
             remote.toolTip = "After 5 minutes away from the Mac, Claude's permission prompts and questions go to the iPhone. Touch the Mac and they come back here."

@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Gremlets",
-    platforms: [.macOS(.v13), .iOS(.v17)],
+    platforms: [.macOS(.v13), .iOS(.v17), .watchOS(.v10)],
     products: [
         .executable(name: "Gremlets", targets: ["Gremlets"]),
         // The engine as a library, for the iPhone app and its widget (ios/).

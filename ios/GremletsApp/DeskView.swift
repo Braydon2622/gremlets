@@ -5,34 +5,43 @@ import GremletsCore
 /// under `gremlet watch`, the overnight report and how much of Claude's usage limit is left.
 struct DeskSections: View {
     @EnvironmentObject private var model: PhoneModel
+    @ObservedObject private var plus = Plus.shared
 
     var body: some View {
+        if plus.unlocked { desk } else { PlusCard() }
+    }
+
+    private var desk: some View {
         VStack(alignment: .leading, spacing: 20) {
             if let o = model.desk?.overnight { OvernightCard(report: o) }
             if !model.openAsks.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Waiting on you").font(.headline)
-                    ForEach(model.openAsks, id: \.id) { AskCard(ask: $0) }
+                    ForEach(model.openAsks) { AskCard(item: $0) }
                 }
             }
             TaskBox()
+            if model.pcDesk != nil { TaskBox(pc: true) }
             if let jobs = model.desk?.jobs, !jobs.isEmpty { JobsList(jobs: jobs) }
             if let u = model.desk?.usage, u.fiveHour != nil { UsageRow(usage: u) }
         }
+        .sheet(item: $model.review) { ReviewView(ref: $0).environmentObject(model) }
     }
 }
 
 private struct AskCard: View {
     @EnvironmentObject private var model: PhoneModel
-    var ask: DeskAsk
+    var item: MachineAsk
+    var ask: DeskAsk { item.ask }
     @State private var reply = ""
+    @State private var confirmDiscard = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Label(ask.title, systemImage: icon).font(.subheadline.weight(.semibold))
                 Spacer()
-                Text(ask.project).font(.caption).foregroundStyle(.secondary)
+                Text(item.pc ? "\(ask.project) · PC" : ask.project).font(.caption).foregroundStyle(.secondary)
             }
             if let d = ask.detail {
                 Text(d)
@@ -46,15 +55,15 @@ private struct AskCard: View {
             switch ask.kind {
             case .permission:
                 HStack {
-                    Button("Allow") { model.answer(ask, "allow") }.buttonStyle(.borderedProminent)
-                    if ask.canAlways == true { Button("Always Allow") { model.answer(ask, "always") }.buttonStyle(.bordered) }
+                    Button("Allow") { model.answer(item, "allow") }.buttonStyle(.borderedProminent)
+                    if ask.canAlways == true { Button("Always Allow") { model.answer(item, "always") }.buttonStyle(.bordered) }
                     Spacer()
-                    Button("Deny", role: .destructive) { model.answer(ask, "deny") }.buttonStyle(.bordered)
+                    Button("Deny", role: .destructive) { model.answer(item, "deny") }.buttonStyle(.bordered)
                 }
                 replyField(placeholder: "Or tell it what to do instead…")
             case .choice:
                 ForEach(Array((ask.options ?? []).enumerated()), id: \.offset) { i, o in
-                    Button { model.answer(ask, "reply", text: o) } label: {
+                    Button { model.answer(item, "reply", text: o) } label: {
                         Text("\(i + 1). \(o)").frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .buttonStyle(.bordered)
@@ -64,9 +73,25 @@ private struct AskCard: View {
                 replyField(placeholder: ask.title == "Claude asks" ? "Your answer…" : "What next?")
             case .stuck:
                 HStack {
-                    Button("Stop It", role: .destructive) { model.answer(ask, "stop") }.buttonStyle(.borderedProminent)
-                    Button("Let It Keep Going") { model.answer(ask, "keep") }.buttonStyle(.bordered)
+                    Button("Stop It", role: .destructive) { model.answer(item, "stop") }.buttonStyle(.borderedProminent)
+                    Button("Let It Keep Going") { model.answer(item, "keep") }.buttonStyle(.bordered)
                 }
+            case .review:
+                Button { model.review = ReviewRef(ask: ask.id, pc: item.pc) } label: {
+                    Label("See the changes", systemImage: "doc.text.magnifyingglass").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.bordered)
+                HStack {
+                    Button("Commit") { model.answer(item, "commit") }.buttonStyle(.borderedProminent)
+                    Spacer()
+                    Button("Discard", role: .destructive) { confirmDiscard = true }.buttonStyle(.bordered)
+                }
+                .confirmationDialog("Discard Claude's changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                    Button("Discard (git stash)", role: .destructive) { model.answer(item, "discard") }
+                } message: {
+                    Text("They're put away with git stash on your \(item.pc ? "PC" : "Mac"), so `git stash pop` brings them back.")
+                }
+                replyField(placeholder: "Or ask for changes…")
             }
         }
         .padding(14)
@@ -79,6 +104,7 @@ private struct AskCard: View {
         case .question: ask.title == "Claude asks" ? "questionmark.bubble.fill" : "checkmark.bubble.fill"
         case .choice: "list.bullet.circle.fill"
         case .stuck: "arrow.triangle.2.circlepath"
+        case .review: "doc.badge.ellipsis"
         }
     }
 
@@ -87,7 +113,7 @@ private struct AskCard: View {
             TextField(placeholder, text: $reply, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...4)
-            Button { model.answer(ask, "reply", text: reply); reply = "" } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+            Button { model.answer(item, "reply", text: reply); reply = "" } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                 .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty)
         }
     }
@@ -96,14 +122,16 @@ private struct AskCard: View {
 /// "Give Claude a task": it starts the moment that session stops (right away if it's sitting at a stop).
 private struct TaskBox: View {
     @EnvironmentObject private var model: PhoneModel
+    var pc = false
     @State private var text = ""
     @State private var target = ""
 
     var body: some View {
-        let sessions = (model.desk?.sessions ?? [:]).sorted { $0.key < $1.key }
+        let desk = pc ? model.pcDesk : model.desk
+        let sessions = (desk?.sessions ?? [:]).sorted { $0.key < $1.key }
         VStack(alignment: .leading, spacing: 8) {
-            Text("Give Claude a task").font(.headline)
-            Text(sessions.isEmpty ? "Claude isn't running on the Mac right now. A task you queue starts in the next session that stops."
+            Text(pc ? "Give Claude a task on your PC" : "Give Claude a task").font(.headline)
+            Text(sessions.isEmpty ? "Claude isn't running on the \(pc ? "PC" : "Mac") right now. A task you queue starts in the next session that stops."
                                   : "It starts as soon as Claude finishes what it's doing. Or ask Siri: “Give Gremlets a task.”")
                 .font(.subheadline).foregroundStyle(.secondary)
             TextField("Run the tests and fix what fails…", text: $text, axis: .vertical)
@@ -114,22 +142,22 @@ private struct TaskBox: View {
                     Picker("For", selection: $target) {
                         Text("Whichever finishes first").tag("")
                         ForEach(sessions, id: \.key) { id, project in
-                            Text(project + ((model.desk?.listening.contains(id) ?? false) ? " (ready)" : "")).tag(id)
+                            Text(project + ((desk?.listening.contains(id) ?? false) ? " (ready)" : "")).tag(id)
                         }
                     }
                     .pickerStyle(.menu)
                 }
                 Spacer()
-                Button("Send") { model.queue(text, session: target.isEmpty ? nil : target); text = "" }
+                Button("Send") { model.queue(text, session: target.isEmpty ? nil : target, pc: pc); text = "" }
                     .buttonStyle(.borderedProminent)
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
             }
-            ForEach(model.desk?.queue ?? [], id: \.id) { q in
+            ForEach(desk?.queue ?? [], id: \.id) { q in
                 HStack(alignment: .top) {
                     Image(systemName: "clock").foregroundStyle(.secondary)
                     Text(q.text).font(.callout).lineLimit(3)
                     Spacer()
-                    Button(role: .destructive) { model.unqueue(q) } label: { Image(systemName: "xmark.circle.fill") }
+                    Button(role: .destructive) { model.unqueue(q, pc: pc) } label: { Image(systemName: "xmark.circle.fill") }
                         .buttonStyle(.borderless).foregroundStyle(.secondary)
                 }
             }
@@ -139,7 +167,7 @@ private struct TaskBox: View {
                         HStack {
                             Text(project)
                             Spacer()
-                            Button("Stop", role: .destructive) { model.stop(session: id) }.buttonStyle(.bordered)
+                            Button("Stop", role: .destructive) { model.stop(session: id, pc: pc) }.buttonStyle(.bordered)
                         }
                     }
                 }

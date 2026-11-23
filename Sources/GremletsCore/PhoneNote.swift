@@ -24,12 +24,17 @@ public struct PhoneNote: Codable, Equatable, Sendable {
     public var session: String?
     public var ask: String?
     public var text: String?
+    /// Which computer an action is for: "mac" or "pc". Nil means the Mac (older phones only knew the Mac).
+    public var to: String?
 
     public init(at: Double, device: String? = nil, start: String? = nil, activity: String? = nil, widget: String? = nil,
-                action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil) {
+                action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil, to: String? = nil) {
         self.at = at; self.device = device; self.start = start; self.activity = activity; self.widget = widget
-        self.action = action; self.session = session; self.ask = ask; self.text = text
+        self.action = action; self.session = session; self.ask = ask; self.text = text; self.to = to
     }
+
+    /// The action is for this computer ("mac" or "pc").
+    public func isFor(_ machine: String) -> Bool { (to ?? "mac") == machine }
 
     public static func decode(_ data: Data) -> PhoneNote? {
         guard let n = try? JSONDecoder().decode(PhoneNote.self, from: data), n.type == "phone" else { return nil }

@@ -34,9 +34,10 @@ enum PhoneSender {
         guard let body = try? p.seal(n) else { return false }
         let pc = to == "pc"
         var ok = false
-        if pc || action == nil || WidgetStore.macVia == "cloud" {
+        // iCloud first, always (a Mac on iCloud reads it; one still on ntfy gets the ntfy copy below if this fails).
+        do {
             ok = await CloudStore.append(body, to: p.cloudName(.phone))
-            if pc || (ok && action != nil) {
+            if pc || (ok && action != nil && WidgetStore.macVia != "ntfy") {
                 if ok { d.set(now, forKey: "phone.sentAt"); d.set(false, forKey: "phone.unsent") }
                 return ok
             }

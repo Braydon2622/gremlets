@@ -76,8 +76,8 @@ enum WidgetStore {
     /// The newest snapshot (remembered for next time), or the last one we had if the network let us down.
     static func fetch() async -> WidgetSnapshot? { await fetchAll(snapshotOnly: true).snapshot }
 
-    /// How the Mac hears the phone: "cloud" or "ntfy" (from its latest desk note).
-    static var macVia: String { defaults.string(forKey: "mac.via") ?? "ntfy" }
+    /// How the Mac hears the phone: "cloud" or "ntfy" (from its latest desk note), nil before the app has seen one.
+    static var macVia: String? { defaults.string(forKey: "mac.via") }
 
     /// A computer's change reviews (diffs), from CloudKit.
     static func fetchReviews(pc: Bool) async -> DeskReviews? {

@@ -6,7 +6,7 @@ import GremletsCore
 /// Activity. On the iPhone it sends the Mac a sealed note (the Mac checks every few seconds); in the Mac's desktop
 /// widget, which is sandboxed and can't touch other apps' windows, it leaves a note for Gremlets in the shared folder.
 struct ShowOnMac: AppIntent {
-    static let title: LocalizedStringResource = "Show on Mac"
+    static let title: LocalizedStringResource = "Bring Session Forward"   // (no product names in intent text)
     static let isDiscoverable = false
 
     @Parameter(title: "Session") var session: String

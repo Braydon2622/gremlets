@@ -40,6 +40,11 @@ extra = {
     ("GremletsWidget", "Info.plist"): "text.plist.xml", ("GremletsWidget", "GremletsWidget.entitlements"): "text.plist.entitlements",
     ("Shared", "Sprites"): "folder", ("Shared", "Art"): "folder",
 }
+# Privacy manifests (required by the App Store: the UserDefaults reasons).
+for g in ("GremletsApp", "GremletsWidget") + (("GremletsWatch", "GremletsWatchWidget") if WATCH else ()):
+    extra[(g, "PrivacyInfo.xcprivacy")] = "text.xml"
+if WATCH:
+    extra[("GremletsWatch", "Assets.xcassets")] = "folder.assetcatalog"
 if WATCH:
     extra.update({("GremletsWatch", "Info.plist"): "text.plist.xml", ("GremletsWatch", "GremletsWatch.entitlements"): "text.plist.entitlements",
                   ("GremletsWatchWidget", "Info.plist"): "text.plist.xml",
@@ -125,7 +130,7 @@ def embed(key, target_t, target_name, product, subfolder, dst, phase_name):
     obj(phase, '{isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "%s"; dstSubfolderSpec = %d; files = (%s); name = "%s"; runOnlyForDeploymentPostprocessing = 0; }' % (dst, subfolder, ebf, phase_name))
     return dep, phase
 
-widget_t = target("GremletsWidgetExtension", ["GremletsWidget", "Shared"], [("Shared", "Sprites"), ("Shared", "Art")], WIDGET_PRODUCT,
+widget_t = target("GremletsWidgetExtension", ["GremletsWidget", "Shared"], [("Shared", "Sprites"), ("Shared", "Art"), ("GremletsWidget", "PrivacyInfo.xcprivacy")], WIDGET_PRODUCT,
                   "com.apple.product-type.app-extension", core("widget"), "GremletsWidget/Info.plist",
                   "GremletsWidget/GremletsWidget.entitlements", WIDGET_ID,
                   {"SKIP_INSTALL": "YES", "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
@@ -137,16 +142,16 @@ app_deps.append(dep); app_phases.append(phase)
 # The watch app, with its complication inside, goes inside the iPhone app (Watch/).
 if WATCH:
     watch_common = {"SDKROOT": "watchos", "WATCHOS_DEPLOYMENT_TARGET": "11.0", "TARGETED_DEVICE_FAMILY": "4"}
-    wwidget_t = target("GremletsWatchWidgetExtension", ["GremletsWatchWidget", "WatchShared"], [], WATCH_WIDGET_PRODUCT,
+    wwidget_t = target("GremletsWatchWidgetExtension", ["GremletsWatchWidget", "WatchShared"], [("GremletsWatchWidget", "PrivacyInfo.xcprivacy")], WATCH_WIDGET_PRODUCT,
                        "com.apple.product-type.app-extension", core("watchwidget"), "GremletsWatchWidget/Info.plist",
                        "GremletsWatchWidget/GremletsWatchWidget.entitlements", WATCH_WIDGET_ID,
                        dict(watch_common, SKIP_INSTALL="YES",
                             LD_RUNPATH_SEARCH_PATHS='"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"'),
                        extra_srcs=[("Shared", "CloudStore.swift")])
     wdep, wphase = embed("watchwidget", wwidget_t, "GremletsWatchWidgetExtension", WATCH_WIDGET_PRODUCT, 13, "", "Embed Foundation Extensions")
-    watch_t = target("GremletsWatch", ["GremletsWatch", "WatchShared"], [], WATCH_PRODUCT, "com.apple.product-type.application",
+    watch_t = target("GremletsWatch", ["GremletsWatch", "WatchShared"], [("GremletsWatch", "Assets.xcassets"), ("GremletsWatch", "PrivacyInfo.xcprivacy")], WATCH_PRODUCT, "com.apple.product-type.application",
                      core("watch"), "GremletsWatch/Info.plist", "GremletsWatch/GremletsWatch.entitlements", WATCH_ID,
-                     dict(watch_common, SKIP_INSTALL="YES", INFOPLIST_KEY_WKCompanionAppBundleIdentifier=APP_ID,
+                     dict(watch_common, SKIP_INSTALL="YES", INFOPLIST_KEY_WKCompanionAppBundleIdentifier=APP_ID, ASSETCATALOG_COMPILER_APPICON_NAME="AppIcon",
                           INFOPLIST_KEY_UISupportedInterfaceOrientations='"UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown"',
                           LD_RUNPATH_SEARCH_PATHS='"$(inherited) @executable_path/Frameworks"'),
                      deps=[wdep], extra_phases=[wphase], extra_srcs=[("Shared", "CloudStore.swift")])
@@ -154,7 +159,7 @@ if WATCH:
     app_deps.append(dep); app_phases.append(phase)
     all_targets += [watch_t, wwidget_t]
 
-app_t = target("Gremlets", ["GremletsApp", "Shared"], [("GremletsApp", "Assets.xcassets"), ("Shared", "Sprites"), ("Shared", "Art")], APP_PRODUCT,
+app_t = target("Gremlets", ["GremletsApp", "Shared"], [("GremletsApp", "Assets.xcassets"), ("Shared", "Sprites"), ("Shared", "Art"), ("GremletsApp", "PrivacyInfo.xcprivacy")], APP_PRODUCT,
                "com.apple.product-type.application", core("app"), "GremletsApp/Info.plist", "GremletsApp/GremletsApp.entitlements", APP_ID,
                {"ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
                 "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES", "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",

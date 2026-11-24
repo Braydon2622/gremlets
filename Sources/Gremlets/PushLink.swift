@@ -252,18 +252,26 @@ final class PushLink {
     /// The phone's and the watch's CloudKit inboxes: whatever came in since we last looked.
     private func pollCloud(_ p: WidgetPairing) {
         guard !cloudPolling else { return }
+        let envs = CloudRelay.shared.envs
+        guard !envs.isEmpty else { return }
         cloudPolling = true
+        var left = envs.count
         let slots: [CloudBox.Slot] = [.phone, .watch]
-        CloudRelay.shared.fetch(slots.map { p.cloudName($0) }) { [weak self] recs in
-            guard let self else { return }
-            self.cloudPolling = false
-            guard let recs else { return }
-            for slot in slots {
-                let k = "cloud.seen.\(slot.rawValue)"
-                let first = self.d.object(forKey: k) == nil
-                let (notes, seq) = p.phoneNotes(inbox: recs[p.cloudName(slot)], after: self.d.integer(forKey: k))
-                if seq != self.d.integer(forKey: k) || first { self.d.set(seq, forKey: k) }
-                for n in notes { self.take(n) }
+        // Each environment has its own inboxes (a phone with an Xcode build writes to Development, one from the
+        // App Store to Production): read them all, keeping our place in each.
+        for env in envs {
+            CloudRelay.shared.fetch(slots.map { p.cloudName($0) }, in: env) { [weak self] recs in
+                guard let self else { return }
+                left -= 1
+                if left == 0 { self.cloudPolling = false }
+                guard let recs else { return }
+                for slot in slots {
+                    let k = env.name == "development" ? "cloud.seen.\(slot.rawValue)" : "cloud.seen.\(env.name).\(slot.rawValue)"
+                    let first = self.d.object(forKey: k) == nil
+                    let (notes, seq) = p.phoneNotes(inbox: recs[p.cloudName(slot)], after: self.d.integer(forKey: k))
+                    if seq != self.d.integer(forKey: k) || first { self.d.set(seq, forKey: k) }
+                    for n in notes { self.take(n) }
+                }
             }
         }
     }

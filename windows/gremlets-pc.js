@@ -88,17 +88,23 @@ function save() { try { fs.mkdirSync(HOME, { recursive: true }); fs.writeFileSyn
 // ---------------------------------------------------------------------------------------------------------------
 // CloudKit Web Services (server-to-server key)
 
-let ckHold = 0, ckError = null;
-function ckKey() {
-  const pem = read('CloudKit/eckey.pem'), id = read('CloudKit/keyid.txt');
-  if (!pem || !id) return null;
-  return { key: crypto.createPrivateKey(pem), id, env: read('CloudKit/env.txt') === 'production' ? 'production' : 'development' };
+// One key ID per CloudKit environment: keyid.txt (Development: phones with Xcode builds) and keyid-production.txt
+// (Production: App Store and TestFlight phones). Notes go to both; both phones' inboxes are read.
+const ckHold = {}; let ckError = null;
+function ckEnvs() {
+  const pem = read('CloudKit/eckey.pem');
+  if (!pem) return [];
+  const key = crypto.createPrivateKey(pem), out = [];
+  const dev = read('CloudKit/keyid.txt'), prod = read('CloudKit/keyid-production.txt');
+  if (dev) out.push({ key, id: dev, env: 'development' });
+  if (prod) out.push({ key, id: prod, env: 'production' });
+  return out;
 }
+const ckKey = () => ckEnvs()[0] || null;
 
-function ck(op, body) {
+function ck(op, body, k) {
   return new Promise((resolve) => {
-    const k = ckKey();
-    if (!k || now() < ckHold) return resolve(null);
+    if (!k || now() < (ckHold[k.env] || 0)) return resolve(null);
     const data = Buffer.from(JSON.stringify(body));
     const sub = `/database/1/${CONTAINER}/${k.env}/public/${op}`;
     const date = new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
@@ -114,26 +120,27 @@ function ck(op, body) {
         let j = null; try { j = JSON.parse(b); } catch {}
         if (res.statusCode === 200) { ckError = null; return resolve(j); }
         ckError = `${op}: ${(j && j.reason) || 'HTTP ' + res.statusCode}`;
-        ckHold = now() + ((j && j.retryAfter) || ([429, 503].includes(res.statusCode) ? 30 : [401, 403].includes(res.statusCode) ? 120 : 5));
+        ckHold[k.env] = now() + ((j && j.retryAfter) || ([429, 503].includes(res.statusCode) ? 30 : [401, 403].includes(res.statusCode) ? 120 : 5));
         log('CloudKit', ckError);
         resolve(null);
       });
     });
-    req.on('error', (e) => { ckError = String(e.message || e); ckHold = now() + 5; resolve(null); });
+    req.on('error', (e) => { ckError = String(e.message || e); ckHold[k.env] = now() + 5; resolve(null); });
     req.on('timeout', () => req.destroy(new Error('timeout')));
     req.end(data);
   });
 }
 
 async function ckSave(name, text) {
-  const j = await ck('records/modify', { operations: [{ operationType: 'forceReplace', record: {
+  const body = { operations: [{ operationType: 'forceReplace', record: {
     recordType: 'Box', recordName: name,
-    fields: { data: { value: Buffer.from(text).toString('base64'), type: 'BYTES' }, at: { value: now(), type: 'DOUBLE' } } } }] });
-  return !!(j && j.records && j.records[0] && !j.records[0].serverErrorCode);
+    fields: { data: { value: Buffer.from(text).toString('base64'), type: 'BYTES' }, at: { value: now(), type: 'DOUBLE' } } } }] };
+  const results = await Promise.all(ckEnvs().map((k) => ck('records/modify', body, k)));
+  return results.some((j) => !!(j && j.records && j.records[0] && !j.records[0].serverErrorCode));
 }
 
-async function ckFetch(names) {
-  const j = await ck('records/lookup', { records: names.map((recordName) => ({ recordName })) });
+async function ckFetch(names, k) {
+  const j = await ck('records/lookup', { records: names.map((recordName) => ({ recordName })) }, k);
   if (!j || !j.records) return null;
   const out = {};
   for (const r of j.records) {
@@ -416,14 +423,17 @@ async function pollPhone() {
   if (!p || polling || now() - lastPoll < (fast ? 2 : 8)) return;
   polling = true; lastPoll = now();
   try {
-    const recs = await ckFetch([`p-${p.room}`, `pw-${p.room}`]);
-    if (!recs) return;
+    for (const k of ckEnvs()) {
+    const recs = await ckFetch([`p-${p.room}`, `pw-${p.room}`], k);
+    if (!recs) continue;
     for (const slot of ['p', 'pw']) {
       let box; try { box = JSON.parse(recs[`${slot}-${p.room}`] || '{"seq":0,"notes":[]}'); } catch { continue; }
-      const seenSeq = state.seen[slot] || 0;
+      const sk = k.env === 'development' ? slot : `${k.env}:${slot}`;
+      const seenSeq = state.seen[sk] || 0;
       const items = seenSeq > box.seq ? box.notes : box.notes.filter((x) => x.s > seenSeq);
-      if (box.seq !== seenSeq) { state.seen[slot] = box.seq; save(); }
+      if (box.seq !== seenSeq) { state.seen[sk] = box.seq; save(); }
       for (const n of items.map((x) => unseal(x.n, p)).filter((n) => n && n.type === 'phone').sort((a, b) => a.at - b.at)) phone(n);
+    }
     }
   } finally { polling = false; }
 }

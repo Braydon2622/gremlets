@@ -62,6 +62,14 @@ struct Previews {
         let now = date(11, 23, 14, 5)
         save(LockMock(option: 1, now: now), "lock-option-1-buddy", CGSize(width: 390, height: 300))
         save(LockMock(option: 2, now: now), "lock-option-2-control", CGSize(width: 390, height: 300))
+        // App Store screenshots.
+        try? FileManager.default.createDirectory(atPath: "\(out)/appstore", withIntermediateDirectories: true)
+        let noon = date(11, 23, 12, 40), eve = date(11, 23, 21, 10)
+        let rn = Date().timeIntervalSince1970   // the timers count from "now", so they read 12:34, not hours
+        let day = snap(at: noon, sessions: [.init(project: "Gremlets", state: .thinking, id: "s1", since: rn - 754),
+                                            .init(project: "Hearthside", state: .waiting, id: "s2", since: rn - 95)], weather: "clear")
+        let night = snap(at: eve, sessions: [.init(project: "Code Sea", state: .thinking, id: "s3", since: rn - 1300)], weather: "clear")
+        StoreShots.render(save: { v, n, s in save(v, n, s) }, state: day, date: noon, night: night, nightDate: eve)
         print("previews in \(out)")
     }
 }

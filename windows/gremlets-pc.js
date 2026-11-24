@@ -428,8 +428,30 @@ async function pollPhone() {
   } finally { polling = false; }
 }
 
+// Sessions the halt hook has seen (it leaves a file per session in Seen/, touched on every tool call).
+let lastSeenScan = 0;
+function scanSeen() {
+  const t = now();
+  if (t - lastSeenScan < 5) return;
+  lastSeenScan = t;
+  const dir = path.join(HOME, 'Seen');
+  let names = [];
+  try { names = fs.readdirSync(dir); } catch { return; }
+  for (const sid of names) {
+    try {
+      const f = path.join(dir, sid), st = fs.statSync(f);
+      if (t - st.mtimeMs / 1000 > 3600) { fs.unlinkSync(f); continue; }
+      const s = sessions.get(shortID(sid));
+      const proj = clip(fs.readFileSync(f, 'utf8') || 'Claude', 40);
+      if (s.project !== proj) dirty = true;
+      s.project = proj; s.at = Math.max(s.at, st.mtimeMs / 1000);
+    } catch {}
+  }
+}
+
 function tick() {
   const t = now();
+  scanSeen();
   // Back at the PC: anything still open goes back to the terminal.
   if (idle < 2 && !process.env.GREMLETS_FORCE_AWAY) {
     for (const o of open.values()) if (!o.answer && t - o.ask.at > 3) { o.answer = { state: 'pass' }; dirty = true; }

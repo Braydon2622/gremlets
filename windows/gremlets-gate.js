@@ -49,8 +49,10 @@ async function halt() {
     out({ continue: false, stopReason: 'Stopped from your iPhone.', hookSpecificOutput: { hookEventName: 'PreToolUse',
       permissionDecision: 'deny', permissionDecisionReason: 'The user stopped this session from their iPhone. Stop here and wait for them.' } });
   }
-  // Let the helper know this session is alive (so the phone can send it a task or stop it). Never waits long.
-  call('/seen', { session: sid, project: project(d.cwd) }, 250).catch(() => {}).finally(() => process.exit(0));
+  // Let the helper know this session is alive (so the phone can send it a task or stop it): a file, never the
+  // network, so this hook can't be slow (it runs before every tool call, and a slow one blocks the call).
+  if (sid) { try { fs.mkdirSync(path.join(HOME, 'Seen'), { recursive: true }); fs.writeFileSync(path.join(HOME, 'Seen', sid), project(d.cwd)); } catch {} }
+  process.exit(0);
 }
 
 function git(cwd, args, limit = 200000) {

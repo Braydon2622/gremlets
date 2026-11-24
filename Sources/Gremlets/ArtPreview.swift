@@ -386,6 +386,47 @@ enum ArtPreview {
         exit(0)
     }
 
+    /// Developer tool: `Gremlets --export-widget-art <folder>` writes the Mac's own art as single PNGs (art-pixel
+    /// size) for the iPhone widgets (ios/Shared/Art): the mossy house, the acorn hut, trees, critters, the log, the
+    /// bird, the barrel, the office and the menu-bar Gremlet, per season where the art changes with the month.
+    static func exportWidgetArtIfRequested() {
+        let args = CommandLine.arguments
+        guard let i = args.firstIndex(of: "--export-widget-art"), i + 1 < args.count else { return }
+        let dir = URL(fileURLWithPath: args[i + 1])
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        func out(_ img: CGImage, _ name: String) { write(img, dir.appendingPathComponent("\(name).png")) }
+        let seasons: [(String, Int)] = [("spring", 4), ("summer", 7), ("autumn", 10), ("winter", 1)]
+        for (s, m) in seasons {
+            out(NotchArt.house(lit: false, month: m, mail: false, stage: 2, daisies: 4), "house-\(s)")
+            out(NotchArt.house(lit: true, month: m, mail: true, stage: 2, daisies: 6), "house-\(s)-lit")
+            for (k, (seed, h)) in [(UInt64(3), 46), (UInt64(29), 40), (UInt64(47), 52), (UInt64(11), 36)].enumerated() {
+                out(PropArt.tree(heightPx: h + 14, shelfPx: h, seed: seed, month: m, mirror: k % 2 == 1), "tree-\(s)-\(k)")
+            }
+            out(EcoArt.log(month: m), "log-\(s)")
+        }
+        out(TopStructureArt.nestHut(lit: false, stage: 2), "acorn")
+        out(TopStructureArt.nestHut(lit: true, stage: 4), "acorn-lit")
+        for kind in Critter.Kind.allCases {
+            for f in 0..<(kind == .snail ? 6 : kind == .ladybug ? 4 : 2) { out(EcoArt.critter(kind, frame: f), "critter-\(kind)-\(f)") }
+        }
+        for f in 0..<4 { out(EcoArt.bird(frame: f), "bird-\(f)") }
+        out(EcoArt.barrel(level: 2, night: false), "barrel")
+        out(EcoArt.barrel(level: 2, night: true), "barrel-night")
+        for (k, st) in [MenuLogo.State.idle, .working, .waiting].enumerated() {
+            var r = CGRect(x: 0, y: 0, width: 22, height: 18)
+            if let cg = MenuLogo.image(st).cgImage(forProposedRect: &r, context: nil, hints: nil) { out(cg, "logo-\(k)") }
+        }
+#if !PUBLIC_BUILD
+        var day = OfficeScene(rooms: Set(OfficeRoom.allCases), t: 1.3, night: false)
+        day.level = 3; day.workers = 1; day.cargo = 4; day.letters = 3
+        var night = day; night.night = true; night.level = 5; night.farmGreen = true
+        out(OfficeArt.building(day), "office")
+        out(OfficeArt.building(night), "office-night")
+#endif
+        print("exported widget art to \(dir.path)")
+        exit(0)
+    }
+
     static func write(_ img: CGImage, _ url: URL) {
         let rep = NSBitmapImageRep(cgImage: img)
         try? rep.representation(using: .png, properties: [:])?.write(to: url)

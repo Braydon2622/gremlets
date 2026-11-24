@@ -214,18 +214,143 @@ func iconC2() -> CGImage {
     return c.save("icon-C2-sprout.png")
 }
 
-let icons = [iconC1(), iconC2(), iconC()]
+// MARK: - Five more, from the Mac's own art (ios/Shared/Art)
+
+func art(_ name: String) -> CGImage {
+    let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: "\(repo)/ios/Shared/Art/\(name).png") as CFURL, nil)!
+    return CGImageSourceCreateImageAtIndex(src, 0, nil)!
+}
+extension Canvas {
+    /// Draws art with its top-left at (x, y) device pixels, `k` device pixels per art pixel.
+    func put(_ img: CGImage, x: Int, y: Int, k: Int, flip: Bool = false) {
+        ctx.saveGState()
+        let w = img.width * k, h = img.height * k
+        ctx.translateBy(x: CGFloat(flip ? x + w : x), y: CGFloat(y + h)); ctx.scaleBy(x: flip ? -1 : 1, y: -1)
+        ctx.draw(img, in: CGRect(x: 0, y: 0, width: w, height: h))
+        ctx.restoreGState()
+    }
+    /// A moss mound along the bottom, `top` big pixels down, with lighter bumps and tiny flowers.
+    func mossMound(top: Int, base: C = C(hex: 0x3F8A3A), hi: C = C(hex: 0x7CCB5A)) {
+        for x in 0..<G {
+            let bump = Int(1.5 + 1.5 * sin(Double(x) * 0.5) + Double(hash(x, 21) % 2))
+            px(x, top - bump, 1, G - top + bump, base)
+            px(x, top - bump, 1, 1, hi)
+        }
+        px(0, top + 3, G, G - top - 3, base.mix(C(0, 0, 0), 0.25))
+        for i in 0..<9 { px(hash(i, 22) % G, top + 1 + hash(i, 23) % 2, 1, 1, [C(hex: 0xFFF3A0), C(hex: 0xF7A6C8), C(1, 1, 1)][i % 3]) }
+    }
+}
+
+/// 1. The hanging house: hanging from a mossy branch on two ropes, lit, at dusk.
+func icon1() -> CGImage {
+    let c = Canvas()
+    c.sky(C(hex: 0x1C2B4E), C(hex: 0xE88A63), rows: 0...63, bands: 10)
+    for i in 0..<24 { c.px(hash(i, 31) % G, hash(i, 32) % 20, 1, 1, C(1, 1, 1), i % 4 == 0 ? 0.9 : 0.45) }
+    // The branch across the top, mossy, with vines.
+    for x in 0..<G { let y = 9 + Int(2 * sin(Double(x) * 0.12)); c.px(x, y, 1, 3, C(hex: 0x5E3B22)); c.px(x, y - 1, 1, 1, C(hex: 0x6FBF4E)); if x % 3 == 0 { c.px(x, y - 2, 1, 1, C(hex: 0x4F9A3E)) } }
+    for (vx, len) in [(6, 14), (13, 9), (52, 12), (58, 18)] { for k in 0..<len { c.px(vx + (k / 4) % 2, 11 + k, 1, 1, C(hex: k % 5 == 0 ? 0x8BD66A : 0x4F9A3E)) } }
+    // Ropes and the house.
+    let k = 19, house = art("house-summer-lit")
+    let hx = (N - house.width * k) / 2, hy = 330
+    c.ctx.setFillColor(C(hex: 0xC9A06A).cg)
+    c.ctx.fill(CGRect(x: hx + 3 * k, y: 11 * P, width: 10, height: hy - 11 * P + 4))
+    c.ctx.fill(CGRect(x: hx + (house.width - 4) * k, y: 11 * P, width: 10, height: hy - 11 * P + 4))
+    c.glow(32, Double(hy) / Double(P) + 18, 20, C(hex: 0xFFC766), 0.5)
+    c.put(house, x: hx, y: hy, k: k)
+    fireflies(c, 6)
+    return c.save("icon-1-hanging-house.png")
+}
+
+/// 2. The acorn hut, lit, on a moss mound.
+func icon2() -> CGImage {
+    let c = Canvas()
+    c.sky(C(hex: 0x0F1C3D), C(hex: 0x3B3A78), rows: 0...63, bands: 9)
+    for i in 0..<36 { c.px(hash(i, 41) % G, hash(i, 42) % 36, 1, 1, C(1, 1, 1), i % 5 == 0 ? 0.9 : 0.4) }
+    c.glow(32, 36, 26, C(hex: 0xFFB45C), 0.45)
+    c.mossMound(top: 52)
+    let hut = art("acorn-lit"), k = 24
+    c.put(hut, x: (N - hut.width * k) / 2, y: 52 * P - hut.height * k + 2 * P, k: k)
+    fireflies(c, 5)
+    return c.save("icon-2-acorn-hut.png")
+}
+
+/// 3. The menu-bar Gremlet, big: peeking out of its moss mound with a sprout on its head.
+func icon3() -> CGImage {
+    let c = Canvas()
+    c.sky(C(hex: 0x8FD3F0), C(hex: 0xFBE7C6), rows: 0...63, bands: 9)
+    c.glow(46, 14, 14, C(hex: 0xFFF2B0), 0.6)
+    c.disc(46, 14, 5, C(hex: 0xFFE27A))
+    for (cx, cy, w) in [(10, 12, 12), (22, 7, 9)] { c.px(cx, cy, w, 2, C(1, 1, 1), 0.9); c.px(cx + 2, cy - 1, w - 4, 1, C(1, 1, 1), 0.9) }
+    c.mossMound(top: 50)
+    let logo = art("logo-1"), k = 13   // 44×36 (2 px per logo pixel)
+    let lx = (N - logo.width * k) / 2, ly = 50 * P - logo.height * k + 4 * P
+    c.glow(32, 38, 22, C(1, 1, 1), 0.35)
+    c.put(logo, x: lx, y: ly, k: k)
+    return c.save("icon-3-moss-peeker.png")
+}
+
+/// 4. The terminal, overgrown: moss along the top, vines over the glass, a mushroom, a ladybug, a sprout cursor.
+func icon4() -> CGImage {
+    let c = Canvas()
+    nightSky(c)
+    let x0 = 8, y0 = 22, w = 48, h = 32
+    c.glow(32, 38, 26, C(hex: 0x7CE07A), 0.22)
+    c.px(x0, y0, w, h, C(hex: 0x16182A)); c.px(x0, y0, w, 4, C(hex: 0x2E3150))
+    for (i, col) in [0xFF5F57, 0xFEBC2E, 0x28C840].enumerated() { c.px(x0 + 2 + i * 3, y0 + 1, 2, 2, C(hex: col)) }
+    // Moss over the top edge, spilling down the sides.
+    for x in (x0 - 2)..<(x0 + w + 2) {
+        let d = 1 + hash(x, 51) % 3
+        c.px(x, y0 - 2, 1, d + 1, C(hex: 0x4F9A3E)); c.px(x, y0 - 2, 1, 1, C(hex: 0x8BD66A))
+    }
+    for (vx, len) in [(x0 + 3, 12), (x0 + 19, 7), (x0 + 37, 15), (x0 + 45, 9)] {
+        for k in 0..<len { c.px(vx + (k / 3) % 2, y0 + 1 + k, 1, 1, C(hex: k % 4 == 0 ? 0x8BD66A : 0x3E7A34)) }
+        c.px(vx - 1, y0 + len, 3, 1, C(hex: 0x6FBF4E))
+    }
+    // The prompt, with a sprout for the cursor.
+    let o = C(hex: 0xE8875B)
+    c.px(x0 + 6, y0 + 13, 1, 1, o); c.px(x0 + 7, y0 + 14, 1, 1, o); c.px(x0 + 8, y0 + 15, 1, 1, o); c.px(x0 + 7, y0 + 16, 1, 1, o); c.px(x0 + 6, y0 + 17, 1, 1, o)
+    c.glow(Double(x0 + 15), Double(y0 + 12), 8, C(hex: 0x9CFF8A), 0.45)
+    sprout(c, cx: x0 + 14, base: y0 + 19, s: 2)
+    for (i, len) in [16, 24, 11].enumerated() { c.px(x0 + 6, y0 + 22 + i * 3, len, 1, C(hex: 0x6C7AA8), 0.8) }
+    c.px(x0 + 26, y0 + 22, 9, 1, C(hex: 0x2BB673))
+    // A mushroom on the corner, a ladybug on the moss.
+    c.px(x0 + w - 2, y0 - 6, 6, 2, C(hex: 0xE04A3A)); c.px(x0 + w - 1, y0 - 7, 4, 1, C(hex: 0xE04A3A)); c.px(x0 + w, y0 - 6, 1, 1, C(1, 1, 1)); c.px(x0 + w + 2, y0 - 5, 1, 1, C(1, 1, 1))
+    c.px(x0 + w, y0 - 4, 2, 3, C(hex: 0xF2E6CF))
+    c.put(art("critter-ladybug-0"), x: (x0 + 12) * P, y: (y0 - 5) * P, k: 14)
+    fireflies(c, 4)
+    return c.save("icon-4-overgrown-terminal.png")
+}
+
+/// 5. Snail mail: the snail on the moss carrying a glowing note with a "!" (the alerts, on their way).
+func icon5() -> CGImage {
+    let c = Canvas()
+    c.sky(C(hex: 0x2C4A6E), C(hex: 0xF3B37A), rows: 0...63, bands: 10)
+    c.mossMound(top: 46)
+    let snail = art("critter-snail-0"), k = 64
+    let sx = (N - snail.width * k) / 2 - 20, sy = 46 * P - snail.height * k + 3 * P
+    c.put(snail, x: sx, y: sy, k: k)
+    // The note on its shell, glowing.
+    let nx = 22, ny = 15
+    c.glow(Double(nx + 6), Double(ny + 5), 12, C(hex: 0xFFE08A), 0.55)
+    c.px(nx, ny, 12, 9, C(hex: 0xFFF6DD)); c.px(nx, ny, 12, 1, C(hex: 0xE8D6AE))
+    c.px(nx + 1, ny + 1, 5, 4, C(hex: 0xF2E4C2)); c.px(nx + 6, ny + 1, 5, 4, C(hex: 0xF2E4C2))   // the flap
+    c.px(nx + 5, ny + 2, 2, 4, C(hex: 0xE8875B)); c.px(nx + 5, ny + 7, 2, 1, C(hex: 0xE8875B))   // "!"
+    c.px(nx + 5, ny + 9, 1, 3, C(hex: 0x8B5A2B))   // tied to the shell
+    return c.save("icon-5-snail-mail.png")
+}
+
+let icons = [icon1(), icon2(), icon3(), icon4(), icon5()]
 
 // Preview sheet: each icon masked like on the Home Screen, at two sizes, on a wallpaper-ish background.
-let W = 1800, H = 760
+let W = 90 + icons.count * 360, H = 560
 let sheet = CGContext(data: nil, width: W, height: H, bitsPerComponent: 8, bytesPerRow: 0, space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
 let bg = CGGradient(colorsSpace: space, colors: [C(hex: 0x6E8FC0).cg, C(hex: 0x3A2E4A).cg] as CFArray, locations: [0, 1])!
 sheet.drawLinearGradient(bg, start: CGPoint(x: 0, y: H), end: .zero, options: [])
 sheet.interpolationQuality = .high
 for (i, img) in icons.enumerated() {
-    let x = 90 + i * 580
-    for (size, y) in [(440, 200), (120, 40)] {
-        let ox = size == 440 ? x : x + 160
+    let x = 60 + i * 360
+    for (size, y) in [(300, 200), (90, 50)] {
+        let ox = size == 300 ? x : x + 105
         let r = CGRect(x: ox, y: y, width: size, height: size)
         sheet.saveGState()
         sheet.addPath(CGPath(roundedRect: r, cornerWidth: CGFloat(size) * 0.225, cornerHeight: CGFloat(size) * 0.225, transform: nil))
@@ -234,4 +359,4 @@ for (i, img) in icons.enumerated() {
 }
 let out = CGImageDestinationCreateWithURL(URL(fileURLWithPath: "\(outDir)/icon-options.png") as CFURL, UTType.png.identifier as CFString, 1, nil)!
 CGImageDestinationAddImage(out, sheet.makeImage()!, nil); CGImageDestinationFinalize(out)
-print("wrote 3 icons and icon-options.png")
+print("wrote \(icons.count) icons and icon-options.png")

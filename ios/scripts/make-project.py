@@ -38,7 +38,7 @@ extra = {
     ("GremletsApp", "Info.plist"): "text.plist.xml", ("GremletsApp", "GremletsApp.entitlements"): "text.plist.entitlements",
     ("GremletsApp", "Assets.xcassets"): "folder.assetcatalog",
     ("GremletsWidget", "Info.plist"): "text.plist.xml", ("GremletsWidget", "GremletsWidget.entitlements"): "text.plist.entitlements",
-    ("Shared", "Sprites"): "folder",
+    ("Shared", "Sprites"): "folder", ("Shared", "Art"): "folder",
 }
 if WATCH:
     extra.update({("GremletsWatch", "Info.plist"): "text.plist.xml", ("GremletsWatch", "GremletsWatch.entitlements"): "text.plist.entitlements",
@@ -125,7 +125,7 @@ def embed(key, target_t, target_name, product, subfolder, dst, phase_name):
     obj(phase, '{isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; dstPath = "%s"; dstSubfolderSpec = %d; files = (%s); name = "%s"; runOnlyForDeploymentPostprocessing = 0; }' % (dst, subfolder, ebf, phase_name))
     return dep, phase
 
-widget_t = target("GremletsWidgetExtension", ["GremletsWidget", "Shared"], [("Shared", "Sprites")], WIDGET_PRODUCT,
+widget_t = target("GremletsWidgetExtension", ["GremletsWidget", "Shared"], [("Shared", "Sprites"), ("Shared", "Art")], WIDGET_PRODUCT,
                   "com.apple.product-type.app-extension", core("widget"), "GremletsWidget/Info.plist",
                   "GremletsWidget/GremletsWidget.entitlements", WIDGET_ID,
                   {"SKIP_INSTALL": "YES", "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
@@ -154,7 +154,7 @@ if WATCH:
     app_deps.append(dep); app_phases.append(phase)
     all_targets += [watch_t, wwidget_t]
 
-app_t = target("Gremlets", ["GremletsApp", "Shared"], [("GremletsApp", "Assets.xcassets"), ("Shared", "Sprites")], APP_PRODUCT,
+app_t = target("Gremlets", ["GremletsApp", "Shared"], [("GremletsApp", "Assets.xcassets"), ("Shared", "Sprites"), ("Shared", "Art")], APP_PRODUCT,
                "com.apple.product-type.application", core("app"), "GremletsApp/Info.plist", "GremletsApp/GremletsApp.entitlements", APP_ID,
                {"ASSETCATALOG_COMPILER_APPICON_NAME": "AppIcon", "ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME": "AccentColor",
                 "INFOPLIST_KEY_UIApplicationSceneManifest_Generation": "YES", "INFOPLIST_KEY_UILaunchScreen_Generation": "YES",

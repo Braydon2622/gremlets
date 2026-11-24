@@ -281,7 +281,7 @@ struct SceneBackdrop: View {
     var size: Backdrop.Size
     var body: some View {
         Diorama(date: date, mood: state.mood, ground: Backdrop.ground(size), cottageAt: Backdrop.cottage(size),
-                pixel: size == .small ? 3.5 : 4, weather: state.weather)
+                pixel: size == .small ? 3.5 : 4, weather: state.weather, home: Backdrop.home(size))
     }
 }
 
@@ -380,7 +380,7 @@ struct LargeScene: View {
         GeometryReader { g in
             let groundY = g.size.height * (1 - Backdrop.ground(.large))
             ZStack(alignment: .topLeading) {
-                GremletCrew(gremlets: Array(state.gremlets.prefix(4)), spots: [0.14, 0.30, 0.46, 0.62],
+                GremletCrew(gremlets: Array(state.gremlets.prefix(4)), spots: [0.09, 0.22, 0.35, 0.48],
                             groundY: groundY, size: g.size.width * 0.15, width: g.size.width)
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {

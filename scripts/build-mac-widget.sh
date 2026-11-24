@@ -18,7 +18,7 @@ if [ -z "${DEVELOPER_DIR:-}" ] && [ -d "$XCODE" ]; then export DEVELOPER_DIR="$X
 PROCESSOR="$(xcrun --find appintentsmetadataprocessor 2>/dev/null || true)"
 PROTOCOLS='["AnyResolverProviding","AppEntity","AppEnum","AppExtension","AppIntent","AppIntentsPackage","AppShortcutProviding","AppShortcutsProvider","AppUnionValue","AppUnionValueCasesProviding","DynamicOptionsProvider","EntityQuery","ExtensionPointDefining","IntentValueQuery","Resolver","TransientEntity","_IntentValueRepresentable"]'
 echo "$PROTOCOLS" > "$W/protocols.json"
-SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ShowOnMac.swift ios/Shared/Diorama.swift ios/Shared/StatsCards.swift)
+SOURCES=(macwidget/*.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ArtBook.swift ios/Shared/ShowOnMac.swift ios/Shared/Diorama.swift ios/Shared/StatsCards.swift)
 
 BINS=()
 for a in $ARCHS; do
@@ -65,6 +65,8 @@ for d in Species/*/; do
   cp "$d/sheet.png" "$d/sheet.json" "$d/species.json" "$EX/Contents/Resources/Sprites/$id/"
 done
 cp Species/index.json "$EX/Contents/Resources/Sprites/index.json"
+# The Mac's own art for the scenes (ios/Shared/Art, from Gremlets --export-widget-art).
+cp -R ios/Shared/Art "$EX/Contents/Resources/Art"
 
 HOST="$APP/Contents/Info.plist"
 SHORT=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$HOST")

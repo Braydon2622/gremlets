@@ -12,7 +12,7 @@ T="$(uname -m)-apple-macos14.0"
 swiftc -O -wmo -parse-as-library -target "$T" -module-name GremletsCore -emit-module -emit-module-path "$B/GremletsCore.swiftmodule" \
   -emit-library -static -o "$B/libGremletsCore.a" Sources/GremletsCore/*.swift
 swiftc -O -parse-as-library -target "$T" -I "$B" -L "$B" -lGremletsCore -o "$B/previews" \
-  ios/scripts/previews/main.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ArtBook.swift ios/Shared/Diorama.swift \
+  ios/scripts/previews/main.swift ios/Shared/GremletScene.swift ios/Shared/SpriteBook.swift ios/Shared/ArtBook.swift ios/Shared/Ecosystem.swift ios/Shared/Diorama.swift \
   ios/Shared/StatsCards.swift ios/Shared/ShowOnMac.swift
 for d in Species/*/; do
   id=$(basename "$d"); [ -f "$d/sheet.png" ] || continue

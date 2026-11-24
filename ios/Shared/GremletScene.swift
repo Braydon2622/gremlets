@@ -281,7 +281,7 @@ struct SceneBackdrop: View {
     var size: Backdrop.Size
     var body: some View {
         Diorama(date: date, mood: state.mood, ground: Backdrop.ground(size), cottageAt: Backdrop.cottage(size),
-                pixel: size == .small ? 3.5 : 4, weather: state.weather, home: Backdrop.home(size))
+                pixel: size == .small ? 3.5 : 4, weather: state.weather, kind: size)
     }
 }
 

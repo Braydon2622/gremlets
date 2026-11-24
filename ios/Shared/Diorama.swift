@@ -16,14 +16,16 @@ struct Diorama: View {
     var pixel: CGFloat = 4
     /// The real weather at the Mac (rain, snow, fog, storms), nil for fair.
     var weather: Sky? = nil
-    /// Which of the Mac's homes stands at `cottageAt`.
-    var home: Home = .house
-
-    enum Home { case house, office }
+    /// The widget size, for the near world's layout (nil: the old hand-drawn foreground).
+    var kind: Backdrop.Size? = nil
 
     var body: some View {
         Canvas { ctx, size in
-            Scenery(date: date, mood: mood, weather: weather).draw(ctx, size: size, ground: ground, cottageAt: cottageAt, p: pixel, home: home)
+            let sc = Scenery(date: date, mood: mood, weather: weather)
+            let eco: ((GraphicsContext, CGFloat) -> Void)? = kind.flatMap { k in
+                ArtBook.available ? { g, gY in Ecosystem(sc: sc, size: k).draw(g, canvas: size, groundY: gY, a: k == .small ? 1.75 : 2) } : nil
+            }
+            sc.draw(ctx, size: size, ground: ground, cottageAt: eco == nil ? cottageAt : nil, p: pixel, eco: eco)
         }
     }
 }
@@ -36,8 +38,7 @@ enum Backdrop {
     static func cottage(_ size: Size) -> CGFloat? {
         switch size { case .small: 0.80; case .medium: 0.89; case .large: 0.74 }
     }
-    /// The large widget has room for the office the Gremlets built; the others get the mossy house.
-    static func home(_ size: Size) -> Diorama.Home { size == .large ? .office : .house }
+
     enum Size { case small, medium, large }
 }
 
@@ -146,7 +147,9 @@ struct Scenery {
         return Int(x % 1_000_003)
     }
 
-    func draw(_ context: GraphicsContext, size: CGSize, ground: CGFloat, cottageAt: CGFloat?, p: CGFloat, home: Diorama.Home = .house) {
+    /// `eco` draws the near world (Ecosystem.swift) in place of the old hand-drawn foreground; it gets the ground line in points.
+    func draw(_ context: GraphicsContext, size: CGSize, ground: CGFloat, cottageAt: CGFloat?, p: CGFloat,
+              eco: ((GraphicsContext, CGFloat) -> Void)? = nil) {
         var ctx = context
         let L = look
         let cols = Int((size.width / p).rounded(.up)) + 1, rows = Int((size.height / p).rounded(.up)) + 1
@@ -350,7 +353,7 @@ struct Scenery {
             if h(c, 11) % 4 == 0 { px(c, gRow - 1, 1, 1, top.mix(RGB(1, 1, 1), 0.08).color) }
             if h(c, 13) % 11 == 0 { px(c, gRow - 2, 1, 1, top.color) }
         }
-        // What's on the ground this season.
+        if let eco { eco(ctx, CGFloat(gRow) * p) } else {
         let decor: [RGB]
         switch season {
         case .spring: decor = [RGB(0.98, 0.70, 0.82), RGB(1, 0.92, 0.45), RGB(1, 1, 1), RGB(0.75, 0.62, 0.95)]
@@ -418,11 +421,7 @@ struct Scenery {
 
         // The Mac's own art: trees with vines, the mossy house (or the office), critters, the log. The old hand-drawn
         // cottage is the fallback when the art isn't bundled.
-        if ArtBook.available {
-            macArt(ctx, size: size, gRow: gRow, cols: cols, rows: rows, cottageCol: cottageCol, p: p, L: L, dim: dim, home: home, glow: glow, px: px)
-        } else if let cx = cottageCol {
-            cottage(cx, gRow, L: L, dim: dim, px: px, glow: glow)
-        }
+        if let cx = cottageCol { cottage(cx, gRow, L: L, dim: dim, px: px, glow: glow) }
 
         // Butterflies over the grass on fair days.
         if L.light > 0.75 && overcast < 0.5 && season != .winter {
@@ -442,7 +441,7 @@ struct Scenery {
             }
         }
 
-        // Fog lying in bands across the hills and the ground.
+        }
         if weather == .fog {
             let fog = RGB(0.86, 0.88, 0.92).scaled(dim)
             for k in 0..<4 {
@@ -492,128 +491,11 @@ struct Scenery {
         }
 
         // Fireflies at dusk and night (not in the rain).
-        if L.light < 0.65 && season != .winter && (weather == nil || weather == .clear || weather == .cloudy) {
+        if eco == nil && L.light < 0.65 && season != .winter && (weather == nil || weather == .clear || weather == .cloudy) {
             for i in 0..<9 {
                 let x = (h(i, 31) + mins * (i % 3 + 1)) % cols, y = gRow - 7 + h(i + mins, 32) % 9
                 glow(x, y, p * 2.2, RGB(0.85, 1, 0.45), 0.45)
                 px(x, y, 1, 1, RGB(0.95, 1, 0.6).color)
-            }
-        }
-    }
-
-    private var seasonName: String {
-        switch season { case .spring: "spring"; case .summer: "summer"; case .autumn: "autumn"; case .winter: "winter" }
-    }
-
-    private func macArt(_ ctx: GraphicsContext, size: CGSize, gRow: Int, cols: Int, rows: Int, cottageCol: Int?, p: CGFloat,
-                        L: Look, dim: Double, home: Diorama.Home, glow: (Int, Int, CGFloat, RGB, Double) -> Void,
-                        px: (Int, Int, Int, Int, Color) -> Void) {
-        let gY = CGFloat(gRow) * p
-        let mins = Int(hour * 60)
-        let working = mood == .thinking, waiting = mood == .waiting
-        let night = L.light < 0.6
-        /// Draws a piece of art with its bottom edge at `bottom` (points), `k` points per art pixel, darkened for the hour.
-        @discardableResult
-        func art(_ name: String, x: CGFloat, bottom: CGFloat, k: CGFloat, flip: Bool = false, light: Double? = nil) -> CGRect? {
-            guard let cg = ArtBook.image(name) else { return nil }
-            let w = CGFloat(cg.width) * k, h = CGFloat(cg.height) * k
-            let r = CGRect(x: x.rounded(), y: (bottom - h).rounded(), width: w.rounded(), height: h.rounded())
-            var c = ctx
-            let d = light ?? dim
-            if d < 0.98 { c.addFilter(.colorMultiply(Color(red: d, green: d, blue: min(1, d * 1.12)))) }
-            if flip { c.translateBy(x: r.midX, y: 0); c.scaleBy(x: -1, y: 1); c.translateBy(x: -r.midX, y: 0) }
-            c.draw(c.resolve(Image(decorative: cg, scale: 1).interpolation(.none)), in: r)
-            return r
-        }
-
-        // Moss along the ground line: soft mounds, lighter tops, a few tiny flowers.
-        let moss = (snowy ? RGB(0.86, 0.92, 0.97) : RGB(0.31, 0.60, 0.24)).scaled(dim), mossHi = moss.mix(RGB(0.75, 0.95, 0.5), snowy ? 0.1 : 0.45)
-        var c = h(1, 201) % 5
-        while c < cols {
-            let w = 3 + h(c, 202) % 4
-            px(c, gRow - 1, w, 1, moss.color); px(c + 1, gRow - 2, max(1, w - 2), 1, mossHi.color)
-            if !snowy && h(c, 203) % 3 == 0 { px(c + w / 2, gRow - 3, 1, 1, [RGB(1, 0.95, 0.6), RGB(0.95, 0.6, 0.8), RGB(1, 1, 1)][c % 3].scaled(dim).color) }
-            c += w + 2 + h(c, 204) % 7
-        }
-
-        // Trees from the Mac, standing behind everything (one or two, by size), their trunks on the ground line.
-        let tk = p * 0.30
-        // (Kept clear of the words in the top-left: the medium widget gets one tree, behind the Gremlets.)
-        let treeSpots: [CGFloat] = home == .office ? [0.08, 0.40] : (size.width > 300 ? [0.47] : [])
-        for (i, f) in treeSpots.enumerated() {
-            // The medium widget gets the shortest tree (it stands under the words).
-            let n = home == .office ? (seed + i * 3) % 4 : 3
-            guard let cg = ArtBook.image("tree-\(seasonName)-\(n)") else { continue }
-            let mirror = n % 2 == 1
-            let anchor = CGFloat(mirror ? 1 - 50.0 / 132.0 : 50.0 / 132.0) * CGFloat(cg.width) * tk
-            art("tree-\(seasonName)-\(n)", x: f * size.width - anchor, bottom: gY + p * 0.5, k: tk)
-        }
-
-        // The log with its mushrooms, on the left.
-        if rows - gRow > 4 {
-            art("log-\(seasonName)", x: size.width * (size.width > 300 ? 0.26 : 0.02), bottom: gY + p * 1.5, k: p * 0.42)
-        }
-
-        // Home.
-        if let cc = cottageCol {
-            let cx = (CGFloat(cc) + 0.5) * p
-            let lit = working || waiting || night
-            if home == .office, let cg = ArtBook.image(night ? "office-night" : "office") {
-                let k = p * 0.32
-                // The office's ground floor sits on the ground line; its cellar is below the grass.
-                let bottom = gY + CGFloat(cg.height - 47) * k
-                art(night ? "office-night" : "office", x: cx - CGFloat(cg.width) * k / 2, bottom: bottom, k: k, light: night ? 0.85 : dim)
-            } else {
-                let k = p * 0.62
-                let name = "house-\(seasonName)" + (lit ? "-lit" : "")
-                // Warm light around a lit house, behind it.
-                if lit {
-                    let gc = CGPoint(x: cx, y: gY - 13 * k)
-                    ctx.fill(Path(ellipseIn: CGRect(x: gc.x - 28 * k, y: gc.y - 22 * k, width: 56 * k, height: 44 * k)),
-                             with: .radialGradient(Gradient(colors: [RGB(1, 0.8, 0.4).color(0.30), RGB(1, 0.8, 0.4).color(0)]),
-                                                   center: gc, startRadius: 0, endRadius: 28 * k))
-                }
-                if let r = art(name, x: cx - 23 * k / 2, bottom: gY + p * 0.25, k: k, light: lit ? max(dim, 0.8) : dim) {
-                    // A bird on the roof by day; the rain barrel beside the porch.
-                    if !night && overcast < 0.6 { art("bird-\(mins / 7 % 2)", x: r.minX + r.width * 0.12, bottom: r.minY + k * 2, k: k * 0.8) }
-                    art(night ? "barrel-night" : "barrel", x: r.maxX + k, bottom: gY + p * 0.25, k: k)
-                    // Smoke while Claude works.
-                    if working {
-                        for s in 0..<5 {
-                            let a = 0.55 - Double(s) * 0.1
-                            ctx.fill(Path(CGRect(x: (r.maxX - r.width * 0.28 + CGFloat(s % 2) * p * 0.6).rounded(), y: (r.minY - CGFloat(s + 1) * p * 1.1).rounded(),
-                                                 width: (p * 0.9).rounded(), height: (p * 0.6).rounded())), with: .color(RGB(0.9, 0.9, 0.95).color(a)))
-                        }
-                    }
-                    // Needs you: a lantern glow on the porch and a "!" over the roof.
-                    if waiting {
-                        let gx = Int(r.minX / p) - 1, gy = Int(r.midY / p)
-                        glow(gx, gy, p * 6, RGB(1.0, 0.6, 0.25), 0.7)
-                        let sx = Int(r.midX / p) - 1, sy = Int(r.minY / p) - 6
-                        px(sx, sy, 3, 5, RGB(1.0, 0.85, 0.30).color)
-                        px(sx + 1, sy + 1, 1, 2, RGB(0.35, 0.20, 0.10).color); px(sx + 1, sy + 4, 1, 1, RGB(0.35, 0.20, 0.10).color)
-                    }
-                    if mood == .done {
-                        let fx = Int(r.maxX / p) + 2
-                        px(fx, gRow - 9, 1, 9, RGB(0.38, 0.25, 0.18).scaled(dim).color)
-                        px(fx + 1, gRow - 9, 3, 2, RGB(0.30, 0.75, 0.40).color); px(fx + 1, gRow - 7, 2, 1, RGB(0.30, 0.75, 0.40).color)
-                    }
-                }
-            }
-        }
-
-        // Critters: a snail making its way along the grass, ladybugs, and bees by day.
-        if season != .winter {
-            let ck = p * 0.5
-            let snailX = CGFloat((mins * 3) % max(1, Int(size.width)))
-            art("critter-snail-\(mins % 6)", x: snailX, bottom: gY + p * 2.2, k: ck)
-            art("critter-ladybug-\(mins % 4)", x: size.width * 0.47, bottom: gY + p * 1.4, k: ck)
-            if size.width > 300 { art("critter-ladybug-\((mins + 2) % 4)", x: size.width * 0.18, bottom: gY - p * 0.6, k: ck, flip: true) }
-            if L.light > 0.7 && overcast < 0.5 && size.width > 300 {
-                for b in 0..<2 {
-                    let bx = size.width * (0.62 + 0.12 * CGFloat(b)) + CGFloat((mins * (b + 2)) % 18)
-                    art("critter-bee-\((mins + b) % 2)", x: bx, bottom: gY - p * CGFloat(5 + b * 3), k: ck)
-                }
             }
         }
     }

@@ -28,8 +28,9 @@ func sprite(_ species: String, frame: Int = 0) -> CGImage {
 final class Canvas {
     let ctx: CGContext
     init() {
+        // No alpha channel: App Store icons must be opaque.
         ctx = CGContext(data: nil, width: N, height: N, bitsPerComponent: 8, bytesPerRow: 0, space: space,
-                        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                        bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue)!
         ctx.interpolationQuality = .none
         // Top-left origin, in big pixels.
         ctx.translateBy(x: 0, y: CGFloat(N)); ctx.scaleBy(x: 1, y: -1)

@@ -142,16 +142,12 @@ struct ControlCircle: View {
     var body: some View {
         ZStack {
             Circle().fill(.white.opacity(0.14))
-            // One segment per session: full where it needs you, half where it works.
             ForEach(0..<3, id: \.self) { i in
-                Circle().trim(from: Double(i) / 3 + 0.02, to: Double(i + 1) / 3 - 0.02)
-                    .stroke(.white.opacity(i == 0 ? 1 : 0.45), style: StrokeStyle(lineWidth: 5, lineCap: .round))
+                Circle().trim(from: Double(i) / 3 + 0.03, to: Double(i + 1) / 3 - 0.03)
+                    .stroke(.white.opacity(i == 0 ? 1 : 0.45), style: StrokeStyle(lineWidth: 4.5, lineCap: .round))
                     .rotationEffect(.degrees(-90)).padding(4)
             }
-            VStack(spacing: -2) {
-                Text("1").font(.system(size: 24, weight: .heavy, design: .rounded))
-                Text("NEEDS YOU").font(.system(size: 6.5, weight: .heavy))
-            }
+            Text("1").font(.system(size: 24, weight: .heavy, design: .rounded))
         }
         .frame(width: 72, height: 72)
     }
@@ -159,22 +155,17 @@ struct ControlCircle: View {
 
 struct ControlRect: View {
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
-            row("exclamationmark.circle.fill", "Hearthside", "1:35", bold: true)
-            row("circle.dotted", "Gremlets", "12:34", bold: false)
-            row("circle.dotted", "Code Sea", "41:02", bold: false)
+        VStack(alignment: .leading, spacing: 1) {
+            Label("Needs you", systemImage: "exclamationmark.circle.fill").font(.system(size: 12, weight: .semibold)).opacity(0.8)
+            HStack(alignment: .firstTextBaseline) {
+                Text("Hearthside").font(.system(size: 16, weight: .heavy))
+                Spacer(minLength: 2)
+                Text("1:35").font(.system(size: 16, weight: .heavy).monospacedDigit())
+            }
+            Text("+2 more").font(.system(size: 12, weight: .semibold)).opacity(0.7)
         }
-        .padding(.horizontal, 9).padding(.vertical, 7)
+        .padding(.horizontal, 10).padding(.vertical, 7)
         .frame(width: 172, height: 72, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14).fill(.white.opacity(0.14)))
-    }
-    func row(_ icon: String, _ name: String, _ time: String, bold: Bool) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: icon).font(.system(size: 11, weight: .bold))
-            Text(name).font(.system(size: 12, weight: bold ? .heavy : .semibold)).lineLimit(1).minimumScaleFactor(0.8)
-            Spacer(minLength: 2)
-            Text(time).font(.system(size: 12.5, weight: .bold).monospacedDigit())
-        }
-        .opacity(bold ? 1 : 0.8)
     }
 }

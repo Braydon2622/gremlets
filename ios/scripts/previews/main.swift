@@ -25,9 +25,9 @@ struct Previews {
     }
 
     @MainActor
-    static func save<V: View>(_ v: V, _ name: String, _ size: CGSize) {
+    static func save<V: View>(_ v: V, _ name: String, _ size: CGSize, scale: CGFloat = 3) {
         let r = ImageRenderer(content: v.frame(width: size.width, height: size.height))
-        r.scale = 3
+        r.scale = scale
         guard let cg = r.cgImage else { print("no image for \(name)"); return }
         let rep = NSBitmapImageRep(cgImage: cg)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(out)/\(name).png"))
@@ -70,6 +70,9 @@ struct Previews {
                                             .init(project: "Hearthside", state: .waiting, id: "s2", since: rn - 95)], weather: "clear")
         let night = snap(at: eve, sessions: [.init(project: "Code Sea", state: .thinking, id: "s3", since: rn - 1300)], weather: "clear")
         StoreShots.render(save: { v, n, s in save(v, n, s) }, state: day, date: noon, night: night, nightDate: eve)
+        StoreShots.renderPad(save: { v, n, s in save(v, n, s) }, state: day, date: noon, night: night, nightDate: eve)
+        StoreShots.renderPlus(save: { v, n, s in save(v, n, s) })
+        StoreShots.renderWatch(save: { v, n, s in save(v, n, s, scale: 2) })
         print("previews in \(out)")
     }
 }

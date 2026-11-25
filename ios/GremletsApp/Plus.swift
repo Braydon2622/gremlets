@@ -88,6 +88,13 @@ struct PlusCard: View {
             }
             Button("Restore Purchase") { Task { await plus.restore() } }.font(.footnote).disabled(plus.busy)
             if let p = plus.problem { Text(p).font(.footnote).foregroundStyle(.orange) }
+            Text("Payment is charged to your Apple Account. The subscription renews automatically unless you cancel at least 24 hours before the period ends; manage it in Settings.")
+                .font(.caption2).foregroundStyle(.secondary)
+            HStack(spacing: 16) {
+                Link("Terms of Use", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                Link("Privacy Policy", destination: URL(string: "https://braydonhartai.com/gremlets/privacy/")!)
+            }
+            .font(.caption)
         }
         .padding(16)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 18, style: .continuous))

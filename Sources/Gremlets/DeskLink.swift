@@ -133,7 +133,8 @@ final class DeskLink {
             let question = DeskText.lastQuestion(message)
             let asking = question.contains("?")
             o = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .question,
-                                  title: asking ? "Claude asks" : "Claude is done", detail: question.isEmpty ? nil : question, at: now),
+                                  title: asking ? "Claude asks" : "Claude is done",
+                                  detail: message.isEmpty ? nil : DeskText.message(message), at: now),
                      key: key, event: event, hooked: true, polled: now)
             wait = 12 * 3600
             if asking || doneAlerts() {
@@ -144,7 +145,7 @@ final class DeskLink {
             let qs = (j["questions"] as? [[String: Any]] ?? []).map { (question: $0["question"] as? String ?? "", options: $0["options"] as? [String] ?? []) }
             guard let first = qs.first, !first.question.isEmpty else { return (200, #"{"pass":true}"#) }
             o = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .choice, title: "Claude asks",
-                                  detail: DeskText.clip(first.question, 240), options: first.options, at: now),
+                                  detail: DeskText.excerpt(first.question, 2000), options: first.options, at: now),
                      key: key, event: event, questions: qs, hooked: true, polled: now)
             let numbered = first.options.enumerated().map { "\($0.offset + 1) \($0.element)" }.joined(separator: " · ")
             let body = showDetails() ? "\(DeskText.clip(first.question, 140))\n\(numbered)" : "Claude has a question with \(first.options.count) choices. Reply with a number."
@@ -431,7 +432,7 @@ final class DeskLink {
         n.listening = open.values.filter { $0.event == "Stop" && $0.answer == nil }.map(\.ask.session)
         n.machine = "mac"
         n.via = CloudRelay.shared.ready ? "cloud" : "ntfy"
-        return n.fitted()
+        return n.fitted(compact: !CloudRelay.shared.ready)
     }
 
     /// Posts the desk when it changed. Questions, answers, queued tasks and finished jobs go out at once; job

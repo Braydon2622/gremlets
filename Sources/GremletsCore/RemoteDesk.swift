@@ -196,10 +196,15 @@ public struct DeskNote: Codable, Equatable, Sendable {
             && sessions == o.sessions && listening == o.listening && machine == o.machine && via == o.via
     }
 
-    /// Trims to fit a note: fewer asks and jobs, shorter details.
-    public func fitted() -> DeskNote {
+    /// Trims to fit a note: fewer asks and jobs, shorter details. `compact` is for ntfy's 4 KB messages; through
+    /// CloudKit a question keeps its whole text and its line breaks, so the phone can show all of it.
+    public func fitted(compact: Bool = true) -> DeskNote {
         var n = self
-        n.asks = Array(asks.suffix(4)).map { a in var a = a; a.detail = a.detail.map { DeskText.clip($0, 220) }; return a }
+        n.asks = Array(asks.suffix(4)).map { a in
+            var a = a
+            a.detail = a.detail.map { compact ? DeskText.clip($0, 220) : DeskText.excerpt($0, DeskText.fullDetail) }
+            return a
+        }
         n.queue = Array(queue.suffix(4)).map { q in var q = q; q.text = DeskText.clip(q.text, 160); return q }
         n.jobs = Array(jobs.suffix(4)).map { j in var j = j; j.tail = j.tail.map { DeskText.clip($0, 200) }; return j }
         n.overnight?.lines = Array((overnight?.lines ?? []).prefix(4)).map { DeskText.clip($0, 90) }
@@ -352,6 +357,27 @@ public enum DeskText {
         return t.count <= n ? t : String(t.prefix(n - 1)) + "…"
     }
 
+    /// The most of a question or message the phone gets (through CloudKit).
+    public static let fullDetail = 4000
+
+    /// Like `clip`, but keeps the line breaks (paragraphs, lists, code), dropping only extra blank lines.
+    public static func excerpt(_ s: String, _ n: Int) -> String {
+        var lines: [String] = []
+        for l in s.components(separatedBy: "\n").map({ $0.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression) }) {
+            if l.isEmpty, lines.last?.isEmpty ?? true { continue }
+            lines.append(l)
+        }
+        while lines.last?.isEmpty == true { lines.removeLast() }
+        let t = lines.joined(separator: "\n")
+        return t.count <= n ? t : String(t.prefix(n - 1)) + "…"
+    }
+
+    /// Claude's whole last message, readable as plain text (no Markdown markers).
+    public static func message(_ m: String) -> String {
+        let cleaned = m.replacingOccurrences(of: "```", with: "").replacingOccurrences(of: "**", with: "")
+        return excerpt(cleaned, fullDetail)
+    }
+
     /// "A", "A and B", "A, B and 2 more".
     public static func list(_ xs: [String]) -> String {
         switch xs.count {
@@ -376,7 +402,7 @@ public enum DeskText {
         func s(_ k: String) -> String? { (input[k] as? String).flatMap { $0.isEmpty ? nil : $0 } }
         func file(_ p: String?) -> String? { p.map { ($0 as NSString).lastPathComponent } }
         switch tool {
-        case "Bash": return ("Run a command", s("command").map { clip($0, 300) })
+        case "Bash": return ("Run a command", s("command").map { excerpt($0, 2000) })
         case "Edit", "MultiEdit": return ("Edit \(file(s("file_path")) ?? "a file")", s("file_path"))
         case "Write": return ("Write \(file(s("file_path")) ?? "a file")", s("file_path"))
         case "NotebookEdit": return ("Edit a notebook", s("notebook_path"))
@@ -385,7 +411,7 @@ public enum DeskText {
         case "WebSearch": return ("Search the web", s("query"))
         case "Glob", "Grep": return ("Search files", s("pattern"))
         case "Task", "Agent": return ("Start a helper agent", s("description"))
-        case "ExitPlanMode": return ("Start on the plan", s("plan").map { clip($0, 300) })
+        case "ExitPlanMode": return ("Start on the plan", s("plan").map { excerpt($0, fullDetail) })
         default:
             if tool.hasPrefix("mcp__") {
                 let parts = tool.components(separatedBy: "__")

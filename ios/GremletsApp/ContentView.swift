@@ -10,11 +10,12 @@ struct ContentView: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    if model.pairing != nil { DeskSections() }
-                    if model.pairing != nil, model.state.stats != nil { recapSection }
-                    WidgetPreview(state: model.pairing == nil ? .live(.sample) : model.state)
-                    if model.pairing == nil { pairSection } else { pairedSection; alertsSection }
-                    if let m = model.message {
+                    if model.demo { demoBanner }
+                    if model.connected { DeskSections() }
+                    if model.pairing != nil, !model.demo, model.state.stats != nil { recapSection }
+                    WidgetPreview(state: model.connected ? model.state : .live(.sample))
+                    if model.demo { EmptyView() } else if model.pairing == nil { pairSection } else { pairedSection; alertsSection }
+                    if let m = model.message, !model.demo {
                         Text(m).font(.footnote).foregroundStyle(.secondary)
                     }
                     howTo
@@ -54,7 +55,32 @@ struct ContentView: View {
             PasteButton(payloadType: String.self) { items in
                 if let s = items.first { code = s; model.pair(s) }
             }
+            Divider().padding(.vertical, 4)
+            Text("No Mac handy? See how it works with a sample Mac and PC.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button { model.startDemo() } label: {
+                Label("Try the Demo", systemImage: "play.circle.fill").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
         }
+    }
+
+    private var demoBanner: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "play.circle.fill").font(.title2).foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Demo").font(.headline)
+                Text("A sample Mac and PC with Claude Code waiting on you. Answer, review and commit: nothing is sent anywhere.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                if let m = model.message {
+                    Label(m, systemImage: "checkmark.circle.fill").font(.subheadline.weight(.medium)).foregroundStyle(.green)
+                }
+                Button("End Demo") { model.endDemo() }.font(.subheadline.weight(.semibold))
+            }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
     private var pairedSection: some View {

@@ -161,7 +161,28 @@ final class PhoneModel: ObservableObject {
     @Published private(set) var alerts: UNAuthorizationStatus = .notDetermined
     @Published var message: String?
 
-    var state: SceneState { SceneState(pairing: pairing, snapshot: snapshot, now: .now) }
+    var state: SceneState { demo ? .live(snapshot ?? Demo.snapshot()) : SceneState(pairing: pairing, snapshot: snapshot, now: .now) }
+
+    /// The demo: sample sessions, questions and a diff, with nothing sent anywhere.
+    @Published private(set) var demo = false
+    /// Paired, or trying the demo: either way the desk shows.
+    var connected: Bool { pairing != nil || demo }
+
+    func startDemo() {
+        demo = true
+        snapshot = Demo.snapshot()
+        desk = Demo.desk()
+        pcDesk = Demo.pcDesk()
+        answered = []
+        message = nil
+    }
+
+    func endDemo() {
+        demo = false
+        snapshot = WidgetStore.lastSnapshot
+        desk = nil; pcDesk = nil; answered = []
+        message = nil
+    }
 
     /// A scanned `gremlets://widget?room=…#k=…` link (or `gremlets://open` from tapping the widget).
     func open(_ url: URL) {
@@ -170,6 +191,7 @@ final class PhoneModel: ObservableObject {
     }
 
     func pair(_ text: String) {
+        if demo { endDemo() }
         guard let p = WidgetPairing(link: text) else {
             message = "That doesn't look like a Gremlets widget code. On the Mac: Gremlets menu → Add iPhone Widget."
             return
@@ -224,6 +246,10 @@ final class PhoneModel: ObservableObject {
 
     init() {
         Self.showReview.receive(on: RunLoop.main).sink { [weak self] in self?.review = $0 }.store(in: &subs)
+        #if DEBUG
+        // Simulator checks: `simctl launch … -GremletsDemo YES` opens straight into the demo.
+        if UserDefaults.standard.bool(forKey: "GremletsDemo") { startDemo() }
+        #endif
     }
 
     /// The Mac's desk and the PC's (nil until the PC helper has posted one).
@@ -241,6 +267,7 @@ final class PhoneModel: ObservableObject {
 
     func answer(_ a: MachineAsk, _ action: String, text: String? = nil) {
         answered.insert(a.ask.id)
+        if demo { message = Demo.reply(to: action); return }
         Task {
             if !(await PhoneSender.send(action: action, session: a.ask.session, ask: a.ask.id, text: text, to: a.pc ? "pc" : nil)) {
                 answered.remove(a.ask.id)
@@ -253,6 +280,7 @@ final class PhoneModel: ObservableObject {
     func queue(_ text: String, session: String?, pc: Bool = false) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
+        if demo { message = "Queued. With a real \(pc ? "PC" : "Mac"), Claude starts on it as soon as it finishes what it's doing."; return }
         Task {
             let ok = await PhoneSender.send(action: "queue", session: session, text: t, to: pc ? "pc" : nil)
             let d = pc ? pcDesk : desk
@@ -265,10 +293,12 @@ final class PhoneModel: ObservableObject {
     }
 
     func unqueue(_ q: DeskQueued, pc: Bool = false) {
+        if demo { return }
         Task { await PhoneSender.send(action: "unqueue", ask: q.id, to: pc ? "pc" : nil); try? await Task.sleep(for: .seconds(4)); await refreshDesk() }
     }
 
     func stop(session: String, pc: Bool = false) {
+        if demo { message = "Stopped. With a real \(pc ? "PC" : "Mac"), that session stops before its next step."; return }
         Task {
             let ok = await PhoneSender.send(action: "stop", session: session, to: pc ? "pc" : nil)
             message = ok ? "Asked your \(pc ? "PC" : "Mac") to stop that session before its next step." : "Couldn't reach the relay."
@@ -284,12 +314,12 @@ final class PhoneModel: ObservableObject {
     private var openIDs: [String] { (desk?.asks ?? []).map(\.id) + (pcDesk?.asks ?? []).map(\.id) }
 
     func refreshDesk() async {
-        guard pairing != nil else { return }
+        guard pairing != nil, !demo else { return }
         take(await WidgetStore.fetchAll())
     }
 
     func refresh() async {
-        guard pairing != nil else { return }
+        guard pairing != nil, !demo else { return }
         loading = true
         let f = await WidgetStore.fetchAll()
         snapshot = f.snapshot

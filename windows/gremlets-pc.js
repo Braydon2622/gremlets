@@ -233,6 +233,13 @@ let dirty = true, lastPosted = '', lastPostedAt = 0;
 const ALPHA = 'abcdefghijkmnpqrstuvwxyz23456789';
 const newID = (n = 10) => Array.from(crypto.randomBytes(n), (b) => ALPHA[b % ALPHA.length]).join('');
 const clip = (s, n) => { const t = String(s || '').split(/\s+/).filter(Boolean).join(' '); return t.length <= n ? t : t.slice(0, n - 1) + '…'; };
+// Like clip, but keeps line breaks (paragraphs, lists, code), so the phone can show a whole message (GremletsCore's DeskText.excerpt).
+const FULL = 4000;
+const excerpt = (s, n) => {
+  const t = String(s || '').replace(/\r/g, '').split('\n').map((l) => l.replace(/\s+$/, '')).join('\n').replace(/\n{3,}/g, '\n\n').trim();
+  return t.length <= n ? t : t.slice(0, n - 1) + '…';
+};
+const message = (m) => excerpt(String(m || '').replace(/```/g, '').replace(/\*\*/g, ''), FULL);
 
 function shortID(key) {
   for (const [s, v] of sessions) if (v.key === key) return s;
@@ -288,7 +295,7 @@ function ask(j) {
   let o, wait = 3600;
   if (event === 'PermissionRequest') {
     const [title, detail] = permissionText(j.tool, j.input || {});
-    o = { ask: { id, session: short, project, kind: 'permission', title, detail: detail ? clip(detail, 600) : undefined, canAlways: !!j.always, at: t } };
+    o = { ask: { id, session: short, project, kind: 'permission', title, detail: detail ? excerpt(detail, 2000) : undefined, canAlways: !!j.always, at: t } };
     alert(`${project}: ${title}?`, 'On your PC. Tap to see what it wants to do, then Allow or Deny.', j.always ? 'APPROVE_ALWAYS' : 'APPROVE', true, { ask: id, session: short }, short);
   } else if (event === 'Stop' && j.review && Array.isArray(j.review.files) && j.review.files.length) {
     const r = j.review;
@@ -306,13 +313,13 @@ function ask(j) {
   } else if (event === 'Stop') {
     const q = lastQuestion(j.message);
     const asking = q.includes('?');
-    o = { ask: { id, session: short, project, kind: 'question', title: asking ? 'Claude asks' : 'Claude is done', detail: q || undefined, at: t } };
+    o = { ask: { id, session: short, project, kind: 'question', title: asking ? 'Claude asks' : 'Claude is done', detail: message(j.message) || q || undefined, at: t } };
     wait = 12 * 3600;
     alert(`${project} (PC): ${o.ask.title}`, asking ? 'Claude has a question. Reply here and it carries on.' : 'Reply here to give it the next step.', 'REPLY', asking, { ask: id, session: short }, short);
   } else if (event === 'PreToolUse') {
     const qs = (j.questions || []).filter((q) => q && q.question);
     if (!qs.length) return { pass: true };
-    o = { ask: { id, session: short, project, kind: 'choice', title: 'Claude asks', detail: clip(qs[0].question, 240), options: qs[0].options || [], at: t }, questions: qs };
+    o = { ask: { id, session: short, project, kind: 'choice', title: 'Claude asks', detail: excerpt(qs[0].question, 2000), options: qs[0].options || [], at: t }, questions: qs };
     alert(`${project} (PC): Claude asks`, `Claude has a question with ${(qs[0].options || []).length} choices. Reply with a number.`, 'REPLY', true, { ask: id, session: short }, short);
   } else {
     return { pass: true };
@@ -506,4 +513,4 @@ if (require.main === module) {
   setInterval(tick, 1000);
 }
 
-module.exports = { seal, unseal, choose, permissionText, lastQuestion, ask, waitFor, phone, deskNote, state, open };
+module.exports = { seal, unseal, choose, permissionText, lastQuestion, excerpt, message, ask, waitFor, phone, deskNote, state, open };

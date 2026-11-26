@@ -44,6 +44,7 @@ struct ReviewView: View {
     }
 
     private func load() async {
+        if model.demo { review = Demo.review; loading = false; return }
         for _ in 0..<3 {
             if let r = await WidgetStore.fetchReviews(pc: ref.pc)?.review(ref.ask) { review = r; break }
             try? await Task.sleep(for: .seconds(2))

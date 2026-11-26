@@ -88,6 +88,19 @@ struct RemoteDeskTests {
         #expect(MorningReport.make(events: [events[0]], openAsks: 0, now: morning, calendar: cal) == nil)
     }
 
+    @Test func longMessagesKeepTheirTextAndLinesThroughCloudKit() {
+        let long = "First I looked at the forecast code.  \n\n\n\nThen:\n- rounded the high\n- fixed the empty case\n\n" + String(repeating: "word ", count: 200) + "\n\nShould I also update the README?"
+        var n = DeskNote(at: 1)
+        n.asks = [DeskAsk(id: "a", session: "s", project: "P", kind: .question, title: "Claude asks", detail: DeskText.message(long), at: 1)]
+        let full = n.fitted(compact: false).asks[0].detail!
+        #expect(full.hasSuffix("Should I also update the README?"))
+        #expect(full.contains("Then:\n- rounded the high\n- fixed the empty case"))
+        #expect(!full.contains("\n\n\n"))
+        #expect(full.count > 1000)
+        #expect(n.fitted().asks[0].detail!.count <= 220)   // ntfy still gets the short form
+        #expect(DeskText.excerpt(String(repeating: "x", count: 5000), DeskText.fullDetail).count == DeskText.fullDetail)
+    }
+
     @Test func deskNotesSealAndFitUnderTheRelayLimit() throws {
         let p = WidgetPairing.new()
         var n = DeskNote(at: 50)

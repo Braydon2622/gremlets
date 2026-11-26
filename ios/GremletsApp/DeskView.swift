@@ -8,7 +8,13 @@ struct DeskSections: View {
     @ObservedObject private var plus = Plus.shared
 
     var body: some View {
-        if plus.unlocked { desk } else { PlusCard() }
+        if model.demo {
+            // The demo shows the whole desk, then what Plus costs to use it for real.
+            VStack(alignment: .leading, spacing: 20) {
+                desk
+                if !plus.unlocked { PlusCard() }
+            }
+        } else if plus.unlocked { desk } else { PlusCard() }
     }
 
     private var desk: some View {
@@ -43,14 +49,7 @@ private struct AskCard: View {
                 Spacer()
                 Text(item.pc ? "\(ask.project) · PC" : ask.project).font(.caption).foregroundStyle(.secondary)
             }
-            if let d = ask.detail {
-                Text(d)
-                    .font(ask.kind == .permission ? .system(.footnote, design: .monospaced) : .callout)
-                    .padding(8)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
-                    .textSelection(.enabled)
-            }
+            if let d = ask.detail { DetailText(text: d, code: ask.kind == .permission) }
             Text("Asked \(SceneState.ago(ask.at))").font(.caption2).foregroundStyle(.tertiary)
             switch ask.kind {
             case .permission:
@@ -116,6 +115,32 @@ private struct AskCard: View {
             Button { model.answer(item, "reply", text: reply); reply = "" } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                 .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+    }
+}
+
+/// What Claude said or wants to run. Long messages start folded at 10 lines; "Show all" opens the whole text.
+private struct DetailText: View {
+    var text: String
+    var code: Bool
+    @State private var open = false
+
+    private var long: Bool { text.count > 600 || text.components(separatedBy: "\n").count > 10 }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(text)
+                .font(code ? .system(.footnote, design: .monospaced) : .callout)
+                .lineLimit(long && !open ? 10 : nil)
+                .fixedSize(horizontal: false, vertical: true)
+                .textSelection(.enabled)
+            if long {
+                Button(open ? "Show less" : "Show all") { withAnimation { open.toggle() } }
+                    .font(.footnote.weight(.semibold))
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
     }
 }
 

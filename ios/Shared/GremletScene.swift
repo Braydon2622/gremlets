@@ -16,16 +16,16 @@ enum SceneState: Equatable {
         self = .live(s)
     }
 
-    /// Who to draw: the live Gremlets, the last ones seen (asleep), or Kindlet waiting to be paired.
+    /// Who to draw: the live Gremlets, the last ones seen (asleep), or Cairnling waiting to be paired.
     var gremlets: [WidgetSnapshot.Gremlet] {
         switch self {
         case .live(let s):
             return s.gremlets.isEmpty ? [] : s.gremlets
         case .asleep(let last):
             let g = last?.gremlets ?? []
-            return (g.isEmpty ? [.init(species: "kindlet", name: "Kindlet", doing: .sleeping)] : g).map { .init(species: $0.species, name: $0.name, doing: .sleeping) }
+            return (g.isEmpty ? [.init(species: "cairnling2", name: "Cairnling", doing: .sleeping)] : g).map { .init(species: $0.species, name: $0.name, doing: .sleeping) }
         case .unpaired:
-            return [.init(species: "kindlet", name: "Kindlet", doing: .sleeping)]
+            return [.init(species: "cairnling2", name: "Cairnling", doing: .sleeping)]
         }
     }
 
@@ -69,10 +69,10 @@ extension WidgetSnapshot {
     static var sample: WidgetSnapshot {
         let now = Date().timeIntervalSince1970
         return WidgetSnapshot(at: now,
-                              gremlets: [.init(species: "kindlet", name: "Kindlet", doing: .working),
-                                         .init(species: "flurrie", name: "Flurrie", doing: .playing),
-                                         .init(species: "dandelet", name: "Dandelet", doing: .wandering),
-                                         .init(species: "mossfawn", name: "Mossfawn", doing: .sleeping)],
+                              gremlets: [.init(species: "antlerstrider2", name: "Antlerstrider", doing: .working),
+                                         .init(species: "bonsaiback2", name: "Bonsaiback", doing: .playing),
+                                         .init(species: "cairnling2", name: "Cairnling", doing: .wandering),
+                                         .init(species: "bouldergolem2", name: "Boulder Golem", doing: .sleeping)],
                               sessions: [.init(project: "My project", state: .thinking, id: "s1", since: now - 754)],
                               doneToday: 2)
     }
@@ -446,7 +446,7 @@ extension SceneState {
         var rows = sessions.map { MissionRow(id: $0.id ?? $0.project, name: $0.project, state: $0.state, since: $0.since, pc: false) }
         if let pc {
             let asking = Set(pc.asks.map(\.session))
-            rows += pc.asks.map { MissionRow(id: "pc-\($0.id)", name: $0.project, state: .waiting, since: $0.at, pc: true) }
+            rows += pc.asks.map { MissionRow(id: "pc-\($0.id)", name: $0.project, state: $0.needsYou ? .waiting : .done, since: $0.at, pc: true) }
             rows += pc.sessions.filter { !asking.contains($0.key) }.sorted { $0.key < $1.key }
                 .map { MissionRow(id: "pc-\($0.key)", name: $0.value, state: .thinking, since: nil, pc: true) }
         }

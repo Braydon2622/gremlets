@@ -6,6 +6,7 @@ import GremletsCore
 
 /// Single frames cut from the species sprite sheets in Sprites/ (copied from Species/ by ios/scripts/sync-sprites.sh).
 /// Sheets are Aseprite JSON: a strip of 32×32 frames with named tags ("idle", "sleep", "dance"…).
+/// Only the Version Two Gremlets are bundled; any other species a computer reports is drawn as one of them.
 enum SpriteBook {
     private static let lock = NSLock()
     private static var sheets: [String: (image: CGImage, frames: [CGRect], tags: [String: ClosedRange<Int>])] = [:]
@@ -36,9 +37,22 @@ enum SpriteBook {
         }
     }
 
-    /// One frame of `tag` (the `step`th, wrapping), or nil if the species isn't bundled.
+    private static let bundledIDs = speciesIDs
+
+    /// The species to draw for `id`: itself when it's bundled, else a Version Two stand-in, the same one every time
+    /// (a Version One Gremlet gets its own Version Two design).
+    static func standIn(for id: String) -> String {
+        let ids = bundledIDs
+        if ids.isEmpty || ids.contains(id) { return id }
+        if ids.contains(id + "2") { return id + "2" }
+        if id == "lookoutcairn", ids.contains("lookout2") { return "lookout2" }
+        let n = id.unicodeScalars.reduce(0) { ($0 &* 31 &+ Int($1.value)) & 0x7fff_ffff }
+        return ids[n % ids.count]
+    }
+
+    /// One frame of `tag` (the `step`th, wrapping), or nil if there's nothing bundled to draw.
     static func frame(_ species: String, tag: String, step: Int = 0) -> CGImage? {
-        guard let sheet = load(species) else { return nil }
+        guard let sheet = load(standIn(for: species)) else { return nil }
         let range = sheet.tags[tag] ?? sheet.tags["idle"] ?? 0...0
         let i = range.lowerBound + (step % range.count)
         guard i < sheet.frames.count else { return nil }

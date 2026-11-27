@@ -17,6 +17,25 @@ struct RemoteDeskTests {
         #expect(DeskText.lastQuestion("All done.") == "All done.")
     }
 
+    @Test func aPlainDoneNoteDoesNotNeedYou() {
+        func ask(_ kind: DeskAsk.Kind, _ title: String) -> DeskAsk {
+            DeskAsk(id: "a", session: "s", project: "P", kind: kind, title: title, at: 1)
+        }
+        #expect(!ask(.question, "Claude is done").needsYou)
+        #expect(ask(.question, "Claude asks").needsYou)
+        #expect(ask(.permission, "Run a command").needsYou)
+        #expect(ask(.review, "Review changes").needsYou)
+    }
+
+    @Test func doneNotesNeverCrowdOutWhatNeedsYou() {
+        var n = DeskNote(at: 1)
+        n.asks = [DeskAsk(id: "q", session: "s1", project: "P", kind: .question, title: "Claude asks", at: 1)]
+        for i in 0..<5 {
+            n.asks.append(DeskAsk(id: "d\(i)", session: "s2", project: "P", kind: .question, title: "Claude is done", at: Double(2 + i)))
+        }
+        #expect(n.fitted().asks.map(\.id) == ["q", "d2", "d3", "d4"])
+    }
+
     @Test func numberedRepliesPickOptions() {
         #expect(DeskText.choose("2", from: ["React", "Vue"]) == "Vue")
         #expect(DeskText.choose("react", from: ["React", "Vue"]) == "React")

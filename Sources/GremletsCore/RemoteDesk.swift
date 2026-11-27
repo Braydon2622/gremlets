@@ -57,6 +57,9 @@ public struct DeskAsk: Codable, Equatable, Sendable {
         }
     }
 
+    /// False for a plain "Claude is done" note: nothing to answer or approve, only a place to give the next step.
+    public var needsYou: Bool { !(kind == .question && title == "Claude is done") }
+
     public static func newID() -> String {
         let a = Array("abcdefghijkmnpqrstuvwxyz23456789")
         var rng = SystemRandomNumberGenerator()
@@ -200,7 +203,11 @@ public struct DeskNote: Codable, Equatable, Sendable {
     /// CloudKit a question keeps its whole text and its line breaks, so the phone can show all of it.
     public func fitted(compact: Bool = true) -> DeskNote {
         var n = self
-        n.asks = Array(asks.suffix(4)).map { a in
+        // What needs you goes first; plain "Claude is done" notes only fill whatever room is left.
+        let need = asks.filter(\.needsYou).suffix(4)
+        let done = asks.filter { !$0.needsYou }.suffix(4 - need.count)
+        let keep = Set(need.map(\.id) + done.map(\.id))
+        n.asks = asks.filter { keep.contains($0.id) }.map { a in
             var a = a
             a.detail = a.detail.map { compact ? DeskText.clip($0, 220) : DeskText.excerpt($0, DeskText.fullDetail) }
             return a

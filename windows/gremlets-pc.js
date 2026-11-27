@@ -16,6 +16,8 @@
 //   CloudKit\eckey.pem        CloudKit server-to-server key, and CloudKit\keyid.txt its ID (env.txt: production)
 //   Halt\<session>            "Stop it" from the phone, picked up by the hook before the next tool call
 //   state.json                phone tokens, where we are in its inbox, queued tasks
+//   done-alerts.txt           "on" to also buzz the phone for a plain "Claude is done" (off by default: questions,
+//                             approvals and reviews always alert; a done note just waits under Finished in the app)
 'use strict';
 const http = require('http');
 const http2 = require('http2');
@@ -197,6 +199,18 @@ function push(payload, collapse, retry = true) {
   req.end(JSON.stringify(payload));
 }
 
+// A plain "Claude is done" needs nothing from you, so it only buzzes the phone when done-alerts.txt says on.
+const doneAlerts = () => /^(on|yes|true|1)$/i.test(read('done-alerts.txt') || '');
+const needsYou = (a) => !(a.kind === 'question' && a.title === 'Claude is done');
+
+// The asks that fit in a note: what needs you first, then "Claude is done" notes if there's room, in time order.
+function fitAsks(asks, limit = 4) {
+  const sorted = [...asks].sort((a, b) => a.at - b.at);
+  const need = sorted.filter(needsYou).slice(-limit);
+  const done = need.length < limit ? sorted.filter((a) => !needsYou(a)).slice(need.length - limit) : [];
+  return need.concat(done).sort((a, b) => a.at - b.at);
+}
+
 function alert(title, body, category, urgent, extra, collapse) {
   push({ aps: { alert: { title, body }, sound: 'default', 'thread-id': 'claude-pc', category,
     'interruption-level': urgent ? 'time-sensitive' : 'active' }, to: 'pc', ...extra }, collapse);
@@ -315,7 +329,7 @@ function ask(j) {
     const asking = q.includes('?');
     o = { ask: { id, session: short, project, kind: 'question', title: asking ? 'Claude asks' : 'Claude is done', detail: message(j.message) || q || undefined, at: t } };
     wait = 12 * 3600;
-    alert(`${project} (PC): ${o.ask.title}`, asking ? 'Claude has a question. Reply here and it carries on.' : 'Reply here to give it the next step.', 'REPLY', asking, { ask: id, session: short }, short);
+    if (asking || doneAlerts()) alert(`${project} (PC): ${o.ask.title}`, asking ? 'Claude has a question. Reply here and it carries on.' : 'Reply here to give it the next step.', 'REPLY', asking, { ask: id, session: short }, short);
   } else if (event === 'PreToolUse') {
     const qs = (j.questions || []).filter((q) => q && q.question);
     if (!qs.length) return { pass: true };
@@ -405,7 +419,7 @@ function deskNote() {
   for (const [s, v] of sessions) if (t - v.at < 3600) live[s] = v.project;
   return {
     type: 'desk', at: t, machine: 'pc', via: 'cloud',
-    asks: [...open.values()].filter((o) => !o.answer).map((o) => o.ask).sort((a, b) => a.at - b.at).slice(-4),
+    asks: fitAsks([...open.values()].filter((o) => !o.answer).map((o) => o.ask)),
     queue: state.queue.slice(-4).map((q) => ({ ...q, text: clip(q.text, 160) })),
     jobs: [], sessions: live,
     listening: [...open.values()].filter((o) => o.event === 'Stop' && !o.answer).map((o) => o.ask.session),

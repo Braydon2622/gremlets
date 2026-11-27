@@ -23,6 +23,9 @@ Needs Node.js 18 or newer. No other installs.
 
 `install.ps1 -Remove` turns it off (stops the helper, removes the Startup entry and the hooks).
 
+The phone buzzes for questions, approvals and reviews. A plain "Claude is done" waits quietly under Finished in the
+app; to get an alert for those too, put the word `on` in `%USERPROFILE%\.gremlets\done-alerts.txt`.
+
 ## What's where
 
 - `gremlets-pc.js`: the helper. It runs in the background from the Startup folder and listens on 127.0.0.1:47921.

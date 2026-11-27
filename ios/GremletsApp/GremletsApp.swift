@@ -265,6 +265,11 @@ final class PhoneModel: ObservableObject {
         return (mac + pc).filter { !answered.contains($0.ask.id) }.sorted { $0.ask.at < $1.ask.at }
     }
 
+    /// The asks that need an answer or an approval, oldest first.
+    var waitingAsks: [MachineAsk] { openAsks.filter { $0.ask.needsYou } }
+    /// Plain "Claude is done" notes, newest first: nothing to decide, only a place to give the next step.
+    var finishedAsks: [MachineAsk] { Array(openAsks.filter { !$0.ask.needsYou }.reversed()) }
+
     func answer(_ a: MachineAsk, _ action: String, text: String? = nil) {
         answered.insert(a.ask.id)
         if demo { message = Demo.reply(to: action); return }

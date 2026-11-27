@@ -994,7 +994,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             wm.addItem(.separator())
             let hooks = ClaudeSetup.installed
             let remoteStatus = !hooks ? "iPhone remote: not set up for Claude Code yet"
-                : (desk.openCount > 0 ? "iPhone remote: \(desk.openCount) waiting on the phone" : "iPhone remote: on")
+                : (desk.needCount > 0 ? "iPhone remote: \(desk.needCount) waiting on the phone" : "iPhone remote: on")
             wm.addItem(NSMenuItem(title: remoteStatus, action: nil, keyEquivalent: ""))
             let setup = NSMenuItem(title: hooks ? "Turn Off the iPhone Remote for Claude Code" : "Set Up the iPhone Remote for Claude Code",
                                    action: #selector(setUpRemote), keyEquivalent: "")

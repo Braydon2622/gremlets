@@ -28,7 +28,8 @@ enum WatchStore {
         let pcDesk = p.openDesk(recs[p.cloudName(.pcDesk)]).flatMap { Date().timeIntervalSince1970 - $0.at < 24 * 3600 ? $0 : nil }
         let pc = pcDesk?.asks.map { WatchAsk(ask: $0, pc: true) } ?? []
         let snap = p.openSnapshot(recs[p.cloudName(.widget)])
-        let asks = (mac + pc).sorted { $0.ask.at < $1.ask.at }
+        // A plain "Claude is done" note needs nothing from you, so the watch and its complication leave it out.
+        let asks = (mac + pc).filter { $0.ask.needsYou }.sorted { $0.ask.at < $1.ask.at }
         let working = snap?.sessions.filter { $0.state == .thinking }.count ?? 0
         remember(Summary(waiting: asks.count, working: working, top: asks.first?.ask.project, at: Date().timeIntervalSince1970))
         return (asks, snap)

@@ -6,13 +6,21 @@ import GremletsCore
 struct DeskSections: View {
     @EnvironmentObject private var model: PhoneModel
     @ObservedObject private var plus = Plus.shared
+    @State private var showFinished = false
 
     var body: some View {
         if model.demo {
-            // The demo shows the whole desk, then what Plus costs to use it for real.
+            // The demo shows the whole desk, then what Plus costs to use it for real. The card shows until Plus is
+            // actually bought, even in sandbox builds (TestFlight, App Review) where the desk itself is unlocked, so the
+            // subscription can always be found and tested.
             VStack(alignment: .leading, spacing: 20) {
                 desk
-                if !plus.unlocked { PlusCard() }
+                if plus.active {
+                    Label("Gremlets Plus is active", systemImage: "checkmark.seal.fill")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.green)
+                } else {
+                    PlusCard()
+                }
             }
         } else if plus.unlocked { desk } else { PlusCard() }
     }
@@ -20,10 +28,21 @@ struct DeskSections: View {
     private var desk: some View {
         VStack(alignment: .leading, spacing: 20) {
             if let o = model.desk?.overnight { OvernightCard(report: o) }
-            if !model.openAsks.isEmpty {
+            if !model.waitingAsks.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Waiting on you").font(.headline)
-                    ForEach(model.openAsks) { AskCard(item: $0) }
+                    ForEach(model.waitingAsks) { AskCard(item: $0) }
+                }
+            }
+            if !model.finishedAsks.isEmpty {
+                // Plain "Claude is done" notes: nothing to decide, so they stay folded until asked for.
+                DisclosureGroup(isExpanded: $showFinished) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        ForEach(model.finishedAsks) { AskCard(item: $0) }
+                    }
+                    .padding(.top, 10)
+                } label: {
+                    Text("Finished (\(model.finishedAsks.count))").font(.headline).foregroundStyle(.primary)
                 }
             }
             TaskBox()

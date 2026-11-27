@@ -75,6 +75,8 @@ final class DeskLink {
 
     private var away: Bool { SystemSignals.idleSeconds() >= Self.awayAfter }
     var openCount: Int { open.values.filter { $0.answer == nil }.count }
+    /// Open asks that need an answer or an approval (a plain "Claude is done" note doesn't).
+    var needCount: Int { open.values.filter { $0.answer == nil && $0.ask.needsYou }.count }
     /// A session has a question out on the phone (so the plain "Claude is done" alert would be a double buzz).
     func hasOpen(session short: String) -> Bool { open.values.contains { $0.ask.session == short && $0.answer == nil } }
     var wantsFastPoll: Bool { openCount > 0 }
@@ -392,11 +394,11 @@ final class DeskLink {
         let day = StatsBook.dayKey(now)
         guard morningOn, hour >= MorningReport.hour, hour < 12, d.string(forKey: "desk.morningDay") != day else { return }
         d.set(day, forKey: "desk.morningDay")
-        guard let r = MorningReport.make(events: events, openAsks: openCount, now: now) else { return }
+        guard let r = MorningReport.make(events: events, openAsks: needCount, now: now) else { return }
         overnight = r
         changed()
         if phoneReady() {
-            sendAlert("Overnight with Claude", r.headline + (openCount > 0 ? " · \(openCount) waiting on you" : ""), "MORNING", false, [:], "morning")
+            sendAlert("Overnight with Claude", r.headline + (needCount > 0 ? " · \(needCount) waiting on you" : ""), "MORNING", false, [:], "morning")
         }
     }
 

@@ -102,7 +102,7 @@ def target(name, src_groups, resources, product, product_type, pkgdep, info, ent
     common = {
         "CODE_SIGN_STYLE": "Automatic", "CODE_SIGN_ENTITLEMENTS": ents, "DEVELOPMENT_TEAM": f'"{TEAM}"',
         "INFOPLIST_FILE": info, "GENERATE_INFOPLIST_FILE": "YES", "IPHONEOS_DEPLOYMENT_TARGET": "26.0",
-        "MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "1", "PRODUCT_BUNDLE_IDENTIFIER": bundle_id,
+        "MARKETING_VERSION": "1.0", "CURRENT_PROJECT_VERSION": "6", "PRODUCT_BUNDLE_IDENTIFIER": bundle_id,
         "PRODUCT_NAME": '"$(TARGET_NAME)"', "SDKROOT": "iphoneos", "SWIFT_VERSION": "5.0", "TARGETED_DEVICE_FAMILY": '"1,2"',
         "SWIFT_EMIT_LOC_STRINGS": "YES", "INFOPLIST_KEY_CFBundleDisplayName": "Gremlets",
     }

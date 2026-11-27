@@ -18,7 +18,6 @@ struct GremletsApp: App {
             ContentView()
                 .environmentObject(model)
                 .onOpenURL { model.open($0) }
-                .task { await Plus.shared.start() }
         }
     }
 }

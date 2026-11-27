@@ -71,7 +71,6 @@ struct Previews {
         let night = snap(at: eve, sessions: [.init(project: "Code Sea", state: .thinking, id: "s3", since: rn - 1300)], weather: "clear")
         StoreShots.render(save: { v, n, s in save(v, n, s) }, state: day, date: noon, night: night, nightDate: eve)
         StoreShots.renderPad(save: { v, n, s in save(v, n, s) }, state: day, date: noon, night: night, nightDate: eve)
-        StoreShots.renderPlus(save: { v, n, s in save(v, n, s) })
         StoreShots.renderWatch(save: { v, n, s in save(v, n, s, scale: 2) })
         print("previews in \(out)")
     }

@@ -5,25 +5,9 @@ import GremletsCore
 /// under `gremlet watch`, the overnight report and how much of Claude's usage limit is left.
 struct DeskSections: View {
     @EnvironmentObject private var model: PhoneModel
-    @ObservedObject private var plus = Plus.shared
     @State private var showFinished = false
 
-    var body: some View {
-        if model.demo {
-            // The demo shows the whole desk, then what Plus costs to use it for real. The card shows until Plus is
-            // actually bought, even in sandbox builds (TestFlight, App Review) where the desk itself is unlocked, so the
-            // subscription can always be found and tested.
-            VStack(alignment: .leading, spacing: 20) {
-                desk
-                if plus.active {
-                    Label("Gremlets Plus is active", systemImage: "checkmark.seal.fill")
-                        .font(.subheadline.weight(.semibold)).foregroundStyle(.green)
-                } else {
-                    PlusCard()
-                }
-            }
-        } else if plus.unlocked { desk } else { PlusCard() }
-    }
+    var body: some View { desk }
 
     private var desk: some View {
         VStack(alignment: .leading, spacing: 20) {

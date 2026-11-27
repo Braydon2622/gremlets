@@ -37,12 +37,6 @@ enum StoreShots {
         save(pad("Every session, one glance", "Your Mac and your PC on the Lock Screen and your watch.", LockShot()), "appstore/ipad-4-lock", padSize)
     }
 
-    /// The subscription review screenshot: the app's Plus card (GremletsApp/Plus.swift) with both prices.
-    @MainActor
-    static func renderPlus(save: (AnyView, String, CGSize) -> Void) {
-        save(AnyView(PlusShot()), "appstore/plus-review", size)
-    }
-
     /// Apple Watch Ultra (422 × 514): the watch app's three screens.
     static let watchSize = CGSize(width: 211, height: 257)
 
@@ -196,49 +190,6 @@ struct LockShot: View {
             AlertCard(title: "Hearthside (PC): review Claude's changes", bodyText: "3 files · +42 −9 · tests passed", buttons: ["Commit", "Ask for Changes", "Discard (Stash)"])
                 .padding(.top, 24)
         }
-    }
-}
-
-/// The iPhone app's desk without Plus: the Plus card as PlusCard draws it, in iOS's light grouped look.
-struct PlusShot: View {
-    let tint = Color(red: 0.0, green: 0.48, blue: 1.0)
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack { Text("9:41").font(.system(size: 17, weight: .semibold)); Spacer() }.padding(.top, 16).padding(.horizontal, 12)
-            Text("Desk").font(.system(size: 34, weight: .bold)).padding(.top, 20)
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Gremlets Plus", systemImage: "sparkles").font(.system(size: 20, weight: .bold))
-                VStack(alignment: .leading, spacing: 8) {
-                    feature("hand.raised.fill", "Allow, deny and answer Claude from your phone while you're away")
-                    feature("doc.text.magnifyingglass", "Review Claude's changes, then commit, ask for changes or discard")
-                    feature("text.badge.plus", "Queue the next task, or ask Siri to")
-                    feature("applewatch", "Answer from your Apple Watch")
-                    feature("pc", "Claude on your Windows PC too")
-                }
-                price("Gremlets Plus Monthly", "$2.99 / month")
-                price("Gremlets Plus Yearly", "$29.99 / year")
-                Text("Restore Purchase").font(.system(size: 13)).foregroundStyle(tint)
-            }
-            .padding(16)
-            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(.white))
-            Spacer()
-        }
-        .padding(.horizontal, 16)
-        .foregroundStyle(.black)
-        .background(Color(red: 0.95, green: 0.95, blue: 0.97))
-        .environment(\.colorScheme, .light)
-    }
-    func feature(_ icon: String, _ text: String) -> some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: icon).foregroundStyle(tint).frame(width: 22)
-            Text(text).font(.system(size: 15)).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-    func price(_ name: String, _ p: String) -> some View {
-        HStack { Text(name); Spacer(); Text(p) }
-            .font(.system(size: 17, weight: .semibold)).foregroundStyle(.white)
-            .padding(.horizontal, 14).padding(.vertical, 12)
-            .background(Capsule().fill(tint))
     }
 }
 

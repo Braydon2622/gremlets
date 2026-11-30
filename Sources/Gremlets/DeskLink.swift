@@ -23,6 +23,9 @@ final class DeskLink {
         /// Whether a hook is waiting on it (stuck warnings have none), and when it last checked.
         var hooked: Bool
         var polled: Double
+        /// A session that stopped while you were here: it listens for a reply from the phone (shown under Recent
+        /// chats, no alert) until you touch the Mac.
+        var quiet = false
     }
 
     // Wiring (set by the app).
@@ -46,6 +49,8 @@ final class DeskLink {
     private(set) var queue: [DeskQueued] = []
     private(set) var jobs: [DeskJob] = []
     private var events: [DeskEvent] = []
+    /// Each session's latest reply from Claude (the phone's Recent chats).
+    private var chats: [DeskChat] = []
     private var usage: DeskUsage?
     private var loopGuard = LoopGuard()
     private var usageGuard = UsageGuard()
@@ -55,6 +60,7 @@ final class DeskLink {
     init() {
         if let data = d.data(forKey: "desk.queue"), let q = try? JSONDecoder().decode([DeskQueued].self, from: data) { queue = q }
         if let data = d.data(forKey: "desk.events"), let e = try? JSONDecoder().decode([DeskEvent].self, from: data) { events = e }
+        if let data = d.data(forKey: "desk.chats"), let c = try? JSONDecoder().decode([DeskChat].self, from: data) { chats = c }
     }
 
     /// The menu's switch: hand Claude's prompts to the iPhone while you're away.
@@ -78,7 +84,7 @@ final class DeskLink {
     /// Open asks that need an answer or an approval (a plain "Claude is done" note doesn't).
     var needCount: Int { open.values.filter { $0.answer == nil && $0.ask.needsYou }.count }
     /// A session has a question out on the phone (so the plain "Claude is done" alert would be a double buzz).
-    func hasOpen(session short: String) -> Bool { open.values.contains { $0.ask.session == short && $0.answer == nil } }
+    func hasOpen(session short: String) -> Bool { open.values.contains { $0.ask.session == short && $0.answer == nil && !$0.quiet } }
     var wantsFastPoll: Bool { openCount > 0 }
 
     // MARK: From the hook
@@ -96,6 +102,13 @@ final class DeskLink {
         let project = projectName(rawProject)
         let short = shortID(key) ?? String(key.prefix(6))
 
+        // Every reply Claude finishes goes on the phone's Recent chats.
+        if event == "Stop", let c = DeskChat.from(stop: j["message"] as? String ?? "", session: short, project: project, at: now) {
+            chats = DeskChat.record(c, in: chats)
+            if let data = try? JSONEncoder().encode(chats) { d.set(data, forKey: "desk.chats") }
+            changed(quietly: true)
+        }
+
         // A task you queued on the phone starts as soon as Claude stops (whether you're here or not).
         if event == "Stop", let i = queue.firstIndex(where: { $0.session == nil || $0.session == short }) {
             let q = queue.remove(at: i)
@@ -104,7 +117,19 @@ final class DeskLink {
             say("\(rawProject): starting the task from your iPhone")
             return (200, json(["state": "reply", "text": q.text, "source": "queue"]))
         }
-        guard enabled, away, phoneReady() else { return (200, #"{"pass":true}"#) }
+        guard enabled, phoneReady() else { return (200, #"{"pass":true}"#) }
+        if !away {
+            // You're at the Mac: no alert, but the session listens so a reply from the phone goes straight in.
+            // Touching the Mac hands it back to the terminal (tick).
+            guard event == "Stop", j["review"] == nil else { return (200, #"{"pass":true}"#) }
+            let id = DeskAsk.newID()
+            let message = j["message"] as? String ?? ""
+            open[id] = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .question, title: "Claude is done",
+                                         detail: message.isEmpty ? nil : DeskText.message(message), at: now),
+                            key: key, event: event, hooked: true, polled: now, quiet: true)
+            changed()
+            return (200, json(["id": id, "wait": 12 * 3600]))
+        }
 
         let id = DeskAsk.newID()
         var o: Open
@@ -423,7 +448,7 @@ final class DeskLink {
 
     func note(now: Double) -> DeskNote {
         var n = DeskNote(at: now)
-        n.asks = open.values.filter { $0.answer == nil }.map(\.ask).sorted { $0.at < $1.at }
+        n.asks = open.values.filter { $0.answer == nil && !$0.quiet }.map(\.ask).sorted { $0.at < $1.at }
         n.queue = queue
         n.jobs = jobs
         n.overnight = overnight
@@ -432,6 +457,7 @@ final class DeskLink {
         for (key, project) in liveSessions() { if let id = shortID(key) { s[id] = projectName(project) } }
         n.sessions = s
         n.listening = open.values.filter { $0.event == "Stop" && $0.answer == nil }.map(\.ask.session)
+        n.recent = chats.filter { now - $0.at < 12 * 3600 }
         n.machine = "mac"
         n.via = CloudRelay.shared.ready ? "cloud" : "ntfy"
         return n.fitted(compact: !CloudRelay.shared.ready)
@@ -447,7 +473,7 @@ final class DeskLink {
         var n = note(now: now)
         if let last = lastPosted, n.sameDesk(as: last) { dirty = false; return }
         let urgent = lastPosted.map { n.asks != $0.asks || n.queue != $0.queue || n.listening != $0.listening || n.overnight != $0.overnight
-            || n.jobs.map(\.state) != $0.jobs.map(\.state) } ?? true
+            || n.recent?.first != $0.recent?.first || n.jobs.map(\.state) != $0.jobs.map(\.state) } ?? true
         let cloud = CloudRelay.shared.ready
         if !urgent && gap < (cloud ? 60 : 10 * 60) { return }
         if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil && !cloud {

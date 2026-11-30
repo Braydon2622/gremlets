@@ -25,6 +25,16 @@ struct ContentView: View {
             }
             .navigationTitle("Gremlets")
             .refreshable { await model.refresh() }
+            // The keyboard closes when you scroll the page or tap Done.
+            .scrollDismissesKeyboard(.interactively)
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("Done") {
+                        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                    }
+                }
+            }
         }
         .task { await model.refresh() }
         .task {

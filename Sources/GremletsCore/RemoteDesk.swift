@@ -172,6 +172,39 @@ public struct DeskOvernight: Codable, Equatable, Sendable {
     }
 }
 
+/// A Claude session's latest reply, so the phone can show your recent chats and answer any of them.
+public struct DeskChat: Codable, Equatable, Sendable {
+    /// The session's short id (what a queued task is sent to).
+    public var session: String
+    public var project: String
+    /// What Claude said when it last stopped (line breaks kept).
+    public var text: String
+    public var at: Double
+    /// That reply ends with a question.
+    public var asking: Bool?
+
+    /// How many chats a note carries, and how much of each reply.
+    public static let keep = 6
+    public static let textLimit = 1500
+
+    public init(session: String, project: String, text: String, at: Double, asking: Bool? = nil) {
+        self.session = session; self.project = project; self.text = text; self.at = at; self.asking = asking
+    }
+
+    /// The chat for a Stop hook's last message (nil when Claude said nothing).
+    public static func from(stop message: String, session: String, project: String, at: Double) -> DeskChat? {
+        let text = DeskText.excerpt(DeskText.message(message), textLimit)
+        guard !text.isEmpty else { return nil }
+        return DeskChat(session: session, project: project, text: text, at: at, asking: DeskText.lastQuestion(message).contains("?"))
+    }
+
+    /// Adds (or replaces) a session's chat, keeping the newest `keep` from the last 12 hours.
+    public static func record(_ c: DeskChat, in chats: [DeskChat]) -> [DeskChat] {
+        let fresh = chats.filter { $0.session != c.session && c.at - $0.at < 12 * 3600 } + [c]
+        return Array(fresh.sorted { $0.at > $1.at }.prefix(keep))
+    }
+}
+
 /// The Mac's desk, sealed beside the widget note (type "desk"). Kept small: ntfy caps a note at 4 KB.
 public struct DeskNote: Codable, Equatable, Sendable {
     public var type = "desk"
@@ -189,6 +222,8 @@ public struct DeskNote: Codable, Equatable, Sendable {
     public var machine: String?
     /// How that computer hears the phone: "cloud" (CloudKit) or "ntfy" (nil means ntfy).
     public var via: String?
+    /// Each session's latest reply from Claude, newest first (nil from older computers).
+    public var recent: [DeskChat]?
 
     public init(at: Double) { self.at = at }
 
@@ -196,7 +231,7 @@ public struct DeskNote: Codable, Equatable, Sendable {
 
     public func sameDesk(as o: DeskNote) -> Bool {
         asks == o.asks && queue == o.queue && jobs == o.jobs && overnight == o.overnight && usage == o.usage
-            && sessions == o.sessions && listening == o.listening && machine == o.machine && via == o.via
+            && sessions == o.sessions && listening == o.listening && machine == o.machine && via == o.via && recent == o.recent
     }
 
     /// Trims to fit a note: fewer asks and jobs, shorter details. `compact` is for ntfy's 4 KB messages; through
@@ -215,6 +250,13 @@ public struct DeskNote: Codable, Equatable, Sendable {
         n.queue = Array(queue.suffix(4)).map { q in var q = q; q.text = DeskText.clip(q.text, 160); return q }
         n.jobs = Array(jobs.suffix(4)).map { j in var j = j; j.tail = j.tail.map { DeskText.clip($0, 200) }; return j }
         n.overnight?.lines = Array((overnight?.lines ?? []).prefix(4)).map { DeskText.clip($0, 90) }
+        n.recent = recent.map { chats in
+            Array(chats.sorted { $0.at > $1.at }.prefix(compact ? 2 : DeskChat.keep)).map { c in
+                var c = c
+                c.text = compact ? DeskText.clip(c.text, 160) : DeskText.excerpt(c.text, DeskChat.textLimit)
+                return c
+            }
+        }
         return n
     }
 

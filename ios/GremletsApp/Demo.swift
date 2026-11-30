@@ -27,8 +27,20 @@ enum Demo {
             DeskAsk(id: "demo-a3", session: "demo-s1", project: "Weather App", kind: .review, title: "Review Claude's changes",
                     detail: "2 files · +9 −3 · tests passed", at: now - 30),
         ]
-        d.sessions = ["demo-s1": "Weather App", "demo-s2": "Website"]
-        d.listening = ["demo-s1"]
+        d.sessions = ["demo-s1": "Weather App", "demo-s2": "Website", "demo-s3": "Notes"]
+        d.listening = ["demo-s1", "demo-s3"]
+        d.recent = [
+            DeskChat(session: "demo-s3", project: "Notes", text: """
+                     Done. Notes now sync between your devices:
+
+                     - Edits made offline are kept and sent when you're back online.
+                     - If the same note changed in two places, both versions are kept and the newer one is shown first.
+
+                     I tested it with airplane mode on and off. Anything else you'd like me to add?
+                     """, at: now - 45, asking: true),
+            DeskChat(session: "demo-s2", project: "Website", text: "I moved the contact form to its own page and added a thank-you message after sending.",
+                     at: now - 900),
+        ]
         var job = DeskJob(id: "demo-j1", name: "npm run build", state: .running, started: now - 140)
         job.pct = 64; job.tail = "Compiling 48 of 75 files…"
         d.jobs = [job]

@@ -18,6 +18,18 @@ struct DeskSections: View {
                     ForEach(model.waitingAsks) { AskCard(item: $0) }
                 }
             }
+            if !model.chats.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Recent chats").font(.headline)
+                    ForEach(model.chats) { ChatCard(item: $0) }
+                }
+            } else if model.waitingAsks.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Recent chats").font(.headline)
+                    Text("Nothing yet. Each time Claude finishes a reply on your computer, it shows up here so you can answer it.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
             if !model.finishedAsks.isEmpty {
                 // Plain "Claude is done" notes: nothing to decide, so they stay folded until asked for.
                 DisclosureGroup(isExpanded: $showFinished) {
@@ -118,6 +130,53 @@ private struct AskCard: View {
             Button { model.answer(item, "reply", text: reply); reply = "" } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                 .disabled(reply.trimmingCharacters(in: .whitespaces).isEmpty)
         }
+    }
+}
+
+/// A Claude session's latest reply, with a box to answer it. The answer goes straight in when the session is
+/// listening (it stopped and you haven't touched the computer since); otherwise it starts when the session next stops.
+private struct ChatCard: View {
+    @EnvironmentObject private var model: PhoneModel
+    var item: MachineChat
+    var chat: DeskChat { item.chat }
+    @State private var reply = ""
+    @State private var sent: String?
+    @FocusState private var typing: Bool
+
+    var body: some View {
+        let listening = model.isListening(item)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Label(item.pc ? "\(chat.project) · PC" : chat.project,
+                      systemImage: chat.asking == true ? "questionmark.bubble.fill" : "bubble.left.fill")
+                    .font(.subheadline.weight(.semibold))
+                Spacer()
+                Text(SceneState.ago(chat.at)).font(.caption).foregroundStyle(.secondary)
+            }
+            DetailText(text: chat.text, code: false)
+            Label(listening ? "Listening. Your reply goes straight in." : "Your reply starts when this session next stops.",
+                  systemImage: listening ? "dot.radiowaves.left.and.right" : "clock")
+                .font(.caption).foregroundStyle(listening ? .green : .secondary)
+            if let sent {
+                Label(sent, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.secondary)
+            }
+            HStack {
+                TextField(chat.asking == true ? "Your answer…" : "Reply to Claude…", text: $reply, axis: .vertical)
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(1...4)
+                    .focused($typing)
+                Button {
+                    model.queue(reply, session: chat.session, pc: item.pc)
+                    sent = "Sent: \(DeskText.clip(reply, 60))"
+                    reply = ""
+                    typing = false
+                } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
+                    .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(14)
+        .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .onChange(of: chat.at) { sent = nil }
     }
 }
 

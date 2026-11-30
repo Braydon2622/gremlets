@@ -254,6 +254,8 @@ const excerpt = (s, n) => {
   return t.length <= n ? t : t.slice(0, n - 1) + '…';
 };
 const message = (m) => excerpt(String(m || '').replace(/```/g, '').replace(/\*\*/g, ''), FULL);
+// Recent chats (GremletsCore's DeskChat.keep / textLimit).
+const CHAT_KEEP = 6, CHAT_TEXT = 1500;
 
 function shortID(key) {
   for (const [s, v] of sessions) if (v.key === key) return s;
@@ -297,13 +299,31 @@ function ask(j) {
   const short = seen(key, project);
 
   if (event === 'Stop') {
+    // Every reply Claude finishes goes on the phone's Recent chats.
+    const text = excerpt(message(j.message), CHAT_TEXT);
+    if (text) {
+      const c = { session: short, project, text, at: t, asking: lastQuestion(j.message).includes('?') };
+      state.chats = (state.chats || []).filter((x) => x.session !== short && t - x.at < 12 * 3600).concat([c])
+        .sort((a, b) => b.at - a.at).slice(0, CHAT_KEEP);
+      save(); dirty = true;
+    }
     const i = state.queue.findIndex((q) => !q.session || q.session === short);
     if (i >= 0) {
       const q = state.queue.splice(i, 1)[0]; save(); dirty = true;
       return { state: 'reply', text: q.text, source: 'queue' };
     }
   }
-  if (!away() || !state.device || !pairing() || !ckKey()) return { pass: true };
+  if (!state.device || !pairing() || !ckKey()) return { pass: true };
+  if (!away()) {
+    // You're at the PC: no alert, but the session listens so a reply from the phone goes straight in.
+    // Touching the PC hands it back to the terminal (tick).
+    if (event !== 'Stop' || j.review) return { pass: true };
+    const id = newID();
+    open.set(id, { ask: { id, session: short, project, kind: 'question', title: 'Claude is done', detail: message(j.message) || undefined, at: t },
+      key, event, polled: t, answer: null, quiet: true });
+    dirty = true;
+    return { id, wait: 12 * 3600 };
+  }
 
   const id = newID();
   let o, wait = 3600;
@@ -419,10 +439,11 @@ function deskNote() {
   for (const [s, v] of sessions) if (t - v.at < 3600) live[s] = v.project;
   return {
     type: 'desk', at: t, machine: 'pc', via: 'cloud',
-    asks: fitAsks([...open.values()].filter((o) => !o.answer).map((o) => o.ask)),
+    asks: fitAsks([...open.values()].filter((o) => !o.answer && !o.quiet).map((o) => o.ask)),
     queue: state.queue.slice(-4).map((q) => ({ ...q, text: clip(q.text, 160) })),
     jobs: [], sessions: live,
     listening: [...open.values()].filter((o) => o.event === 'Stop' && !o.answer).map((o) => o.ask.session),
+    recent: (state.chats || []).filter((c) => t - c.at < 12 * 3600),
   };
 }
 

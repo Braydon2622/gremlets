@@ -120,6 +120,25 @@ struct RemoteDeskTests {
         #expect(DeskText.excerpt(String(repeating: "x", count: 5000), DeskText.fullDetail).count == DeskText.fullDetail)
     }
 
+    @Test func recentChatsKeepEachSessionsLatestReply() throws {
+        var chats: [DeskChat] = []
+        chats = DeskChat.record(DeskChat.from(stop: "Fixed the build.", session: "a", project: "P", at: 100)!, in: chats)
+        chats = DeskChat.record(DeskChat.from(stop: "Done.\n\nShould I push it?", session: "b", project: "Q", at: 200)!, in: chats)
+        chats = DeskChat.record(DeskChat.from(stop: "Pushed it.", session: "a", project: "P", at: 300)!, in: chats)
+        #expect(chats.map(\.session) == ["a", "b"])
+        #expect(chats[0].text == "Pushed it.")
+        #expect(chats[1].asking == true && chats[1].text == "Done.\n\nShould I push it?")
+        #expect(DeskChat.from(stop: "   ", session: "a", project: "P", at: 1) == nil)
+        // Older than 12 hours drops off; never more than `keep`.
+        chats = DeskChat.record(DeskChat(session: "c", project: "R", text: "hi", at: 300 + 13 * 3600), in: chats)
+        #expect(chats.map(\.session) == ["c"])
+        for i in 0..<10 { chats = DeskChat.record(DeskChat(session: "x\(i)", project: "R", text: "hi", at: 50000 + Double(i)), in: chats) }
+        #expect(chats.count == DeskChat.keep)
+        // A note without `recent` (an older Mac or PC) still decodes.
+        let old = try JSONDecoder().decode(DeskNote.self, from: Data(#"{"type":"desk","at":1,"asks":[],"queue":[],"jobs":[],"sessions":{},"listening":[]}"#.utf8))
+        #expect(old.recent == nil)
+    }
+
     @Test func deskNotesSealAndFitUnderTheRelayLimit() throws {
         let p = WidgetPairing.new()
         var n = DeskNote(at: 50)
@@ -128,8 +147,11 @@ struct RemoteDeskTests {
                                   detail: String(repeating: "x", count: 600), at: Double(i)))
         }
         n.jobs = (0..<8).map { DeskJob(id: "j\($0)", name: "build", state: .failed, started: 1) }
+        n.recent = (0..<6).map { DeskChat(session: "s\($0)", project: "Hearthside", text: String(repeating: "y", count: 1500), at: Double($0)) }
         let fitted = n.fitted()
         #expect(fitted.asks.count == 4)
+        #expect(fitted.recent?.map(\.session) == ["s5", "s4"])
+        #expect(fitted.recent!.allSatisfy { $0.text.count <= 160 })
         #expect(fitted.asks.allSatisfy { ($0.detail?.count ?? 0) <= 220 })
         #expect(try p.seal(fitted).utf8.count < 3900)
         let msg: [String: Any] = ["event": "message", "id": "m1", "message": try p.seal(fitted)]

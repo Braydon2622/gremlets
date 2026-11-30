@@ -267,7 +267,21 @@ final class PhoneModel: ObservableObject {
     /// The asks that need an answer or an approval, oldest first.
     var waitingAsks: [MachineAsk] { openAsks.filter { $0.ask.needsYou } }
     /// Plain "Claude is done" notes, newest first: nothing to decide, only a place to give the next step.
-    var finishedAsks: [MachineAsk] { Array(openAsks.filter { !$0.ask.needsYou }.reversed()) }
+    var finishedAsks: [MachineAsk] {
+        let inChats = Set(chats.map(\.id))
+        return Array(openAsks.filter { !$0.ask.needsYou && !inChats.contains(MachineChat.id($0.ask.session, pc: $0.pc)) }.reversed())
+    }
+
+    /// Each Claude session's latest reply from both computers, newest first. A session whose question is already
+    /// under "Waiting on you" isn't repeated here.
+    var chats: [MachineChat] {
+        let asked = Set(waitingAsks.filter { $0.ask.kind == .question }.map { MachineChat.id($0.ask.session, pc: $0.pc) })
+        let all = (desk?.recent ?? []).map { MachineChat(chat: $0, pc: false) } + (pcDesk?.recent ?? []).map { MachineChat(chat: $0, pc: true) }
+        return all.filter { !asked.contains($0.id) }.sorted { $0.chat.at > $1.chat.at }
+    }
+
+    /// That session is sitting at a stop listening for the phone, so a reply goes straight in.
+    func isListening(_ c: MachineChat) -> Bool { ((c.pc ? pcDesk : desk)?.listening ?? []).contains(c.chat.session) }
 
     func answer(_ a: MachineAsk, _ action: String, text: String? = nil) {
         answered.insert(a.ask.id)
@@ -342,6 +356,14 @@ struct MachineAsk: Identifiable, Equatable {
     var ask: DeskAsk
     var pc: Bool
     var id: String { ask.id }
+}
+
+/// A Claude session's latest reply, and which computer it's on.
+struct MachineChat: Identifiable, Equatable {
+    var chat: DeskChat
+    var pc: Bool
+    var id: String { Self.id(chat.session, pc: pc) }
+    static func id(_ session: String, pc: Bool) -> String { (pc ? "pc-" : "mac-") + session }
 }
 
 struct ReviewRef: Identifiable, Equatable {

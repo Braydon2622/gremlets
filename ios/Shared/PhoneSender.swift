@@ -25,12 +25,12 @@ enum PhoneSender {
     /// It goes into our CloudKit inbox when the Mac reads CloudKit (the PC only does), else to ntfy.sh. Notes that
     /// only carry tokens go both ways, so either computer, on either relay, knows where to push.
     @discardableResult
-    static func send(action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil, to: String? = nil) async -> Bool {
+    static func send(action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil, to: String? = nil, title: String? = nil, when: String? = nil) async -> Bool {
         guard let p = WidgetStore.pairing else { return false }
         let now = Date().timeIntervalSince1970
         let n = PhoneNote(at: now, device: d.string(forKey: "phone.device"), start: d.string(forKey: "phone.start"),
                           activity: d.string(forKey: "phone.activity"), widget: d.string(forKey: "phone.widget"),
-                          action: action, session: session, ask: ask, text: text, to: to)
+                          action: action, session: session, ask: ask, text: text, to: to, title: title, when: when)
         guard let body = try? p.seal(n) else { return false }
         let pc = to == "pc"
         var ok = false

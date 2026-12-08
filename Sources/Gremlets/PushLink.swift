@@ -188,11 +188,13 @@ final class PushLink {
     static let recapHour = 21
 
     /// Called every second or so with today's numbers; sends the recap once a day.
-    func maybeRecap(_ s: StatsSummary?) {
-        guard recapOn, let s, s.tasks > 0, d.string(forKey: "push.recapDay") != s.day,
+    /// The evening summary: what got done today, plus `extra` lines (scheduled runs, usage left).
+    func maybeRecap(_ s: StatsSummary?, extra: [String] = []) {
+        guard recapOn, let s, s.tasks > 0 || !extra.isEmpty, d.string(forKey: "push.recapDay") != s.day,
               Calendar.current.component(.hour, from: Date()) >= Self.recapHour, deviceToken != nil, hasKey else { return }
         d.set(s.day, forKey: "push.recapDay")
-        sendAlert(title: "Today with Claude", body: s.recapLine, session: nil, urgent: false, category: "RECAP")
+        let body = ([s.tasks > 0 ? s.recapLine : nil] + extra.map { Optional($0) }).compactMap { $0 }.joined(separator: "\n")
+        sendAlert(title: "Today with Claude", body: body, session: nil, urgent: false, category: "RECAP")
     }
 
     func sendAlert(title: String, body: String, session: String?, urgent: Bool, category: String? = nil,

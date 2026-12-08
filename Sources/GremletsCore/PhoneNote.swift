@@ -26,11 +26,18 @@ public struct PhoneNote: Codable, Equatable, Sendable {
     public var text: String?
     /// Which computer an action is for: "mac" or "pc". Nil means the Mac (older phones only knew the Mac).
     public var to: String?
+    /// Pins (DeskPin): "pin" pins the recent project `ask`, or the link `text` named `title`; "unpin" takes `ask` off;
+    /// "start" starts a new Claude Code session on pin `ask` with the message `text`; "openpin" opens a project on the Mac.
+    /// Schedules (DeskSchedule): "schedule" runs `text` on pin `ask` at `when`; "unschedule" removes schedule `ask`;
+    /// "runnow" runs schedule `ask` now. "transcript" asks for session `session`'s whole conversation (DeskTranscript).
+    public var title: String?
+    /// For "schedule": the time and days, "08:00 23456" (DeskSchedule.parse(when:)).
+    public var when: String?
 
     public init(at: Double, device: String? = nil, start: String? = nil, activity: String? = nil, widget: String? = nil,
-                action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil, to: String? = nil) {
+                action: String? = nil, session: String? = nil, ask: String? = nil, text: String? = nil, to: String? = nil, title: String? = nil, when: String? = nil) {
         self.at = at; self.device = device; self.start = start; self.activity = activity; self.widget = widget
-        self.action = action; self.session = session; self.ask = ask; self.text = text; self.to = to
+        self.action = action; self.session = session; self.ask = ask; self.text = text; self.to = to; self.title = title; self.when = when
     }
 
     /// The action is for this computer ("mac" or "pc").
@@ -53,10 +60,30 @@ public struct LiveClaude: Codable, Hashable, Sendable {
         public var since: Double
         /// "job" for a command under `gremlet watch` (running = thinking, failed = waiting, finished = done).
         public var kind: String?
-        public init(id: String, project: String, state: TerrariumStatus.State, since: Double, kind: String? = nil) {
-            self.id = id; self.project = project; self.state = state; self.since = since; self.kind = kind
+        /// What it's waiting on you for, so the Lock Screen can answer it (Allow / Deny / a quick reply).
+        public var ask: Ask?
+        public init(id: String, project: String, state: TerrariumStatus.State, since: Double, kind: String? = nil, ask: Ask? = nil) {
+            self.id = id; self.project = project; self.state = state; self.since = since; self.kind = kind; self.ask = ask
         }
         public var isJob: Bool { kind == "job" }
+    }
+    /// An open ask, small enough for a push: its id, kind ("permission", "question", "choice", "stuck", "review"),
+    /// a short line, and for permissions whether "always allow" is on offer.
+    public struct Ask: Codable, Hashable, Sendable {
+        public var id: String
+        public var kind: String
+        public var title: String
+        public var always: Bool?
+        /// For a multiple-choice question: the first few options, short, as one-tap answers.
+        public var options: [String]?
+        public init(id: String, kind: String, title: String, always: Bool? = nil, options: [String]? = nil) {
+            self.id = id; self.kind = kind; self.title = String(title.prefix(60)); self.always = always
+            self.options = options.map { $0.prefix(3).map { String($0.prefix(24)) } }
+        }
+        public init(_ a: DeskAsk) {
+            self.init(id: a.id, kind: a.kind.rawValue, title: a.detail.map { "\(a.title): \($0)" } ?? a.title,
+                      always: a.canAlways == true ? true : nil, options: a.kind == .choice ? a.options : nil)
+        }
     }
     public var sessions: [Item]
     public var doneToday: Int
@@ -88,6 +115,12 @@ public struct LiveClaude: Codable, Hashable, Sendable {
         ["sessions": sessions.map { s -> [String: Any] in
             var o: [String: Any] = ["id": s.id, "project": s.project, "state": s.state.rawValue, "since": (s.since * 10).rounded() / 10]
             if let k = s.kind { o["kind"] = k }
+            if let a = s.ask {
+                var ao: [String: Any] = ["id": a.id, "kind": a.kind, "title": a.title]
+                if a.always == true { ao["always"] = true }
+                if let o = a.options, !o.isEmpty { ao["options"] = o }
+                o["ask"] = ao
+            }
             return o
          },
          "doneToday": doneToday, "lead": lead]

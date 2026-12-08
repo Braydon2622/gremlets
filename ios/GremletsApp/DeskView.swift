@@ -1,8 +1,9 @@
 import SwiftUI
 import GremletsCore
 
-/// The remote desk in the app: what Claude is waiting on you for, a box to give it the next task, the jobs running
-/// under `gremlet watch`, the overnight report and how much of Claude's usage limit is left.
+/// The remote desk in the app, top to bottom: your recent chats with Claude, what you pinned, then what Claude is
+/// waiting on you for, a box to give it the next task, the jobs running under `gremlet watch`, the overnight report
+/// and how much of Claude's usage limit is left.
 struct DeskSections: View {
     @EnvironmentObject private var model: PhoneModel
     @State private var showFinished = false
@@ -11,23 +12,14 @@ struct DeskSections: View {
 
     private var desk: some View {
         VStack(alignment: .leading, spacing: 20) {
+            RecentChats()
+            PinnedSection()
+            ScheduledSection()
             if let o = model.desk?.overnight { OvernightCard(report: o) }
             if !model.waitingAsks.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Waiting on you").font(.headline)
                     ForEach(model.waitingAsks) { AskCard(item: $0) }
-                }
-            }
-            if !model.chats.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text("Recent chats").font(.headline)
-                    ForEach(model.chats) { ChatCard(item: $0) }
-                }
-            } else if model.waitingAsks.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Recent chats").font(.headline)
-                    Text("Nothing yet. Each time Claude finishes a reply on your computer, it shows up here so you can answer it.")
-                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
             if !model.finishedAsks.isEmpty {
@@ -133,14 +125,67 @@ private struct AskCard: View {
     }
 }
 
+/// Your recent chats with Claude, newest first: the first 8, then "Show more" for the rest. The whole section folds
+/// away with the chevron (remembered between launches).
+private struct RecentChats: View {
+    @EnvironmentObject private var model: PhoneModel
+    @AppStorage("home.chatsCollapsed") private var collapsed = false
+    @State private var showAll = false
+    static let first = 8
+
+    var body: some View {
+        let chats = model.chats
+        let waiting = model.waitingAsks.count
+        VStack(alignment: .leading, spacing: 10) {
+            Button { withAnimation(.snappy) { collapsed.toggle() } } label: {
+                HStack(spacing: 6) {
+                    Text("Recent chats").font(.headline)
+                    if !chats.isEmpty { Text("\(chats.count)").font(.subheadline.monospacedDigit()).foregroundStyle(.secondary) }
+                    Spacer()
+                    if waiting > 0 {
+                        Label("\(waiting) waiting below", systemImage: "hand.raised.fill")
+                            .font(.caption.weight(.semibold)).foregroundStyle(.orange)
+                    }
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                        .rotationEffect(.degrees(collapsed ? -90 : 0))
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(collapsed ? "Recent chats, collapsed" : "Recent chats")
+            .accessibilityHint(collapsed ? "Shows your recent chats" : "Hides your recent chats")
+            if !collapsed {
+                if chats.isEmpty {
+                    Text("Nothing yet. Each time Claude finishes a reply on your computer, it shows up here so you can answer it.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                } else {
+                    ForEach(showAll ? chats : Array(chats.prefix(Self.first))) { ChatCard(item: $0) }
+                    if chats.count > Self.first {
+                        Button { withAnimation(.snappy) { showAll.toggle() } } label: {
+                            Label(showAll ? "Show fewer" : "Show \(chats.count - Self.first) more",
+                                  systemImage: showAll ? "chevron.up" : "chevron.down")
+                                .frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A Claude session's latest reply, with a box to answer it. The answer goes straight in when the session is
 /// listening (it stopped and you haven't touched the computer since); otherwise it starts when the session next stops.
+/// The reply box opens with "Reply" (it's already open when Claude asked you something).
 private struct ChatCard: View {
     @EnvironmentObject private var model: PhoneModel
     var item: MachineChat
     var chat: DeskChat { item.chat }
     @State private var reply = ""
     @State private var sent: String?
+    @State private var replying = false
+    @State private var whole: TranscriptRef?
     @FocusState private var typing: Bool
 
     var body: some View {
@@ -153,13 +198,25 @@ private struct ChatCard: View {
                 Spacer()
                 Text(SceneState.ago(chat.at)).font(.caption).foregroundStyle(.secondary)
             }
-            DetailText(text: chat.text, code: false)
-            Label(listening ? "Listening. Your reply goes straight in." : "Your reply starts when this session next stops.",
-                  systemImage: listening ? "dot.radiowaves.left.and.right" : "clock")
-                .font(.caption).foregroundStyle(listening ? .green : .secondary)
+            DetailText(text: chat.text, code: false, foldAt: 4)
             if let sent {
                 Label(sent, systemImage: "checkmark.circle.fill").font(.caption).foregroundStyle(.secondary)
             }
+            if !(replying || chat.asking == true) {
+                HStack {
+                    Button { replying = true; typing = true } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }
+                    Spacer()
+                    if !item.pc {
+                        Button { whole = TranscriptRef(session: chat.session, project: chat.project) } label: {
+                            Label("Whole chat", systemImage: "text.bubble")
+                        }
+                    }
+                }
+                .font(.subheadline.weight(.semibold))
+            } else {
+            Label(listening ? "Listening. Your reply goes straight in." : "Your reply starts when this session next stops.",
+                  systemImage: listening ? "dot.radiowaves.left.and.right" : "clock")
+                .font(.caption).foregroundStyle(listening ? .green : .secondary)
             HStack {
                 TextField(chat.asking == true ? "Your answer…" : "Reply to Claude…", text: $reply, axis: .vertical)
                     .textFieldStyle(.roundedBorder)
@@ -172,27 +229,32 @@ private struct ChatCard: View {
                     typing = false
                 } label: { Image(systemName: "arrow.up.circle.fill").font(.title2) }
                     .disabled(reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityLabel("Send reply")
+            }
             }
         }
         .padding(14)
         .background(.background.secondary, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .onChange(of: chat.at) { sent = nil }
+        .onChange(of: chat.at) { sent = nil; replying = false }
+        .sheet(item: $whole) { TranscriptView(ref: $0).environmentObject(model) }
     }
 }
 
-/// What Claude said or wants to run. Long messages start folded at 10 lines; "Show all" opens the whole text.
+/// What Claude said or wants to run. Long messages start folded (at 10 lines, or `foldAt`); "Show all" opens the
+/// whole text.
 private struct DetailText: View {
     var text: String
     var code: Bool
+    var foldAt = 10
     @State private var open = false
 
-    private var long: Bool { text.count > 600 || text.components(separatedBy: "\n").count > 10 }
+    private var long: Bool { text.count > foldAt * 60 || text.components(separatedBy: "\n").count > foldAt }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(text)
                 .font(code ? .system(.footnote, design: .monospaced) : .callout)
-                .lineLimit(long && !open ? 10 : nil)
+                .lineLimit(long && !open ? foldAt : nil)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
             if long {

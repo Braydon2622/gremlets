@@ -40,7 +40,21 @@ enum Demo {
                      """, at: now - 45, asking: true),
             DeskChat(session: "demo-s2", project: "Website", text: "I moved the contact form to its own page and added a thank-you message after sending.",
                      at: now - 900),
+        ] + extraChats(now: now)
+        d.pins = [
+            DeskPin(id: "demo-p-weather", kind: .project, title: "Weather App", at: now - 3600),
+            DeskPin(id: "demo-a-plan", kind: .artifact, title: "Launch plan", url: "https://claude.ai", at: now - 7200),
+            DeskPin(id: "demo-p-site", kind: .project, title: "Website", at: now - 86400),
         ]
+        d.projects = [DeskPin(id: "demo-p-notes", kind: .project, title: "Notes", at: now - 45),
+                      DeskPin(id: "demo-p-recipes", kind: .project, title: "Recipes", at: now - 2 * 86400)]
+        var tests = DeskSchedule(id: "demo-s-tests", pin: "demo-p-weather", title: "Weather App",
+                                 message: "Run the tests and tell me what broke, with a fix for each.",
+                                 hour: 8, minute: 0, days: [2, 3, 4, 5, 6], created: now - 7 * 86400)
+        tests.last = now - 5 * 3600; tests.lastOK = true
+        d.schedules = [tests,
+                       DeskSchedule(id: "demo-s-week", pin: "demo-p-site", title: "Website",
+                                    message: "Write a short summary of what changed this week.", hour: 17, minute: 30, days: [6], created: now - 86400)]
         var job = DeskJob(id: "demo-j1", name: "npm run build", state: .running, started: now - 140)
         job.pct = 64; job.tail = "Compiling 48 of 75 files…"
         d.jobs = [job]
@@ -53,6 +67,25 @@ enum Demo {
         d.overnight = o
         d.machine = "mac"
         return d
+    }
+
+    /// Older replies, so the demo has more than a screenful (and a "Show more" button).
+    private static func extraChats(now: Double) -> [DeskChat] {
+        let lines = [
+            ("Recipes", "Added a shopping list that groups ingredients by aisle."),
+            ("Weather App", "The hourly chart now scrolls sideways and keeps the current hour in view."),
+            ("Website", "Images on the blog load as you scroll, so the first page opens about twice as fast."),
+            ("Notes", "Search now finds words inside attachments too."),
+            ("Recipes", "Fixed the timer that stopped when the screen locked."),
+            ("Weather App", "Rain alerts now use your saved places, not just where you are."),
+            ("Website", "The menu works with the keyboard and a screen reader."),
+            ("Notes", "Pinned notes stay at the top of every folder."),
+            ("Recipes", "Recipes can be scaled for 1 to 12 people."),
+            ("Weather App", "Added a sunrise and sunset strip under today's forecast."),
+        ]
+        return lines.enumerated().map { i, l in
+            DeskChat(session: "demo-old\(i)", project: l.0, text: l.1, at: now - 3600 * Double(i + 2))
+        }
     }
 
     static func pcDesk(now: Double = Date().timeIntervalSince1970) -> DeskNote {
@@ -75,6 +108,26 @@ enum Demo {
         d.sessions = ["demo-p": "Game"]
         d.machine = "pc"
         return d
+    }
+
+    /// A whole conversation, for "Whole chat".
+    static func transcript(session: String) -> DeskTranscript {
+        let now = Date().timeIntervalSince1970
+        typealias E = DeskTranscript.Entry
+        let entries: [E] = [
+            E(role: .you, text: "The forecast screen shows yesterday's weather after the app wakes up. Can you fix it?", at: now - 1500),
+            E(role: .claude, text: "I'll look at how the forecast refreshes when the app comes back to the foreground.", at: now - 1490),
+            E(role: .tool, text: "Sources/Forecast/ForecastStore.swift", tool: "Read", at: now - 1480),
+            E(role: .tool, text: "grep -rn \"scenePhase\" Sources", tool: "Bash", at: now - 1470),
+            E(role: .claude, text: "Found it: the store caches the last forecast and only refreshes on launch, not when the scene becomes **active** again.", at: now - 1400),
+            E(role: .tool, text: "Sources/Forecast/ForecastStore.swift", tool: "Edit", at: now - 1300),
+            E(role: .tool, text: "Sources/App/WeatherApp.swift", tool: "Edit", at: now - 1250),
+            E(role: .tool, text: "swift test", tool: "Bash", at: now - 1100),
+            E(role: .claude, text: "Fixed. The forecast now refreshes whenever the app becomes active and the cached one is more than 15 minutes old. All 42 tests pass.\n\nWant me to add a pull-to-refresh too?", at: now - 1000),
+        ]
+        return DeskTranscript(session: session, project: "Weather App", at: now, entries: entries,
+                              files: ["Sources/Forecast/ForecastStore.swift", "Sources/App/WeatherApp.swift"],
+                              diff: review.diff)
     }
 
     static let review = DeskReview(

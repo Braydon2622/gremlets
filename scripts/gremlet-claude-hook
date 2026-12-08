@@ -40,7 +40,13 @@ q = {
     "project": os.path.basename((d.get("cwd") or "").rstrip("/")) or "Claude",
     "pid": sys.argv[1],
 }
+if event in ("start", "done") and d.get("transcript_path"):
+    # Where this session keeps its conversation, so the phone can ask to read it (the Mac reads it, seals it, sends it).
+    q["transcript"] = str(d.get("transcript_path"))[:500]
 if event == "start":
+    # The project folder, so the phone can pin it and start Claude there (it stays on this Mac).
+    if d.get("cwd"):
+        q["cwd"] = str(d.get("cwd"))[:500]
     # The git history of the project, as two numbers (commit count, first commit time), so an old repo grows an old tree.
     import subprocess
     try:

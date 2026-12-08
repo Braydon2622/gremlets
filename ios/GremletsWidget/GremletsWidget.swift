@@ -18,6 +18,8 @@ struct GremletsEntry: TimelineEntry {
     let state: SceneState
     /// The PC's desk (its sessions and what's waiting there), for the Lock Screen's Mission Control.
     var pc: DeskNote? = nil
+    /// The Mac's oldest open ask, answerable right on the widget.
+    var ask: LiveClaude.Item? = nil
 }
 
 struct GremletsProvider: TimelineProvider {
@@ -43,7 +45,9 @@ struct GremletsProvider: TimelineProvider {
             let pairing = WidgetStore.pairing
             let fetched = await WidgetStore.fetchAll()
             let snap = fetched.snapshot, pc = fetched.pcDesk
-            var entries = [GremletsEntry(date: now, state: SceneState(pairing: pairing, snapshot: snap, now: now), pc: pc)]
+            // An ask more than 10 minutes old has likely been answered at the Mac (the desk note comes back on change).
+            let ask = LiveClaude.Item.oldestAsk(in: fetched.desk).flatMap { now.timeIntervalSince1970 - (fetched.desk?.at ?? 0) < 600 ? $0 : nil }
+            var entries = [GremletsEntry(date: now, state: SceneState(pairing: pairing, snapshot: snap, now: now), pc: pc, ask: ask)]
             // If the Mac goes quiet before the next refresh, tuck the Gremlets in on time.
             if let s = snap {
                 let stale = Date(timeIntervalSince1970: s.at + WidgetSnapshot.staleAfter + 1)
@@ -71,10 +75,10 @@ struct GremletsWidgetView: View {
         Group {
             switch family {
             case .systemSmall: SmallScene(state: entry.state, date: entry.date)
-            case .systemMedium: MediumScene(state: entry.state, date: entry.date)
+            case .systemMedium: MediumScene(state: entry.state, date: entry.date, ask: entry.ask)
             case .systemLarge, .systemExtraLarge: LargeScene(state: entry.state, date: entry.date)
             case .accessoryCircular: CircularScene(state: entry.state, pc: entry.pc)
-            case .accessoryRectangular: RectangularScene(state: entry.state, pc: entry.pc)
+            case .accessoryRectangular: RectangularScene(state: entry.state, pc: entry.pc, ask: entry.ask)
             case .accessoryInline: InlineScene(state: entry.state)
             @unknown default: SmallScene(state: entry.state, date: entry.date)
             }

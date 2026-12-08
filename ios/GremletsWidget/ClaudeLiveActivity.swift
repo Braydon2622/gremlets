@@ -35,7 +35,10 @@ struct ClaudeLiveActivity: Widget {
                         ForEach(live.sessions.filter { $0.id != top?.id }.prefix(2), id: \.id) { s in
                             LiveRow(item: s, compact: true)
                         }
-                        if let top, top.state != .done {
+                        if let top, top.ask != nil {
+                            if let a = top.ask { Text(a.title).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                            AskButtons(item: top)
+                        } else if let top, top.state != .done {
                             ShowButton(id: top.id, label: true)
                         } else if live.doneToday > 0 {
                             Text("\(live.doneToday) done today").font(.caption).foregroundStyle(.secondary)
@@ -128,16 +131,20 @@ struct LockScreenClaude: View {
                     }
                 }
                 if let top { Text(top.project).font(.subheadline.weight(.semibold)).lineLimit(1) }
-                ForEach(live.sessions.filter { $0.id != top?.id }.prefix(2), id: \.id) { s in
+                if let top, let a = top.ask {
+                    Text(a.title).font(.caption).foregroundStyle(.white.opacity(0.85)).lineLimit(2)
+                    AskButtons(item: top).padding(.top, 2)
+                }
+                ForEach(live.sessions.filter { $0.id != top?.id }.prefix(top?.ask == nil ? 2 : 1), id: \.id) { s in
                     LiveRow(item: s, compact: true).foregroundStyle(.white.opacity(0.85))
                 }
-                HStack {
+                if top?.ask == nil { HStack {
                     if live.doneToday > 0 {
                         Text("\(live.doneToday) done today").font(.caption).foregroundStyle(.white.opacity(0.7))
                     }
                     Spacer(minLength: 0)
                     if let top, top.state != .done { ShowButton(id: top.id, label: true) }
-                }
+                } }
             }
         }
         .foregroundStyle(.white)
@@ -151,3 +158,4 @@ struct LockScreenClaude: View {
         }
     }
 }
+

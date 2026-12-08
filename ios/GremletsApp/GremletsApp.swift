@@ -323,8 +323,138 @@ final class PhoneModel: ObservableObject {
         }
     }
 
+    // MARK: Pins (the Mac keeps them: PinShelf.swift)
+
+    /// What you pinned, newest first, and recent Mac projects you could pin.
+    var pins: [DeskPin] { (desk?.pins ?? []).filter { !unpinned.contains($0.id) } }
+    var pinOffers: [DeskPin] { (desk?.projects ?? []).filter { !pinnedHere.contains($0.id) } }
+    /// Changes made here, shown until the Mac's next note has them.
+    @Published private(set) var unpinned: Set<String> = []
+    @Published private(set) var pinnedHere: Set<String> = []
+    /// The Mac knows about pins (an older Mac sends none).
+    var pinsSupported: Bool { demo || desk?.pins != nil }
+
+    func pin(project p: DeskPin) {
+        pinnedHere.insert(p.id)
+        if demo { desk?.pins = [DeskPin(id: p.id, kind: .project, title: p.title, at: Date().timeIntervalSince1970)] + (desk?.pins ?? []); return }
+        Task { await sendPinAction("pin", ask: p.id) }
+    }
+
+    /// Pins a pasted link. Returns false if it isn't an https link.
+    @discardableResult
+    func pin(link: String, title: String) -> Bool {
+        guard let url = DeskPin.link(link) else { return false }
+        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        if demo {
+            let p = DeskPin(id: DeskPin.id(link: url.absoluteString), kind: .artifact, title: name.isEmpty ? DeskPin.title(for: url) : name,
+                            url: url.absoluteString, at: Date().timeIntervalSince1970)
+            desk?.pins = [p] + (desk?.pins ?? []).filter { $0.id != p.id }
+            return true
+        }
+        Task { await sendPinAction("pin", text: url.absoluteString, title: name.isEmpty ? nil : name) }
+        return true
+    }
+
+    func unpin(_ p: DeskPin) {
+        unpinned.insert(p.id)
+        if demo { desk?.pins?.removeAll { $0.id == p.id }; return }
+        Task { await sendPinAction("unpin", ask: p.id) }
+    }
+
+    /// A project opens on the Mac (Finder); a link opens here (UIApplication, in the view).
+    func openOnMac(_ p: DeskPin) {
+        if demo { message = "With a real Mac, \(p.title) opens in Finder there."; return }
+        Task {
+            let ok = await PhoneSender.send(action: "openpin", ask: p.id)
+            message = ok ? "Opening \(p.title) on your Mac." : "Couldn't reach your Mac."
+        }
+    }
+
+    /// Starts a new Claude Code session on a pin, with `text` as its first message.
+    func start(_ p: DeskPin, _ text: String) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        if demo { message = "Started. With a real Mac, a new Claude Code window opens \(p.kind == .project ? "in \(p.title)" : "about \(p.title)") and gets to work."; return }
+        Task {
+            let ok = await PhoneSender.send(action: "start", ask: p.id, text: t)
+            message = ok ? "Starting Claude on \(p.title). Its replies show up under Recent chats." : "Couldn't reach your Mac. Check the internet connection."
+        }
+    }
+
+    // MARK: Claude on a schedule
+
+    var schedules: [DeskSchedule] { (desk?.schedules ?? []).filter { !unscheduled.contains($0.id) } }
+    var schedulesSupported: Bool { demo || desk?.schedules != nil }
+    @Published private(set) var unscheduled: Set<String> = []
+
+    func schedule(_ p: DeskPin, message text: String, hour: Int, minute: Int, days: [Int]) {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return }
+        let s = DeskSchedule(id: "demo-\(Int(Date().timeIntervalSince1970))", pin: p.id, title: p.title, message: t,
+                             hour: hour, minute: minute, days: days, created: Date().timeIntervalSince1970)
+        if demo { desk?.schedules = [s] + (desk?.schedules ?? []); message = "Scheduled: \(s.when()) on \(p.title)."; return }
+        Task {
+            let ok = await PhoneSender.send(action: "schedule", ask: p.id, text: t, when: DeskSchedule.format(hour: hour, minute: minute, days: days))
+            message = ok ? "Scheduled: \(s.when()) on \(p.title). Your Mac runs it (it needs to be awake)." : "Couldn't reach your Mac. Check the internet connection."
+            if ok { try? await Task.sleep(for: .seconds(4)); await refreshDesk() }
+        }
+    }
+
+    func unschedule(_ s: DeskSchedule) {
+        unscheduled.insert(s.id)
+        if demo { desk?.schedules?.removeAll { $0.id == s.id }; return }
+        Task {
+            if !(await PhoneSender.send(action: "unschedule", ask: s.id)) { unscheduled.remove(s.id); message = "Couldn't reach your Mac." }
+        }
+    }
+
+    func runNow(_ s: DeskSchedule) {
+        if demo { message = "With a real Mac, Claude starts on \(s.title) right away."; return }
+        Task {
+            let ok = await PhoneSender.send(action: "runnow", ask: s.id)
+            message = ok ? "Starting \(s.title) now. Its replies show up under Recent chats." : "Couldn't reach your Mac."
+        }
+    }
+
+    // MARK: Whole conversations
+
+    /// Asks the Mac for a session's whole conversation and waits (up to ~30 s) for it to land in iCloud.
+    /// Nil when it didn't come; the error says why.
+    func transcript(_ session: String) async -> (DeskTranscript?, String?) {
+        if demo { try? await Task.sleep(for: .seconds(0.6)); return (Demo.transcript(session: session), nil) }
+        guard let p = pairing else { return (nil, "Pair with your Mac first.") }
+        if WidgetStore.macVia == "ntfy" { return (nil, "Whole conversations come through iCloud. Turn on iCloud in Gremlets on your Mac (Settings → iPhone).") }
+        let asked = Date().timeIntervalSince1970
+        guard await PhoneSender.send(action: "transcript", session: session) else { return (nil, "Couldn't reach your Mac. Check the internet connection.") }
+        let name = p.cloudName(.transcript)
+        for i in 0..<15 {
+            try? await Task.sleep(for: .seconds(i == 0 ? 3 : 2))
+            if let t = p.openTranscript(await CloudStore.fetch([name])?[name]), t.session == session, t.at >= asked - 5 {
+                return t.entries.isEmpty && t.project.isEmpty ? (nil, "Your Mac doesn't have this conversation (it may be from before this update).") : (t, nil)
+            }
+        }
+        return (nil, "Your Mac didn't answer. Is it awake, with Gremlets open?")
+    }
+
+    private func sendPinAction(_ action: String, ask: String? = nil, text: String? = nil, title: String? = nil) async {
+        if !(await PhoneSender.send(action: action, ask: ask, text: text, title: title)) {
+            message = "Couldn't reach your Mac. Check the internet connection."
+            unpinned = []; pinnedHere = []
+            return
+        }
+        try? await Task.sleep(for: .seconds(4))
+        await refreshDesk()
+    }
+
     private func take(_ f: WidgetStore.Fetched) {
-        if let d = f.desk { desk = d }
+        if let d = f.desk {
+            desk = d
+            // The Mac has caught up with what was pinned or unpinned here.
+            unscheduled = unscheduled.intersection(Set((d.schedules ?? []).map(\.id)))
+            let onMac = Set((d.pins ?? []).map(\.id))
+            unpinned = unpinned.intersection(onMac)
+            pinnedHere = pinnedHere.subtracting(onMac)
+        }
         pcDesk = f.pcDesk
         answered = answered.intersection(Set(openIDs))
     }
@@ -364,6 +494,13 @@ struct MachineChat: Identifiable, Equatable {
     var pc: Bool
     var id: String { Self.id(chat.session, pc: pc) }
     static func id(_ session: String, pc: Bool) -> String { (pc ? "pc-" : "mac-") + session }
+}
+
+/// A conversation to open in full (TranscriptView).
+struct TranscriptRef: Identifiable, Equatable {
+    var session: String
+    var project: String
+    var id: String { session }
 }
 
 struct ReviewRef: Identifiable, Equatable {

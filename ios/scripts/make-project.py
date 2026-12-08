@@ -14,6 +14,7 @@ def uid(*parts):
 
 APP_ID = "com.braydonhart.gremlets.ios"
 WIDGET_ID = APP_ID + ".widget"
+SHARE_ID = APP_ID + ".share"
 WATCH_ID = APP_ID + ".watchkitapp"
 WATCH_WIDGET_ID = WATCH_ID + ".widget"
 TEAM = "3X47URKK6N"  # Braydon Hart (the Apple Developer account); Xcode signs automatically with it
@@ -21,7 +22,8 @@ TEAM = "3X47URKK6N"  # Braydon Hart (the Apple Developer account); Xcode signs a
 def swift_files(d):
     return sorted(f for f in os.listdir(os.path.join(ROOT, d)) if f.endswith(".swift"))
 
-groups = {"GremletsApp": swift_files("GremletsApp"), "GremletsWidget": swift_files("GremletsWidget"), "Shared": swift_files("Shared")}
+groups = {"GremletsApp": swift_files("GremletsApp"), "GremletsWidget": swift_files("GremletsWidget"), "Shared": swift_files("Shared"),
+          "GremletsShare": swift_files("GremletsShare")}
 if WATCH:
     groups.update({"GremletsWatch": swift_files("GremletsWatch"), "GremletsWatchWidget": swift_files("GremletsWatchWidget"),
                    "WatchShared": swift_files("WatchShared")})
@@ -38,10 +40,11 @@ extra = {
     ("GremletsApp", "Info.plist"): "text.plist.xml", ("GremletsApp", "GremletsApp.entitlements"): "text.plist.entitlements",
     ("GremletsApp", "Assets.xcassets"): "folder.assetcatalog",
     ("GremletsWidget", "Info.plist"): "text.plist.xml", ("GremletsWidget", "GremletsWidget.entitlements"): "text.plist.entitlements",
+    ("GremletsShare", "Info.plist"): "text.plist.xml", ("GremletsShare", "GremletsShare.entitlements"): "text.plist.entitlements",
     ("Shared", "Sprites"): "folder", ("Shared", "Art"): "folder",
 }
 # Privacy manifests (required by the App Store: the UserDefaults reasons).
-for g in ("GremletsApp", "GremletsWidget") + (("GremletsWatch", "GremletsWatchWidget") if WATCH else ()):
+for g in ("GremletsApp", "GremletsWidget", "GremletsShare") + (("GremletsWatch", "GremletsWatchWidget") if WATCH else ()):
     extra[(g, "PrivacyInfo.xcprivacy")] = "text.xml"
 if WATCH:
     extra[("GremletsWatch", "Assets.xcassets")] = "folder.assetcatalog"
@@ -56,7 +59,9 @@ APP_PRODUCT, WIDGET_PRODUCT = uid("product", "app"), uid("product", "widget")
 WATCH_PRODUCT, WATCH_WIDGET_PRODUCT = uid("product", "watch"), uid("product", "watchwidget")
 obj(APP_PRODUCT, '{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Gremlets.app; sourceTree = BUILT_PRODUCTS_DIR; }')
 obj(WIDGET_PRODUCT, '{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GremletsWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; }')
-products = [APP_PRODUCT, WIDGET_PRODUCT]
+SHARE_PRODUCT = uid("product", "share")
+obj(SHARE_PRODUCT, '{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GremletsShareExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; }')
+products = [APP_PRODUCT, WIDGET_PRODUCT, SHARE_PRODUCT]
 if WATCH:
     obj(WATCH_PRODUCT, '{isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = GremletsWatch.app; sourceTree = BUILT_PRODUCTS_DIR; }')
     obj(WATCH_WIDGET_PRODUCT, '{isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = GremletsWatchWidgetExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; }')
@@ -137,6 +142,17 @@ widget_t = target("GremletsWidgetExtension", ["GremletsWidget", "Shared"], [("Sh
                    "INFOPLIST_KEY_NSHumanReadableCopyright": '""'})
 app_deps, app_phases, all_targets = [], [], [widget_t]
 dep, phase = embed("widget", widget_t, "GremletsWidgetExtension", WIDGET_PRODUCT, 13, "", "Embed Foundation Extensions")
+app_deps.append(dep); app_phases.append(phase)
+
+# The share extension ("Send to Claude" from any app's share sheet).
+share_t = target("GremletsShareExtension", ["GremletsShare"], [("GremletsShare", "PrivacyInfo.xcprivacy")], SHARE_PRODUCT,
+                 "com.apple.product-type.app-extension", core("share"), "GremletsShare/Info.plist",
+                 "GremletsShare/GremletsShare.entitlements", SHARE_ID,
+                 {"SKIP_INSTALL": "YES", "LD_RUNPATH_SEARCH_PATHS": '"$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"',
+                  "INFOPLIST_KEY_NSHumanReadableCopyright": '""', "INFOPLIST_KEY_CFBundleDisplayName": "Gremlets"},
+                 extra_srcs=[("Shared", "CloudStore.swift"), ("Shared", "PhoneSender.swift"), ("Shared", "WidgetStore.swift")])
+all_targets.append(share_t)
+dep, phase = embed("share", share_t, "GremletsShareExtension", SHARE_PRODUCT, 13, "", "Embed Share Extension")
 app_deps.append(dep); app_phases.append(phase)
 
 # The watch app, with its complication inside, goes inside the iPhone app (Watch/).

@@ -183,8 +183,9 @@ public struct DeskChat: Codable, Equatable, Sendable {
     /// That reply ends with a question.
     public var asking: Bool?
 
-    /// How many chats a note carries, and how much of each reply.
-    public static let keep = 6
+    /// How many chats a note carries, how far back, and how much of each reply.
+    public static let keep = 24
+    public static let window: Double = 3 * 24 * 3600
     public static let textLimit = 1500
 
     public init(session: String, project: String, text: String, at: Double, asking: Bool? = nil) {
@@ -198,11 +199,55 @@ public struct DeskChat: Codable, Equatable, Sendable {
         return DeskChat(session: session, project: project, text: text, at: at, asking: DeskText.lastQuestion(message).contains("?"))
     }
 
-    /// Adds (or replaces) a session's chat, keeping the newest `keep` from the last 12 hours.
+    /// Adds (or replaces) a session's chat, keeping the newest `keep` from the last three days.
     public static func record(_ c: DeskChat, in chats: [DeskChat]) -> [DeskChat] {
-        let fresh = chats.filter { $0.session != c.session && c.at - $0.at < 12 * 3600 } + [c]
+        let fresh = chats.filter { $0.session != c.session && c.at - $0.at < window } + [c]
         return Array(fresh.sorted { $0.at > $1.at }.prefix(keep))
     }
+}
+
+/// Something pinned on the phone's home screen: a project on the Mac (open it there, or start Claude on something in
+/// it) or a Claude page, such as an artifact (open the link, or start Claude on something about it).
+/// A project's folder never leaves the Mac: the phone only knows its id and name.
+public struct DeskPin: Codable, Equatable, Sendable, Identifiable {
+    /// Not a pin: "start Claude in the home folder", for things shared from other apps that aren't about a project.
+    public static let home = "home"
+    public enum Kind: String, Codable, Sendable { case project, artifact }
+    public var id: String
+    public var kind: Kind
+    public var title: String
+    /// The link, for an artifact.
+    public var url: String?
+    /// When it was pinned (or, for a recent project that isn't pinned, last worked on).
+    public var at: Double
+
+    public init(id: String, kind: Kind, title: String, url: String? = nil, at: Double) {
+        self.id = id; self.kind = kind; self.title = title; self.url = url; self.at = at
+    }
+
+    /// At most this many pins, and recent projects offered for pinning.
+    public static let keep = 24
+    public static let offer = 8
+
+    /// A pasted or shared link, cleaned up: an https link (claude.ai artifacts and pages, or anything else). Nil if
+    /// it isn't a web link.
+    public static func link(_ text: String) -> URL? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = URL(string: t), u.scheme == "https", let host = u.host, host.contains("."), t.count <= 500 else { return nil }
+        return u
+    }
+
+    /// A title for a link that came without one: "Artifact" for a claude.ai artifact, else the site's name.
+    public static func title(for url: URL) -> String {
+        let host = (url.host ?? "").replacingOccurrences(of: "www.", with: "")
+        if host.hasSuffix("claude.ai") { return url.path.contains("/artifact") ? "Artifact" : "Claude page" }
+        return host
+    }
+
+    /// The id for an artifact link (the same link always gets the same id).
+    public static func id(link: String) -> String { "a-" + String(DeskText.fnv(link), radix: 36) }
+    /// The id for a project folder.
+    public static func id(folder: String) -> String { "p-" + String(DeskText.fnv(folder), radix: 36) }
 }
 
 /// The Mac's desk, sealed beside the widget note (type "desk"). Kept small: ntfy caps a note at 4 KB.
@@ -224,6 +269,11 @@ public struct DeskNote: Codable, Equatable, Sendable {
     public var via: String?
     /// Each session's latest reply from Claude, newest first (nil from older computers).
     public var recent: [DeskChat]?
+    /// What you pinned (newest first), and recent projects you could pin (nil from older computers).
+    public var pins: [DeskPin]?
+    public var projects: [DeskPin]?
+    /// Claude on a schedule (DeskSchedule.swift), nil from older computers.
+    public var schedules: [DeskSchedule]?
 
     public init(at: Double) { self.at = at }
 
@@ -232,6 +282,7 @@ public struct DeskNote: Codable, Equatable, Sendable {
     public func sameDesk(as o: DeskNote) -> Bool {
         asks == o.asks && queue == o.queue && jobs == o.jobs && overnight == o.overnight && usage == o.usage
             && sessions == o.sessions && listening == o.listening && machine == o.machine && via == o.via && recent == o.recent
+            && pins == o.pins && projects == o.projects && schedules == o.schedules
     }
 
     /// Trims to fit a note: fewer asks and jobs, shorter details. `compact` is for ntfy's 4 KB messages; through
@@ -257,6 +308,11 @@ public struct DeskNote: Codable, Equatable, Sendable {
                 return c
             }
         }
+        func fit(_ p: DeskPin) -> DeskPin { var p = p; p.title = DeskText.clip(p.title, compact ? 40 : 80); return p }
+        n.pins = pins.map { Array($0.prefix(compact ? 6 : DeskPin.keep)).map(fit) }
+        n.projects = projects.map { Array($0.prefix(compact ? 3 : DeskPin.offer)).map(fit) }
+        n.schedules = schedules.map { Array($0.prefix(compact ? 4 : DeskSchedule.keep)).map { var s = $0
+            s.message = DeskText.clip(s.message, compact ? 60 : 400); s.title = DeskText.clip(s.title, compact ? 40 : 80); return s } }
         return n
     }
 
@@ -356,7 +412,10 @@ public struct DeskReview: Codable, Equatable, Sendable {
     }
 
     /// The diff split per file, for the phone's file-by-file view.
-    public var perFile: [(path: String, lines: [Substring])] {
+    public var perFile: [(path: String, lines: [Substring])] { Self.split(diff) }
+
+    /// A git diff, file by file.
+    public static func split(_ diff: String) -> [(path: String, lines: [Substring])] {
         var out: [(String, [Substring])] = []
         for line in diff.split(separator: "\n", omittingEmptySubsequences: false) {
             if line.hasPrefix("diff --git ") {
@@ -401,6 +460,13 @@ extension WidgetPairing {
 // MARK: - Text
 
 public enum DeskText {
+    /// A stable 64-bit FNV-1a hash (Swift's own hashValue changes on every launch).
+    public static func fnv(_ s: String) -> UInt64 {
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in s.utf8 { h ^= UInt64(b); h = h &* 0x100000001b3 }
+        return h
+    }
+
     public static func clip(_ s: String, _ n: Int) -> String {
         let t = s.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         return t.count <= n ? t : String(t.prefix(n - 1)) + "…"

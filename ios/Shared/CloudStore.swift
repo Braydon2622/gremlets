@@ -56,4 +56,19 @@ enum CloudStore {
         }
         return false
     }
+
+    /// Replaces one of our own records' bytes (a shared picture). Needs iCloud.
+    static func put(_ sealed: String, to name: String) async -> Bool {
+        guard await canWrite() else { return false }
+        let id = CKRecord.ID(recordName: name)
+        let rec: CKRecord
+        do { rec = try await db.record(for: id) } catch let e as CKError where e.code == .unknownItem {
+            rec = CKRecord(recordType: CloudBox.recordType, recordID: id)
+        } catch { return false }
+        rec["data"] = Data(sealed.utf8) as NSData
+        rec["at"] = Date().timeIntervalSince1970 as NSNumber
+        guard let (saved, _) = try? await db.modifyRecords(saving: [rec], deleting: [], savePolicy: .allKeys),
+              case .success = saved[id] else { return false }
+        return true
+    }
 }

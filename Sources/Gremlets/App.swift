@@ -121,7 +121,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self.overlay.handle(self.world.drainEvents())
             self.overlay.showBubble(text, on: id, seconds: 8)
         }
-        k.onChange = { [weak self] in self?.rebuildMenu() }
+        k.asksPosted = { DispatchQueue.main.async { [weak self] in self?.push.widgetNoteSent() } }
+        k.onChange = { [weak self] in
+            guard let self else { return }
+            self.rebuildMenu()
+            // An ask opened or was answered: the Lock Screen's answer buttons follow (no-op when nothing changed).
+            if self.widget.isPaired { self.push.liveChanged(self.liveClaude(), alert: nil) }
+        }
         return k
     }()
     private let bridge = ScreenBridge()
@@ -173,6 +179,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         b.onToolCall = { [weak self] session, project, failed in self?.desk.tool(session: session, project: project, failed: failed) }
         b.onUsage = { [weak self] q in self?.desk.usage(q) }
         b.onStart = { [weak self] session in self?.desk.sessionStarted(session) }
+        b.onFolder = { [weak self] path in self?.desk.pins.saw(folder: path) }
+        b.onTranscript = { [weak self] key, path in self?.desk.sawTranscript(key: key, path: path) }
         return b
     }()
 
@@ -223,7 +231,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let snap = widgetSnapshot()
         if widget.isPaired {
             widget.offer(snap, claude: claude) { [weak self] in self?.push.widgetNoteSent() }
-            push.maybeRecap(snap.stats)
+            push.maybeRecap(snap.stats, extra: desk.recapExtras())
         }
         macWidget.offer(snap, claude: claude)
         if let id = macWidget.takeShowRequest() { showSession(id: id) }
@@ -235,7 +243,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let status = terrariumBoard.snapshot(showNames: terrariumNames)
         let lead = world.creatures.first { $0.job?.kind == .claude }?.species.id ?? world.creatures.first?.species.id ?? "kindlet"
         let now = Date().timeIntervalSince1970
-        let claude: [LiveClaude.Item] = status.sessions.map { .init(id: $0.id, project: $0.project, state: $0.state, since: $0.since ?? now) }
+        let asks = desk.liveAsks()
+        let claude: [LiveClaude.Item] = status.sessions.map {
+            .init(id: $0.id, project: $0.project, state: $0.state, since: $0.since ?? now, ask: $0.state == .waiting ? asks[$0.id] : nil)
+        }
         return LiveClaude(sessions: claude + desk.liveItems(), doneToday: widget.doneToday, lead: lead)
     }
 
@@ -2547,6 +2558,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let text = String(Self.decoded(q["text"] ?? q["message"] ?? q["reason"] ?? q["current"] ?? "").prefix(80))
         schedule(rate: 60)
         switch q["action"] ?? "" {
+        case "pin":
+            // Claude pins a page (an artifact it made, or one you pinned on claude.ai) to the phone's home screen.
+            guard let p = desk.pins.pin(link: Self.decoded(q["url"] ?? ""), title: q["title"].map(Self.decoded)) else {
+                return (400, #"{"ok":false,"error":"url must be an https link"}"#)
+            }
+            return (200, #"{"ok":true,"pinned":"\#(esc(p.title))"}"#)
         case "say":
             guard let w = worker, !text.isEmpty else { return (400, #"{"ok":false,"error":"nothing to say, or no Gremlets out"}"#) }
             overlay.showBubble(text, on: w.id, seconds: 6)

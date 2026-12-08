@@ -36,6 +36,11 @@ final class ClaudeBuddy {
         set { UserDefaults.standard.set(newValue, forKey: "claudeBuddy.enabled"); if !newValue { endAll() } }
     }
 
+    /// A session's project folder (from its start), for the phone's pins (PinShelf).
+    var onFolder: (String) -> Void = { _ in }
+    /// Where a session keeps its conversation (session key, path), so the phone can read it (DeskLink.sendTranscript).
+    var onTranscript: (String, String) -> Void = { _, _ in }
+
     init(world: World, overlay: OverlayController) { self.world = world; self.overlay = overlay }
 
     func handle(_ q: [String: String]) -> (Int, String) {
@@ -44,6 +49,8 @@ final class ClaudeBuddy {
         let project = String((SpeechText.clean(q["project"]) ?? "Claude").prefix(40))
         let pid = q["pid"].flatMap { Int32($0) }
         if q["event"] == "start" { summaries[session] = nil; onStart(session) }
+        if let cwd = q["cwd"], !cwd.isEmpty, !session.hasPrefix("showcase-") { onFolder(cwd) }
+        if let t = q["transcript"], t.hasSuffix(".jsonl"), !session.hasPrefix("showcase-") { onTranscript(session, t) }
         if q["event"] == "usage" { onUsage(q); return (200, #"{"ok":true}"#) }
         if q["event"] == "tool" || q["event"] == "toolfail" { onToolCall(session, project, q["event"] == "toolfail") }
         if q["event"] == "done", let sum = SpeechText.clean(q["summary"]) { summaries[session] = String(sum.prefix(140)) }

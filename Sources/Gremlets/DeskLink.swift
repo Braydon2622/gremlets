@@ -43,6 +43,8 @@ final class DeskLink {
     var jobsChanged: (_ alert: (title: String, body: String)?) -> Void = { _ in }
     var say: (String) -> Void = { _ in }
     var onChange: () -> Void = {}
+    /// The asks on the phone changed and the note is out: redraw the iPhone widgets (their answer buttons).
+    var asksPosted: () -> Void = {}
 
     private let d = UserDefaults.standard
     private var open: [String: Open] = [:]
@@ -51,6 +53,15 @@ final class DeskLink {
     private var events: [DeskEvent] = []
     /// Each session's latest reply from Claude (the phone's Recent chats).
     private var chats: [DeskChat] = []
+    /// Each session's transcript file (session key → path), so the phone can read a whole conversation.
+    private var transcripts: [String: String] = UserDefaults.standard.dictionary(forKey: "desk.transcripts") as? [String: String] ?? [:]
+    /// Short ids the phone has seen (from Recent chats) → session keys, so an ended session can still be read.
+    private var shortKeys: [String: String] = UserDefaults.standard.dictionary(forKey: "desk.shortKeys") as? [String: String] ?? [:]
+    private let transcriptQueue = DispatchQueue(label: "gremlets.transcript", qos: .userInitiated)
+    /// What's pinned on the phone's home screen (PinShelf.swift).
+    let pins = PinShelf()
+    /// Claude on a schedule (ClaudeSchedule.swift).
+    let schedule = ClaudeSchedule()
     private var usage: DeskUsage?
     private var loopGuard = LoopGuard()
     private var usageGuard = UsageGuard()
@@ -61,6 +72,16 @@ final class DeskLink {
         if let data = d.data(forKey: "desk.queue"), let q = try? JSONDecoder().decode([DeskQueued].self, from: data) { queue = q }
         if let data = d.data(forKey: "desk.events"), let e = try? JSONDecoder().decode([DeskEvent].self, from: data) { events = e }
         if let data = d.data(forKey: "desk.chats"), let c = try? JSONDecoder().decode([DeskChat].self, from: data) { chats = c }
+        pins.onChange = { [weak self] in self?.changed() }
+        schedule.onChange = { [weak self] in self?.changed() }
+        schedule.start = { [weak self] pin, message in self?.pins.start(pin, message: message) ?? false }
+        schedule.ran = { [weak self] s, ok in
+            guard let self else { return }
+            self.say(ok ? "Starting your scheduled Claude task on \(s.title)" : "Couldn't start the scheduled task on \(s.title)")
+            if !ok, self.phoneReady() {
+                self.sendAlert("Scheduled task didn't start", "\(s.title) isn't on this Mac any more, or Terminal wouldn't open.", "JOB", false, [:], "sched-\(s.id)")
+            }
+        }
     }
 
     /// The menu's switch: hand Claude's prompts to the iPhone while you're away.
@@ -84,6 +105,16 @@ final class DeskLink {
     /// Open asks that need an answer or an approval (a plain "Claude is done" note doesn't).
     var needCount: Int { open.values.filter { $0.answer == nil && $0.ask.needsYou }.count }
     /// A session has a question out on the phone (so the plain "Claude is done" alert would be a double buzz).
+    /// Each session's oldest unanswered ask (by short id), for the Lock Screen's answer buttons.
+    func liveAsks() -> [String: LiveClaude.Ask] {
+        var out: [String: DeskAsk] = [:]
+        for o in open.values where o.answer == nil && !o.quiet {
+            if let have = out[o.ask.session], have.at <= o.ask.at { continue }
+            out[o.ask.session] = o.ask
+        }
+        return out.mapValues { LiveClaude.Ask($0) }
+    }
+
     func hasOpen(session short: String) -> Bool { open.values.contains { $0.ask.session == short && $0.answer == nil && !$0.quiet } }
     var wantsFastPoll: Bool { openCount > 0 }
 
@@ -101,6 +132,11 @@ final class DeskLink {
         let rawProject = SpeechText.clean(j["project"] as? String) ?? "Claude"
         let project = projectName(rawProject)
         let short = shortID(key) ?? String(key.prefix(6))
+        if shortKeys[short] != key {
+            shortKeys[short] = key
+            if shortKeys.count > 60 { shortKeys = Dictionary(uniqueKeysWithValues: shortKeys.suffix(40).map { ($0.key, $0.value) }) }
+            d.set(shortKeys, forKey: "desk.shortKeys")
+        }
 
         // Every reply Claude finishes goes on the phone's Recent chats.
         if event == "Stop", let c = DeskChat.from(stop: j["message"] as? String ?? "", session: short, project: project, at: now) {
@@ -232,6 +268,57 @@ final class DeskLink {
             return
         }
         if action == "unqueue", let id = n.ask { queue.removeAll { $0.id == id }; saveQueue(); changed(); return }
+        // Pins on the phone's home screen.
+        switch action {
+        case "pin":
+            if let id = n.ask { pins.pin(project: id) } else if let link = n.text { pins.pin(link: link, title: n.title) }
+            return
+        case "unpin":
+            if let id = n.ask { pins.unpin(id); schedule.forget(pin: id) }
+            return
+        case "schedule":
+            guard let id = n.ask, let text = n.text, let when = n.when,
+                  let pin = pins.pins.first(where: { $0.id == id }) else { return }
+            DispatchQueue.main.async {
+                if let s = self.schedule.add(pin: id, title: pin.title, message: text, when: when) {
+                    self.say("Scheduled: \(s.when()) on \(pin.title)")
+                }
+            }
+            return
+        case "unschedule":
+            if let id = n.ask { DispatchQueue.main.async { self.schedule.remove(id) } }
+            return
+        case "runnow":
+            if let id = n.ask { DispatchQueue.main.async { self.schedule.runNow(id) } }
+            return
+        case "openpin":
+            if let id = n.ask { DispatchQueue.main.async { self.pins.open(id) } }
+            return
+        case "start":
+            guard let id = n.ask, let text = n.text else { return }
+            // Shared from another app with a picture: fetch it, save it here, and give Claude its path.
+            if let image = n.title, image.hasPrefix("image:") {
+                fetchSharedImage(String(image.dropFirst(6))) { path in
+                    let note = path.map { "\n\nI shared a picture with you, saved at \($0) (read it)." } ?? "\n\n(I shared a picture, but it didn't arrive.)"
+                    var m = n; m.title = nil; m.text = text + note
+                    self.phone(m)
+                }
+                return
+            }
+            DispatchQueue.main.async {
+                let ok = self.pins.start(id, message: text)
+                let name = id == PinShelf.home ? "your Mac" : self.pins.pins.first { $0.id == id }?.title ?? "that project"
+                self.say(ok ? "Starting Claude on \(name) from your iPhone" : "Couldn't start Claude on \(name)")
+                if !ok, self.phoneReady() {
+                    self.sendAlert("Couldn't start Claude", "\(name) isn't on this Mac any more, or Terminal wouldn't open.", "JOB", false, [:], "start-\(id)")
+                }
+            }
+            return
+        case "transcript":
+            if let s = n.session { sendTranscript(short: s) }
+            return
+        default: break
+        }
         if action == "stop", n.ask == nil, let s = n.session, let key = key(s) {
             halt(key)
             return
@@ -256,6 +343,115 @@ final class DeskLink {
             }
         }
         changed()
+    }
+
+    /// Lines for the evening summary: scheduled runs today, and how much usage is left.
+    func recapExtras(now: Double = Date().timeIntervalSince1970) -> [String] {
+        var out: [String] = []
+        if let l = schedule.todayLine { out.append(l) }
+        if let u = usage, now - u.at < 6 * 3600 {
+            var parts: [String] = []
+            if let w = u.week { parts.append("\(max(0, Int((100 - w).rounded())))% of the week") }
+            if let f = u.fiveHour { parts.append("\(max(0, Int((100 - f).rounded())))% of this 5-hour window") }
+            if !parts.isEmpty { out.append("Left: " + parts.joined(separator: ", ")) }
+        }
+        let upcoming = schedule.all.compactMap { s in s.due().map { (s, $0) } }.filter { $0.1 - now < 24 * 3600 }.min { $0.1 < $1.1 }
+        if let (s, at) = upcoming {
+            let f = DateFormatter(); f.dateFormat = "H:mm"
+            out.append("Next: \(s.title) at \(f.string(from: Date(timeIntervalSince1970: at)))")
+        }
+        return out
+    }
+
+    /// Finds the picture `id` the phone shared (in any CloudKit environment), saves it under Application
+    /// Support/Gremlets/Inbox, and calls back on the main queue with its path (nil if it never came).
+    private func fetchSharedImage(_ id: String, tries: Int = 0, done: @escaping (String?) -> Void) {
+        guard let p = pairing(), !CloudRelay.shared.envs.isEmpty else { return DispatchQueue.main.async { done(nil) } }
+        let envs = CloudRelay.shared.envs
+        var left = envs.count, found: SharedImage?
+        for env in envs {
+            CloudRelay.shared.fetch([p.cloudName(.image)], in: env) { recs in
+                DispatchQueue.main.async {
+                    if let img = p.openImage(recs?[p.cloudName(.image)]), img.id == id { found = img }
+                    left -= 1
+                    guard left == 0 else { return }
+                    guard let img = found else {
+                        // The picture's save may land a moment after the note: try a few more times.
+                        if tries < 4 { DispatchQueue.main.asyncAfter(deadline: .now() + 3) { self.fetchSharedImage(id, tries: tries + 1, done: done) } }
+                        else { done(nil) }
+                        return
+                    }
+                    let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Gremlets/Inbox")
+                    try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                    // Pictures older than a week go.
+                    let old = Date().addingTimeInterval(-7 * 86400)
+                    for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+                    where ((try? f.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .now) < old {
+                        try? FileManager.default.removeItem(at: f)
+                    }
+                    let safe = String(id.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(40))
+                    let url = dir.appendingPathComponent("shared-\(safe).jpg")
+                    done((try? img.jpeg.write(to: url)) != nil ? url.path : nil)
+                }
+            }
+        }
+    }
+
+    // MARK: Whole conversations
+
+    func sawTranscript(key: String, path: String) {
+        guard transcripts[key] != path else { return }
+        transcripts[key] = path
+        if transcripts.count > 60 { transcripts = Dictionary(uniqueKeysWithValues: transcripts.suffix(40).map { ($0.key, $0.value) }) }
+        d.set(transcripts, forKey: "desk.transcripts")
+    }
+
+    /// The phone asked to read a session's conversation: read its transcript (the newest 8 MB of it), add the
+    /// project's uncommitted diff, seal it and put it in its own iCloud record. Nothing leaves the Mac unsealed.
+    private func sendTranscript(short: String) {
+        guard let p = pairing(), CloudRelay.shared.ready else { return }
+        // The board knows sessions by short id; a chat that's ended may only be in the chats list.
+        let key = key(short) ?? shortKeys[short]
+        guard let key, let path = transcripts[key] else {
+            let empty = DeskTranscript(session: short, project: "", at: Date().timeIntervalSince1970, entries: [], files: [])
+            if let body = try? p.seal(empty) { CloudRelay.shared.save(p.cloudName(.transcript), data: Data(body.utf8)) }
+            return
+        }
+        let project = chats.first { $0.session == short }?.project ?? ""
+        transcriptQueue.async {
+            guard let h = FileHandle(forReadingAtPath: path) else { return }
+            defer { try? h.close() }
+            let size = (try? h.seekToEnd()) ?? 0
+            let limit: UInt64 = 8 << 20
+            try? h.seek(toOffset: size > limit ? size - limit : 0)
+            var data = (try? h.readToEnd()) ?? Data()
+            if size > limit, let nl = data.firstIndex(of: UInt8(ascii: "\n")) { data = data[(nl + 1)...] }   // start on a whole line
+            var (t, cwd) = DeskTranscript.parse(data, session: short, project: project, now: Date().timeIntervalSince1970)
+            if t.project.isEmpty, let cwd { t.project = (cwd as NSString).lastPathComponent }
+            if let cwd { t.diff = Self.gitDiff(cwd) }
+            // CloudKit's record cap is 1 MB: drop the oldest entries until the sealed note fits.
+            var body = try? p.seal(t)
+            while let b = body, b.utf8.count > 900_000, t.entries.count > 20 {
+                t.skipped += t.entries.count / 4; t.entries.removeFirst(t.entries.count / 4)
+                if b.utf8.count > 900_000, t.entries.count <= 40 { t.diff = t.diff.map { String($0.prefix(20_000)) } }
+                body = try? p.seal(t)
+            }
+            guard let body else { return }
+            CloudRelay.shared.save(p.cloudName(.transcript), data: Data(body.utf8))
+        }
+    }
+
+    private static func gitDiff(_ cwd: String) -> String? {
+        guard FileManager.default.fileExists(atPath: cwd + "/.git") else { return nil }
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        task.arguments = ["-C", cwd, "diff", "HEAD", "--no-color", "--no-ext-diff"]
+        let out = Pipe(); task.standardOutput = out; task.standardError = FileHandle.nullDevice
+        guard (try? task.run()) != nil else { return nil }
+        let data = out.fileHandleForReading.readData(ofLength: DeskTranscript.diffChars + 1)
+        task.terminate()
+        let s = String(decoding: data, as: UTF8.self)
+        return s.isEmpty ? nil : DeskTranscript.clipDiff(s)
     }
 
     // MARK: Reviews
@@ -401,6 +597,7 @@ final class DeskLink {
         // A hook that stopped asking (the session was closed, or you pressed Esc) leaves its ask behind.
         for (id, o) in open where o.hooked && now - o.polled > 30 { open[id] = nil; changed() }
         morning(now)
+        schedule.tick(now)
         post(now)
     }
 
@@ -457,7 +654,10 @@ final class DeskLink {
         for (key, project) in liveSessions() { if let id = shortID(key) { s[id] = projectName(project) } }
         n.sessions = s
         n.listening = open.values.filter { $0.event == "Stop" && $0.answer == nil }.map(\.ask.session)
-        n.recent = chats.filter { now - $0.at < 12 * 3600 }
+        n.recent = chats.filter { now - $0.at < DeskChat.window }
+        n.pins = pins.pins
+        n.projects = pins.offers
+        n.schedules = schedule.all
         n.machine = "mac"
         n.via = CloudRelay.shared.ready ? "cloud" : "ntfy"
         return n.fitted(compact: !CloudRelay.shared.ready)
@@ -474,6 +674,7 @@ final class DeskLink {
         if let last = lastPosted, n.sameDesk(as: last) { dirty = false; return }
         let urgent = lastPosted.map { n.asks != $0.asks || n.queue != $0.queue || n.listening != $0.listening || n.overnight != $0.overnight
             || n.recent?.first != $0.recent?.first || n.jobs.map(\.state) != $0.jobs.map(\.state) } ?? true
+        let asksMoved = lastPosted.map { n.asks.map(\.id) != $0.asks.map(\.id) } ?? !n.asks.isEmpty
         let cloud = CloudRelay.shared.ready
         if !urgent && gap < (cloud ? 60 : 10 * 60) { return }
         if lastPosted == nil && n.asks.isEmpty && n.queue.isEmpty && n.jobs.isEmpty && n.overnight == nil && !cloud {
@@ -485,6 +686,7 @@ final class DeskLink {
             lastPosted = n; lastPostedAt = now; dirty = false
             CloudRelay.shared.save(p.cloudName(.desk), data: Data(body.utf8)) { [weak self] ok in
                 if !ok { self?.lastPosted = nil; self?.dirty = true }   // try again on the next tick (after the back-off)
+                else if asksMoved { self?.asksPosted() }
             }
             return
         }
@@ -503,6 +705,7 @@ final class DeskLink {
         guard let url = URL(string: "\(WidgetPairing.relay)/\(p.topic)"),
               RelayBudget.post(Data(body.utf8), to: url, urgent: urgent) else { return }
         lastPosted = n; lastPostedAt = now; dirty = false
+        if asksMoved { asksPosted() }
     }
 
     private func json(_ o: [String: Any]) -> String {

@@ -129,10 +129,12 @@ struct RemoteDeskTests {
         #expect(chats[0].text == "Pushed it.")
         #expect(chats[1].asking == true && chats[1].text == "Done.\n\nShould I push it?")
         #expect(DeskChat.from(stop: "   ", session: "a", project: "P", at: 1) == nil)
-        // Older than 12 hours drops off; never more than `keep`.
+        // Older than three days drops off; never more than `keep`.
         chats = DeskChat.record(DeskChat(session: "c", project: "R", text: "hi", at: 300 + 13 * 3600), in: chats)
-        #expect(chats.map(\.session) == ["c"])
-        for i in 0..<10 { chats = DeskChat.record(DeskChat(session: "x\(i)", project: "R", text: "hi", at: 50000 + Double(i)), in: chats) }
+        #expect(chats.map(\.session) == ["c", "a", "b"])
+        chats = DeskChat.record(DeskChat(session: "d", project: "R", text: "hi", at: 300 + DeskChat.window + 1), in: chats)
+        #expect(chats.map(\.session) == ["d", "c"])
+        for i in 0..<(DeskChat.keep + 5) { chats = DeskChat.record(DeskChat(session: "x\(i)", project: "R", text: "hi", at: 50000 + Double(i)), in: chats) }
         #expect(chats.count == DeskChat.keep)
         // A note without `recent` (an older Mac or PC) still decodes.
         let old = try JSONDecoder().decode(DeskNote.self, from: Data(#"{"type":"desk","at":1,"asks":[],"queue":[],"jobs":[],"sessions":{},"listening":[]}"#.utf8))
@@ -169,5 +171,29 @@ struct RemoteDeskTests {
         let decoded = try JSONDecoder().decode(LiveClaude.self, from: try JSONSerialization.data(withJSONObject: live.json()))
         #expect(decoded == live)
         #expect(decoded.sessions[0].isJob)
+    }
+
+    @Test func pinsTakeLinksAndFitTheRelay() throws {
+        #expect(DeskPin.link("  https://claude.ai/artifact/abc123 \n")?.absoluteString == "https://claude.ai/artifact/abc123")
+        #expect(DeskPin.link("http://example.com") == nil)
+        #expect(DeskPin.link("not a link") == nil)
+        #expect(DeskPin.link("javascript:alert(1)") == nil)
+        #expect(DeskPin.title(for: URL(string: "https://claude.ai/artifact/abc")!) == "Artifact")
+        #expect(DeskPin.title(for: URL(string: "https://www.example.com/x")!) == "example.com")
+        // Ids are stable between launches, and differ by kind.
+        #expect(DeskPin.id(link: "https://a.b") == DeskPin.id(link: "https://a.b"))
+        #expect(DeskPin.id(folder: "/Users/x/Proj").hasPrefix("p-") && DeskPin.id(link: "https://a.b").hasPrefix("a-"))
+        var n = DeskNote(at: 1)
+        n.pins = (0..<30).map { DeskPin(id: "a\($0)", kind: .artifact, title: String(repeating: "t", count: 200), url: "https://claude.ai/artifact/\($0)", at: Double($0)) }
+        n.projects = (0..<12).map { DeskPin(id: "p\($0)", kind: .project, title: "Proj \($0)", at: Double($0)) }
+        let compact = n.fitted()
+        #expect(compact.pins?.count == 6 && compact.projects?.count == 3)
+        #expect(compact.pins!.allSatisfy { $0.title.count <= 40 })
+        let cloud = n.fitted(compact: false)
+        #expect(cloud.pins?.count == DeskPin.keep && cloud.projects?.count == DeskPin.offer)
+        #expect(!n.sameDesk(as: { var m = n; m.pins = []; return m }()))
+        // Older notes without pins still decode.
+        let old = try JSONDecoder().decode(DeskNote.self, from: Data(#"{"type":"desk","at":1,"asks":[],"queue":[],"jobs":[],"sessions":{},"listening":[]}"#.utf8))
+        #expect(old.pins == nil && old.projects == nil)
     }
 }

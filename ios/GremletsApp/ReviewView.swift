@@ -106,7 +106,7 @@ struct ReviewView: View {
 }
 
 /// One file's part of the diff, collapsed past 80 lines.
-private struct FileDiff: View {
+struct FileDiff: View {
     var path: String
     var lines: [Substring]
     var file: DeskReview.File?

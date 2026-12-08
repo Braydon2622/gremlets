@@ -27,6 +27,10 @@ public enum CloudBox {
 
     public enum Slot: String, CaseIterable, Sendable {
         case widget = "w", desk = "d", reviews = "v", pcDesk = "dp", pcReviews = "vp", phone = "p", watch = "pw"
+        /// A whole conversation the phone asked to read (DeskTranscript), written by the Mac.
+        case transcript = "t"
+        /// A picture shared from the phone (SharedImage), written by the phone for the Mac to save and hand to Claude.
+        case image = "i"
     }
 
     public static func name(_ slot: Slot, room: String) -> String { "\(slot.rawValue)-\(room)" }

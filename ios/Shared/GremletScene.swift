@@ -327,6 +327,8 @@ struct SmallScene: View {
 struct MediumScene: View {
     var state: SceneState
     var date: Date
+    /// Something Claude is waiting on, answered with a tap (the widget only).
+    var ask: LiveClaude.Item? = nil
     var body: some View {
         let sky = Scenery(date: date, weather: state.weather)
         let others = Array(state.sessions.filter { $0.id != state.top?.id || state.top == nil }.prefix(state.top == nil ? 2 : 1))
@@ -361,9 +363,21 @@ struct MediumScene: View {
                             .font(.subheadline.weight(.semibold)).foregroundStyle(sky.ink).legible(sky.isDark)
                     }
                     Spacer(minLength: 0)
+                    #if os(iOS)
+                    if let ask, let a = ask.ask {
+                        Text("\(ask.project): \(a.title)").font(.caption.weight(.semibold)).lineLimit(1)
+                            .foregroundStyle(sky.ink).legible(sky.isDark)
+                        AskButtons(item: ask, compact: true).frame(maxWidth: g.size.width * 0.7)
+                    } else {
+                        ForEach(Array(others.enumerated()), id: \.offset) { _, s in
+                            SessionRow(session: s, dark: true).frame(maxWidth: g.size.width * 0.62)
+                        }
+                    }
+                    #else
                     ForEach(Array(others.enumerated()), id: \.offset) { _, s in
                         SessionRow(session: s, dark: true).frame(maxWidth: g.size.width * 0.62)
                     }
+                    #endif
                 }
                 .padding(12)
             }
@@ -486,10 +500,16 @@ struct CircularScene: View {
 struct RectangularScene: View {
     var state: SceneState
     var pc: DeskNote? = nil
+    var ask: LiveClaude.Item? = nil
     var body: some View {
         let rows = state.missions(pc: pc).filter { $0.state != .done }
         VStack(alignment: .leading, spacing: 1) {
-            if let top = rows.first {
+            if let ask, let a = ask.ask {
+                // Claude is waiting: say on what, and answer it right here.
+                Text(ask.project).font(.system(size: 12, weight: .heavy)).lineLimit(1).widgetAccentable()
+                Text(a.title).font(.system(size: 12, weight: .semibold)).lineLimit(1).opacity(0.8)
+                AskButtons(item: ask, compact: true)
+            } else if let top = rows.first {
                 Label(top.state == .waiting ? "Needs you" : "Working",
                       systemImage: top.state == .waiting ? "exclamationmark.circle.fill" : "circle.dotted")
                     .font(.system(size: 12, weight: .semibold)).opacity(0.8)

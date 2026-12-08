@@ -49,6 +49,17 @@ TOOLS = [
         "inputSchema": {"type": "object", "properties": {"message": {"type": "string", "maxLength": 80}}, "required": ["message"]},
     },
     {
+        "name": "gremlets_pin",
+        "description": "Pin a page to the Home tab of the user's Gremlets iPhone app, where they can open it or start "
+                       "a new Claude session about it. Use when the user asks to pin something for their phone, for an "
+                       "artifact you just published that they'll come back to, or to copy their claude.ai pinned "
+                       "artifacts over. Takes an https link and a short title.",
+        "inputSchema": {"type": "object", "properties": {
+            "url": {"type": "string", "maxLength": 500},
+            "title": {"type": "string", "maxLength": 80},
+        }, "required": ["url"]},
+    },
+    {
         "name": "gremlets_status",
         "description": "What the Gremlets on the user's desktop are up to right now (who is out, what they're doing).",
         "inputSchema": {"type": "object", "properties": {}},
@@ -81,7 +92,7 @@ def handle(msg):
         p = msg.get("params", {})
         name, args = p.get("name", ""), p.get("arguments") or {}
         action = name.replace("gremlets_", "", 1)
-        if action not in ("say", "celebrate", "plan", "request_review", "status"):
+        if action not in ("say", "celebrate", "plan", "request_review", "status", "pin"):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
         params = {k: str(v) for k, v in args.items() if v is not None}
         out = call_app(action, params)

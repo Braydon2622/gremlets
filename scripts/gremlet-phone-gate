@@ -141,6 +141,7 @@ ask = {
     "session": d.get("session_id", "default"),
     "project": os.path.basename((d.get("cwd") or "").rstrip("/")) or "Claude",
     "pid": os.environ.get("GATE_PID", ""),
+    "origin": os.environ.get("GREMLETS_ORIGIN", "")[:40],
     "tool": tool,
 }
 if event == "PermissionRequest":

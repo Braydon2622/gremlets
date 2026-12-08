@@ -8,7 +8,7 @@ struct ScheduledSection: View {
     @State private var adding = false
 
     var body: some View {
-        if model.schedulesSupported, !model.pins.isEmpty || !model.schedules.isEmpty {
+        if model.schedulesSupported {
             VStack(alignment: .leading, spacing: 10) {
                 HStack {
                     Text("Scheduled").font(.headline)
@@ -17,6 +17,7 @@ struct ScheduledSection: View {
                         .accessibilityLabel("Schedule Claude")
                         .disabled(model.pins.isEmpty)
                 }
+                if !model.schedules.contains(where: { $0.pin == DeskPin.home && $0.title == Morning.title }) { MorningOffer() }
                 if model.schedules.isEmpty {
                     Text("Have Claude do something on its own, on time: run the tests every morning, tidy up on Fridays, write a summary every evening.")
                         .font(.subheadline).foregroundStyle(.secondary)

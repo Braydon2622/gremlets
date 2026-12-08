@@ -23,7 +23,11 @@ struct GiveClaudeATask: AppIntent {
 struct GremletsShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: GiveClaudeATask(),
-                    phrases: ["Give \(.applicationName) a task", "Tell Claude in \(.applicationName)", "Queue a task in \(.applicationName)"],
+                    phrases: ["Give \(.applicationName) a task", "Queue a task in \(.applicationName)"],
                     shortTitle: "Give Claude a Task", systemImageName: "text.bubble")
+        AppShortcut(intent: AskClaude(),
+                    phrases: ["Ask \(.applicationName)", "Ask Claude in \(.applicationName)", "Tell Claude in \(.applicationName)",
+                              "Ask \(.applicationName) about \(\.$project)", "Start Claude on \(\.$project) in \(.applicationName)"],
+                    shortTitle: "Ask Claude", systemImageName: "sparkles")
     }
 }

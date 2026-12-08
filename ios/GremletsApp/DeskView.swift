@@ -12,9 +12,11 @@ struct DeskSections: View {
 
     private var desk: some View {
         VStack(alignment: .leading, spacing: 20) {
+            if let b = model.desk?.brief, b.isToday(now: Date().timeIntervalSince1970) { TodayCard(brief: b) }
             RecentChats()
             PinnedSection()
             ScheduledSection()
+            NudgesSection()
             if let o = model.desk?.overnight { OvernightCard(report: o) }
             if !model.waitingAsks.isEmpty {
                 VStack(alignment: .leading, spacing: 10) {

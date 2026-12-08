@@ -60,6 +60,34 @@ TOOLS = [
         }, "required": ["url"]},
     },
     {
+        "name": "gremlets_brief",
+        "description": "Leave the user's daily briefing on their iPhone (a card on the Gremlets Home tab and an alert on "
+                       "the Lock Screen). Use for a morning briefing: after reading their calendar, email and notes, give a "
+                       "one-line headline for the day, their top 3 priorities, what to prepare, and what they could say no "
+                       "to or skip. One item per line in each list; keep items under 90 characters. Replaces today's briefing.",
+        "inputSchema": {"type": "object", "properties": {
+            "headline": {"type": "string", "maxLength": 120},
+            "top": {"type": "string", "description": "Top priorities, one per line (up to 3)."},
+            "prep": {"type": "string", "description": "What to prepare, one per line (up to 4)."},
+            "skip": {"type": "string", "description": "What to say no to or skip, one per line (up to 3)."},
+        }, "required": ["headline", "top"]},
+    },
+    {
+        "name": "gremlets_nudge",
+        "description": "Set a reminder on the user's iPhone for a time, or for when they arrive at or leave a place "
+                       "(\"when you get to a grocery store\", \"when you leave work\"). Use when they ask to be reminded, "
+                       "or for a follow-up they agreed to. Give a place OR a time. A place is a saved name (home, work), a "
+                       "kind of place (a grocery store, a pharmacy: the nearest ones count) or an address. Put a list or "
+                       "the details (a shopping list, the number to call) in detail.",
+        "inputSchema": {"type": "object", "properties": {
+            "text": {"type": "string", "maxLength": 120},
+            "detail": {"type": "string", "maxLength": 1500},
+            "when": {"type": "string", "description": "Local time: 2026-12-08T17:30, 17:30 (the next one) or tomorrow 9:00."},
+            "place": {"type": "string", "maxLength": 120},
+            "leaving": {"type": "boolean", "description": "With place: remind when leaving instead of arriving."},
+        }, "required": ["text"]},
+    },
+    {
         "name": "gremlets_status",
         "description": "What the Gremlets on the user's desktop are up to right now (who is out, what they're doing).",
         "inputSchema": {"type": "object", "properties": {}},
@@ -92,9 +120,9 @@ def handle(msg):
         p = msg.get("params", {})
         name, args = p.get("name", ""), p.get("arguments") or {}
         action = name.replace("gremlets_", "", 1)
-        if action not in ("say", "celebrate", "plan", "request_review", "status", "pin"):
+        if action not in ("say", "celebrate", "plan", "request_review", "status", "pin", "brief", "nudge"):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
-        params = {k: str(v) for k, v in args.items() if v is not None}
+        params = {k: str(v)[:1500] for k, v in args.items() if v is not None}
         out = call_app(action, params)
         ok = '"ok":true' in out.replace(" ", "")
         return {"jsonrpc": "2.0", "id": mid, "result": {"content": [{"type": "text", "text": out}], "isError": not ok}}

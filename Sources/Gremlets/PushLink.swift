@@ -203,9 +203,11 @@ final class PushLink {
         var aps: [String: Any] = ["alert": ["title": title, "body": body], "sound": "default", "thread-id": "claude",
                                   "interruption-level": urgent ? "time-sensitive" : "active"]
         if let c = category ?? (session != nil ? "CLAUDE" : nil) { aps["category"] = c }
+        // "wake": the app also wakes in the background to act on it (a new nudge sets its reminder up).
+        if extra["wake"] as? Bool == true { aps["content-available"] = 1 }
         var payload: [String: Any] = ["aps": aps]
         if let session { payload["session"] = session }
-        for (k, v) in extra { payload[k] = v }
+        for (k, v) in extra where k != "wake" { payload[k] = v }
         send(token: t, topic: Self.appID, type: "alert", priority: 10, payload: payload, collapse: collapse ?? session)
     }
 

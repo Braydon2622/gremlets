@@ -2564,6 +2564,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (400, #"{"ok":false,"error":"url must be an https link"}"#)
             }
             return (200, #"{"ok":true,"pinned":"\#(esc(p.title))"}"#)
+        case "brief":
+            // The morning briefing: one card on the phone (and an alert on its Lock Screen).
+            let b = DeskBrief(at: Date().timeIntervalSince1970, headline: Self.decoded(q["headline"] ?? ""),
+                              top: DeskBrief.items(q["top"].map(Self.decoded)), prep: DeskBrief.items(q["prep"].map(Self.decoded)),
+                              skip: DeskBrief.items(q["skip"].map(Self.decoded)))
+            guard !b.isEmpty else { return (400, #"{"ok":false,"error":"give a headline and at least one priority"}"#) }
+            desk.postBrief(b)
+            return (200, #"{"ok":true,"sent":\#(widget.isPaired ? "true" : "false")}"#)
+        case "nudge":
+            let now = Date().timeIntervalSince1970
+            guard let n = DeskNudge.make(id: "n-" + String(UInt64(now * 1000), radix: 36), text: Self.decoded(q["text"] ?? ""),
+                                         detail: q["detail"].map(Self.decoded), when: q["when"].map(Self.decoded),
+                                         place: q["place"].map(Self.decoded), leaving: q["leaving"] == "True" || q["leaving"] == "true",
+                                         now: now) else {
+                return (400, #"{"ok":false,"error":"give text, and a place or a future time (2026-12-08T17:30, 17:30, tomorrow 9:00)"}"#)
+            }
+            desk.addNudge(n)
+            return (200, #"{"ok":true,"reminder":\#(esc(n.line(now: now)))}"#)
         case "say":
             guard let w = worker, !text.isEmpty else { return (400, #"{"ok":false,"error":"nothing to say, or no Gremlets out"}"#) }
             overlay.showBubble(text, on: w.id, seconds: 6)

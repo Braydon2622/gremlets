@@ -62,6 +62,11 @@ final class DeskLink {
     let pins = PinShelf()
     /// Claude on a schedule (ClaudeSchedule.swift).
     let schedule = ClaudeSchedule()
+    /// The morning briefing and nudges Claude leaves for the phone (AssistantShelf.swift).
+    let assistant = AssistantShelf()
+    /// Sessions started from the phone (Siri's Ask Claude, Start): session key → the id the phone sent, so their
+    /// replies are tagged for it and always reach the phone.
+    private var origins: [String: String] = [:]
     private var usage: DeskUsage?
     private var loopGuard = LoopGuard()
     private var usageGuard = UsageGuard()
@@ -74,6 +79,7 @@ final class DeskLink {
         if let data = d.data(forKey: "desk.chats"), let c = try? JSONDecoder().decode([DeskChat].self, from: data) { chats = c }
         pins.onChange = { [weak self] in self?.changed() }
         schedule.onChange = { [weak self] in self?.changed() }
+        assistant.onChange = { [weak self] in self?.changed() }
         schedule.start = { [weak self] pin, message in self?.pins.start(pin, message: message) ?? false }
         schedule.ran = { [weak self] s, ok in
             guard let self else { return }
@@ -139,7 +145,13 @@ final class DeskLink {
         }
 
         // Every reply Claude finishes goes on the phone's Recent chats.
-        if event == "Stop", let c = DeskChat.from(stop: j["message"] as? String ?? "", session: short, project: project, at: now) {
+        if let o = (j["origin"] as? String).map({ String($0.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(40)) }), !o.isEmpty {
+            origins[key] = o
+            if origins.count > 40 { origins = Dictionary(uniqueKeysWithValues: origins.suffix(20).map { ($0.key, $0.value) }) }
+        }
+        let origin = origins[key]
+        if event == "Stop", var c = DeskChat.from(stop: j["message"] as? String ?? "", session: short, project: project, at: now) {
+            c.origin = origin
             chats = DeskChat.record(c, in: chats)
             if let data = try? JSONEncoder().encode(chats) { d.set(data, forKey: "desk.chats") }
             changed(quietly: true)
@@ -163,6 +175,8 @@ final class DeskLink {
             open[id] = Open(ask: DeskAsk(id: id, session: short, project: project, kind: .question, title: "Claude is done",
                                          detail: message.isEmpty ? nil : DeskText.message(message), at: now),
                             key: key, event: event, hooked: true, polled: now, quiet: true)
+            // You asked from the phone (Siri): the answer goes there even though you're at the Mac.
+            if origin != nil { sendAlert("\(project): Claude answered", answerBody(message), "REPLY", false, ["ask": id, "session": short], short) }
             changed()
             return (200, json(["id": id, "wait": 12 * 3600]))
         }
@@ -200,7 +214,9 @@ final class DeskLink {
                                   detail: message.isEmpty ? nil : DeskText.message(message), at: now),
                      key: key, event: event, hooked: true, polled: now)
             wait = 12 * 3600
-            if asking || doneAlerts() {
+            if origin != nil && !asking {
+                sendAlert("\(project): Claude answered", answerBody(message), o.ask.category, false, ["ask": id, "session": short], short)
+            } else if asking || doneAlerts() {
                 let body = showDetails() && !question.isEmpty ? question : (asking ? "Claude has a question. Reply here and it carries on." : "Reply here to give it the next step.")
                 sendAlert("\(project): \(o.ask.title)", body, o.ask.category, asking, ["ask": id, "session": short], short)
             }
@@ -277,13 +293,18 @@ final class DeskLink {
             if let id = n.ask { pins.unpin(id); schedule.forget(pin: id) }
             return
         case "schedule":
-            guard let id = n.ask, let text = n.text, let when = n.when,
-                  let pin = pins.pins.first(where: { $0.id == id }) else { return }
+            // A pin, or "home" (a new chat in your home folder, like the morning briefing).
+            guard let id = n.ask, let text = n.text, let when = n.when else { return }
+            let title = id == PinShelf.home ? (n.title.flatMap { SpeechText.clean($0) } ?? "A new chat") : pins.pins.first { $0.id == id }?.title
+            guard let title else { return }
             DispatchQueue.main.async {
-                if let s = self.schedule.add(pin: id, title: pin.title, message: text, when: when) {
-                    self.say("Scheduled: \(s.when()) on \(pin.title)")
+                if let s = self.schedule.add(pin: id, title: String(title.prefix(80)), message: text, when: when) {
+                    self.say("Scheduled: \(s.when()) on \(title)")
                 }
             }
+            return
+        case "unnudge":
+            if let id = n.ask { DispatchQueue.main.async { self.assistant.remove(id) } }
             return
         case "unschedule":
             if let id = n.ask { DispatchQueue.main.async { self.schedule.remove(id) } }
@@ -306,7 +327,8 @@ final class DeskLink {
                 return
             }
             DispatchQueue.main.async {
-                let ok = self.pins.start(id, message: text)
+                let origin = n.session.map { String($0.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(40)) }
+                let ok = self.pins.start(id, message: text, origin: origin)
                 let name = id == PinShelf.home ? "your Mac" : self.pins.pins.first { $0.id == id }?.title ?? "that project"
                 self.say(ok ? "Starting Claude on \(name) from your iPhone" : "Couldn't start Claude on \(name)")
                 if !ok, self.phoneReady() {
@@ -343,6 +365,31 @@ final class DeskLink {
             }
         }
         changed()
+    }
+
+    /// Claude's reply as an alert body (only when the Mac shows details on the Lock Screen).
+    private func answerBody(_ message: String) -> String {
+        let m = DeskText.message(message)
+        return showDetails() && !m.isEmpty ? DeskText.clip(m, 300) : "Tap to read it, or reply here to keep going."
+    }
+
+    // MARK: The briefing and nudges (from Claude, through the MCP tools)
+
+    func postBrief(_ b: DeskBrief) {
+        assistant.setBrief(b)
+        say(b.headline.isEmpty ? "Your day is ready on your iPhone" : b.headline)
+        guard phoneReady() else { return }
+        sendAlert(b.headline.isEmpty ? "Your day" : b.headline, showDetails() ? b.alertBody : "Your briefing is ready. Open Gremlets to see it.",
+                  "MORNING", false, ["brief": true], "brief")
+    }
+
+    func addNudge(_ n: DeskNudge) {
+        assistant.add(n)
+        say("I'll remind you: \(DeskText.clip(n.text, 50))")
+        guard phoneReady() else { return }
+        // "wake" also wakes the app in the background, so it sets the reminder up right away.
+        sendAlert("Reminder set", "\(n.line(now: Date().timeIntervalSince1970)): \(showDetails() ? n.text : "open Gremlets to see it")",
+                  "NUDGESET", false, ["nudge": n.id, "wake": true], "nudge-\(n.id)")
     }
 
     /// Lines for the evening summary: scheduled runs today, and how much usage is left.
@@ -585,6 +632,7 @@ final class DeskLink {
 
     func tick() {
         let now = Date().timeIntervalSince1970
+        assistant.prune(now: now)
         // Back at the Mac: everything still open goes back to the terminal.
         if !open.isEmpty, SystemSignals.idleSeconds() < 2 {
             var any = false
@@ -658,6 +706,8 @@ final class DeskLink {
         n.pins = pins.pins
         n.projects = pins.offers
         n.schedules = schedule.all
+        n.brief = assistant.currentBrief(now: now)
+        n.nudges = assistant.nudges
         n.machine = "mac"
         n.via = CloudRelay.shared.ready ? "cloud" : "ntfy"
         return n.fitted(compact: !CloudRelay.shared.ready)

@@ -85,3 +85,57 @@ struct AssistantTests {
         #expect(WidgetPairing(room: "otherroom123", secret: "abcdefghijkmnpqrstuvwxyz23").openImage(Data(sealed.utf8)) == nil)
     }
 }
+
+@Suite struct BriefAndNudgeTests {
+    private func eq<T: Equatable>(_ a: T, _ b: T) -> Bool { a == b }
+    private var cal: Calendar { var c = Calendar(identifier: .gregorian); c.timeZone = TimeZone(identifier: "UTC")!; return c }
+    // 2026-12-07 10:00 UTC (a Monday)
+    private let now: Double = 1_796_637_600
+
+    @Test func testBriefItemsAndLimits() {
+        #expect(eq(DeskBrief.items("1. Ship it\n2) Reply to Sam\n- Lunch\n\n• Gym"), ["Ship it", "Reply to Sam", "Lunch", "Gym"]))
+        #expect(eq(DeskBrief.items("A | B | C"), ["A", "B", "C"]))
+        let b = DeskBrief(at: now, headline: "Big day", top: ["a", "b", "c", "d"], prep: [], skip: ["x"])
+        #expect(eq(b.top.count, 3))
+        #expect(eq(b.alertBody, "1. a\n2. b\n3. c"))
+        #expect(b.isToday(now: now + 3600, calendar: cal))
+        #expect(!(b.isToday(now: now + 86400, calendar: cal)))
+        var n = DeskNote(at: now); n.brief = b
+        let back = try! JSONDecoder().decode(DeskNote.self, from: JSONEncoder().encode(n.fitted(compact: true)))
+        #expect(eq(back.brief?.headline, "Big day"))
+    }
+
+    @Test func testNudgeTimes() {
+        #expect(eq(DeskNudge.time("17:30", now: now, calendar: cal), now + 7.5 * 3600))
+        #expect(eq(DeskNudge.time("9:00", now: now, calendar: cal), now + 23 * 3600))        // already past today: tomorrow
+        #expect(eq(DeskNudge.time("tomorrow 11:00", now: now, calendar: cal), now + 25 * 3600))
+        #expect(eq(DeskNudge.time("5:30pm", now: now, calendar: cal), now + 7.5 * 3600))
+        #expect(eq(DeskNudge.time("2026-12-08T09:15", now: now, calendar: cal), now + 23.25 * 3600))
+        #expect(eq(DeskNudge.time("2026-12-08T09:15:00Z", now: now, calendar: cal), now + 23.25 * 3600))
+        #expect((DeskNudge.time("soon", now: now, calendar: cal)) == nil)
+        #expect((DeskNudge.time("25:00", now: now, calendar: cal)) == nil)
+    }
+
+    @Test func testMakingNudges() {
+        let shop = DeskNudge.make(id: "n1", text: "Buy eggs", detail: "eggs\nmilk", when: nil, place: "a grocery store", leaving: false, now: now)
+        #expect(eq(shop?.trigger, .arrive))
+        #expect(eq(shop?.line(now: now, calendar: cal), "When you get to a grocery store"))
+        let call = DeskNudge.make(id: "n2", text: "Call Mom", detail: nil, when: nil, place: "work", leaving: true, now: now)
+        #expect(eq(call?.line(now: now, calendar: cal), "When you leave work"))
+        let later = DeskNudge.make(id: "n3", text: "Stretch", detail: nil, when: "17:30", place: nil, leaving: false, now: now, calendar: cal)
+        #expect(eq(later?.line(now: now, calendar: cal), "Today at 17:30"))
+        #expect((DeskNudge.make(id: "n4", text: "Past", detail: nil, when: "2026-12-01T09:00", place: nil, leaving: false, now: now, calendar: cal)) == nil)
+        #expect((DeskNudge.make(id: "n5", text: "", detail: nil, when: "17:30", place: nil, leaving: false, now: now)) == nil)
+        #expect((DeskNudge.make(id: "n6", text: "No when", detail: nil, when: nil, place: nil, leaving: false, now: now)) == nil)
+        #expect(later!.stale(now: now + 2 * 86400))
+        #expect(!(shop!.stale(now: now + 30 * 86400)))
+    }
+
+    @Test func testChatOriginRoundTrips() {
+        var c = DeskChat(session: "s1", project: "Home", text: "Done", at: now)
+        c.origin = "siri-abc"
+        var n = DeskNote(at: now); n.recent = [c]
+        let back = try! JSONDecoder().decode(DeskNote.self, from: JSONEncoder().encode(n.fitted(compact: false)))
+        #expect(eq(back.recent?.first?.origin, "siri-abc"))
+    }
+}

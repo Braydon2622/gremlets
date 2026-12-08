@@ -55,6 +55,15 @@ enum Demo {
         d.schedules = [tests,
                        DeskSchedule(id: "demo-s-week", pin: "demo-p-site", title: "Website",
                                     message: "Write a short summary of what changed this week.", hour: 17, minute: 30, days: [6], created: now - 86400)]
+        d.brief = DeskBrief(at: now - 2 * 3600, headline: "A busy morning, then a clear afternoon for the Weather App launch",
+                            top: ["Ship the Weather App update before the 2 PM review", "Reply to Sam about the contract (due today)",
+                                  "30 minutes on the website copy"],
+                            prep: ["Read the review notes Priya sent last night", "Bring the laptop charger to the 10:00 offsite"],
+                            skip: ["The optional 4 PM all-hands: the recording goes out tomorrow"])
+        d.nudges = [DeskNudge(id: "demo-n-shop", text: "Pick up what's on the list", detail: "Eggs\nSpinach\nOat milk\nCoffee beans\nLemons",
+                              trigger: .arrive, place: "a grocery store", created: now - 3600),
+                    DeskNudge(id: "demo-n-mom", text: "Call Mom: you said you would this week", trigger: .leave, place: "work", created: now - 86400),
+                    DeskNudge(id: "demo-n-pr", text: "Check the Weather App review comments", trigger: .time, at: now + 3 * 3600, created: now - 600)]
         var job = DeskJob(id: "demo-j1", name: "npm run build", state: .running, started: now - 140)
         job.pct = 64; job.tail = "Compiling 48 of 75 files…"
         d.jobs = [job]

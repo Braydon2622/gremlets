@@ -17,6 +17,8 @@
 	<true/>
 	<key>UIBackgroundModes</key>
 	<array><string>remote-notification</string></array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Gremlets reminds you when you arrive at or leave a place, like "when you get to the grocery store". Your location stays on your iPhone.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

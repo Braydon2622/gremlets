@@ -69,6 +69,7 @@ enum WidgetStore {
             f.desk = [cloudDesk, ntfyDesk].compactMap { $0 }.max { $0.at < $1.at }
             f.pcDesk = p.openDesk(c?[p.cloudName(.pcDesk)]).flatMap { Date().timeIntervalSince1970 - $0.at < 24 * 3600 ? $0 : nil }
             if let v = f.desk?.via { defaults.set(v, forKey: "mac.via") }
+            if let pins = f.desk?.pins, let data = try? JSONEncoder().encode(pins) { defaults.set(data, forKey: "mac.pins") }
         }
         return f
     }
@@ -78,6 +79,9 @@ enum WidgetStore {
 
     /// How the Mac hears the phone: "cloud" or "ntfy" (from its latest desk note), nil before the app has seen one.
     static var macVia: String? { defaults.string(forKey: "mac.via") }
+
+    /// What's pinned on the Mac, as of the last desk note (for Siri's "Ask Gremlets about …").
+    static var pins: [DeskPin] { defaults.data(forKey: "mac.pins").flatMap { try? JSONDecoder().decode([DeskPin].self, from: $0) } ?? [] }
 
     /// A computer's change reviews (diffs), from CloudKit.
     static func fetchReviews(pc: Bool) async -> DeskReviews? {

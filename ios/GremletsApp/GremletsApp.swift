@@ -40,6 +40,15 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         Task { await PhoneSender.update(device: hex) }
     }
 
+    /// A push that wakes the app (the Mac set a reminder): fetch it and set it up on the phone right away.
+    nonisolated func application(_ application: UIApplication, didReceiveRemoteNotification info: [AnyHashable: Any]) async -> UIBackgroundFetchResult {
+        guard info["nudge"] != nil else { return .noData }
+        let f = await WidgetStore.fetchAll()
+        guard let d = f.desk else { return .failed }
+        await NudgeKeeper.shared.take(mac: d.nudges ?? [])
+        return .newData
+    }
+
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
         NSLog("Gremlets: no push token: %@", error.localizedDescription)
     }
@@ -57,6 +66,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
         switch response.actionIdentifier {
         case "show":
             if let session { await PhoneSender.send(action: "show", session: session, to: to) }
+        case "nudgedone":
+            if let id = info["nudge"] as? String { await NudgeKeeper.shared.done(id) }
         case "allow", "always", "deny", "stop", "keep", "commit", "discard":
             guard let ask else { return }
             await PhoneSender.send(action: response.actionIdentifier, session: session, ask: ask, to: to)
@@ -106,6 +117,9 @@ enum DeskAlerts {
             UNNotificationCategory(identifier: "MORNING", actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: "USAGE", actions: [], intentIdentifiers: []),
             UNNotificationCategory(identifier: "RECAP", actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "NUDGESET", actions: [], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "NUDGE", actions: [UNNotificationAction(identifier: "nudgedone", title: "Done", options: [])],
+                                   intentIdentifiers: []),
         ]
     }
 }
@@ -171,6 +185,7 @@ final class PhoneModel: ObservableObject {
         demo = true
         snapshot = Demo.snapshot()
         desk = Demo.desk()
+        NudgeKeeper.shared.demo(desk?.nudges ?? [])
         pcDesk = Demo.pcDesk()
         answered = []
         message = nil
@@ -180,6 +195,7 @@ final class PhoneModel: ObservableObject {
         demo = false
         snapshot = WidgetStore.lastSnapshot
         desk = nil; pcDesk = nil; answered = []
+        NudgeKeeper.shared.endDemo()
         message = nil
     }
 
@@ -394,7 +410,8 @@ final class PhoneModel: ObservableObject {
                              hour: hour, minute: minute, days: days, created: Date().timeIntervalSince1970)
         if demo { desk?.schedules = [s] + (desk?.schedules ?? []); message = "Scheduled: \(s.when()) on \(p.title)."; return }
         Task {
-            let ok = await PhoneSender.send(action: "schedule", ask: p.id, text: t, when: DeskSchedule.format(hour: hour, minute: minute, days: days))
+            let ok = await PhoneSender.send(action: "schedule", ask: p.id, text: t, title: p.id == DeskPin.home ? p.title : nil,
+                                            when: DeskSchedule.format(hour: hour, minute: minute, days: days))
             message = ok ? "Scheduled: \(s.when()) on \(p.title). Your Mac runs it (it needs to be awake)." : "Couldn't reach your Mac. Check the internet connection."
             if ok { try? await Task.sleep(for: .seconds(4)); await refreshDesk() }
         }
@@ -448,7 +465,9 @@ final class PhoneModel: ObservableObject {
 
     private func take(_ f: WidgetStore.Fetched) {
         if let d = f.desk {
+            if d.pins != desk?.pins { GremletsShortcuts.updateAppShortcutParameters() }
             desk = d
+            Task { await NudgeKeeper.shared.take(mac: d.nudges ?? []) }
             // The Mac has caught up with what was pinned or unpinned here.
             unscheduled = unscheduled.intersection(Set((d.schedules ?? []).map(\.id)))
             let onMac = Set((d.pins ?? []).map(\.id))

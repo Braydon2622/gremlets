@@ -108,7 +108,7 @@ final class PinShelf {
 
     /// Opens a new Terminal window running Claude Code in `folder` with `prompt`. Returns whether it launched.
     @discardableResult
-    func start(_ id: String, message: String) -> Bool {
+    func start(_ id: String, message: String, origin: String? = nil) -> Bool {
         guard let (folder, prompt) = plan(start: id, message: message) else { return false }
         let dir = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Gremlets/Start")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -119,7 +119,7 @@ final class PinShelf {
             }
         }
         let file = dir.appendingPathComponent("claude-\(Int(Date().timeIntervalSince1970)).command")
-        let script = PinShelf.launcher(folder: folder, prompt: prompt)
+        let script = PinShelf.launcher(folder: folder, prompt: prompt, origin: origin)
         guard (try? script.write(to: file, atomically: true, encoding: .utf8)) != nil else { return false }
         try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: file.path)
         guard let terminal = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Terminal") else { return false }
@@ -129,11 +129,13 @@ final class PinShelf {
     }
 
     /// The Terminal script: a login shell (so `claude` is on the PATH), in the folder, with the prompt single-quoted.
-    static func launcher(folder: String, prompt: String) -> String {
-        """
+    static func launcher(folder: String, prompt: String, origin: String? = nil) -> String {
+        // The hooks pass GREMLETS_ORIGIN on, so the reply finds its way back to whoever asked (Siri, on the phone).
+        let tag = origin.map { $0.filter { $0.isLetter || $0.isNumber || $0 == "-" } }.flatMap { $0.isEmpty ? nil : "export GREMLETS_ORIGIN=\($0)\n" } ?? ""
+        return """
         #!/bin/zsh -l
         # Started from the Gremlets app on your iPhone.
-        cd \(quote(folder)) || exit 1
+        \(tag)cd \(quote(folder)) || exit 1
         clear
         exec claude \(quote(prompt))
 

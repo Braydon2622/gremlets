@@ -182,6 +182,8 @@ public struct DeskChat: Codable, Equatable, Sendable {
     public var at: Double
     /// That reply ends with a question.
     public var asking: Bool?
+    /// Set when the session was started from the phone (Siri's Ask Claude): the id it sent, so it can find the reply.
+    public var origin: String?
 
     /// How many chats a note carries, how far back, and how much of each reply.
     public static let keep = 24
@@ -274,6 +276,9 @@ public struct DeskNote: Codable, Equatable, Sendable {
     public var projects: [DeskPin]?
     /// Claude on a schedule (DeskSchedule.swift), nil from older computers.
     public var schedules: [DeskSchedule]?
+    /// Today's briefing and the nudges Claude left (DeskAssistant.swift), nil from older computers.
+    public var brief: DeskBrief?
+    public var nudges: [DeskNudge]?
 
     public init(at: Double) { self.at = at }
 
@@ -282,7 +287,7 @@ public struct DeskNote: Codable, Equatable, Sendable {
     public func sameDesk(as o: DeskNote) -> Bool {
         asks == o.asks && queue == o.queue && jobs == o.jobs && overnight == o.overnight && usage == o.usage
             && sessions == o.sessions && listening == o.listening && machine == o.machine && via == o.via && recent == o.recent
-            && pins == o.pins && projects == o.projects && schedules == o.schedules
+            && pins == o.pins && projects == o.projects && schedules == o.schedules && brief == o.brief && nudges == o.nudges
     }
 
     /// Trims to fit a note: fewer asks and jobs, shorter details. `compact` is for ntfy's 4 KB messages; through
@@ -313,6 +318,8 @@ public struct DeskNote: Codable, Equatable, Sendable {
         n.projects = projects.map { Array($0.prefix(compact ? 3 : DeskPin.offer)).map(fit) }
         n.schedules = schedules.map { Array($0.prefix(compact ? 4 : DeskSchedule.keep)).map { var s = $0
             s.message = DeskText.clip(s.message, compact ? 60 : 400); s.title = DeskText.clip(s.title, compact ? 40 : 80); return s } }
+        n.brief = brief?.fitted(compact: compact)
+        n.nudges = nudges.map { Array($0.prefix(compact ? 4 : DeskNudge.keep)).map { $0.fitted(compact: compact) } }
         return n
     }
 

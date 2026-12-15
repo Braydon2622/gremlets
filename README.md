@@ -1,5 +1,7 @@
 # Gremlets
 
+![Gremlets walking along a strip of moss](docs/images/parade.gif)
+
 Little pixel creatures that live on your Mac desktop and grow a world with your real work.
 
 While you write, code, draw, study, make music or build things in the apps you choose, your Gremlets work beside
@@ -10,6 +12,8 @@ lose, no plants that die while you're away, no guilt.
 Sixty eight one-of-a-kind Gremlets (gentle animals, a few bugs, a tiny dragon, friendly mythical beasts, nature
 spirits, old machines that nature reclaimed, and the Version One and Version Two families). They walk along the
 Dock, hop onto your windows, ride along when you drag one, nap in piles, play tag and throw dance parties.
+
+![All 68 Gremlets](docs/images/lineup.png)
 
 ## The Workshop
 
@@ -25,6 +29,8 @@ Dock, hop onto your windows, ride along when you drag one, nap in piles, play ta
   grove (its plants level up and the Gremlets earn a dig in the mine, where gems pay the travelling merchant for
   lamp posts, a well, a windmill and more for the village).
 
+<img src="docs/images/home.png" width="320" align="right" alt="The Gremlets Home window">
+
 **Home** (menu bar → *Open Gremlets Home…*, ⌘H in the menu, or `gremlet open-home`) is the whole app in one window:
 today, your Gremlets (add, send home, how close you are), focus, the grove and garden, and the settings. The menu bar
 itself only keeps the quick things: Home, the Workshop, the focus timer, pause, hide and quit.
@@ -32,12 +38,17 @@ itself only keeps the quick things: Home, the Workshop, the focus timer, pause, 
 Menu bar → **Workshop** (⌘W in the menu) opens the window: today's minutes per craft, the dream and its steps, the
 apps that count, the daily goal and the rest timer.
 
+<br clear="right">
+
 ## Their world
 
 - **Moss and grass they look after.** Moss carpets your window tops and creeps along the bottom of the screen from
   both corners. It dries out unless the Gremlets water it, so they do: they water the grass, mow it, trim it when it
   gets thick, plant tufts and climb down hanging strands to snip them. Daisies, mushrooms, berries and dandelions
   come up in it; fireflies drift over it at night.
+
+![The toadstool cottage and the garden shed, by day and by night](docs/images/homes.png)
+
 - **A home in the corner.** A toadstool cottage with a porch, a mailbox, a vegetable patch and a tiny honey skep for
   the bees, or a house hanging under the notch. It grows as the days add up.
 - **Seasons and weather.** Petals in spring, leaves in autumn, snow on the trees and roofs in winter (every tree keeps
@@ -49,6 +60,8 @@ apps that count, the daily goal and the rest timer.
 - **Optional: Claude Code.** If you use Claude Code, each project grows a bonsai on its terminal (a branch per session,
   a leaf per edit, a flower per finished task) and a Gremlet tends a garden beside it while Claude works. Setup is in
   `scripts/gremlet-claude-hook`. Without it, everything else still runs on your own work.
+
+  ![A project's bonsai growing session by session, through the seasons](docs/images/bonsai.png)
 
 ## Keeping track
 
@@ -124,20 +137,18 @@ Sources/
     Overlay.swift       click-through panels, CALayer rendering, per-pixel hit testing
     Journal.swift, Scrapbook.swift, Wrapped.swift   the Journal and the monthly poster
   spritegen/          part-based pixel-art generator for the built-in species
-archive/              moved out of the app, not built (see below)
 ```
 
-Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). The product direction: [docs/plans/PRODUCT.md](docs/plans/PRODUCT.md).
+Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the features were chosen: [docs/plans/FEATURE-REVIEW.md](docs/plans/FEATURE-REVIEW.md).
 
 **Personal build only.** The Back Office and the launch quest list compile only without `PUBLIC_BUILD`, and so do the
 test routes that trigger the ambient extras (kite, stairs, cart, chest, expedition, ferry). `scripts/bundle.sh
 --public` builds without them and refuses to finish if a private name is left in the app.
 
-**The archive.** Features that don't fit a companion that grows with your work were moved, not deleted
-([docs/plans/FEATURE-REVIEW.md](docs/plans/FEATURE-REVIEW.md)):
-`archive/B-while-your-ai-works/` (the Quick Bar, hand-offs, Sidekick, the iPhone app and remote, widgets, the Windows
-helper, chat with a Gremlet) for a separate product, and `archive/cut/` (NFT unlocks and contracts, the web habitat
-and Terrarium, screen linking, screen text reading, share cards).
+**What was cut.** In December 2026 Gremlets was narrowed to one idea, a companion that grows with your own work
+([docs/plans/FEATURE-REVIEW.md](docs/plans/FEATURE-REVIEW.md)). The iPhone and Watch apps, widgets, the Windows helper,
+the web habitat, NFT unlocks and the AI hand-off tools were taken out of this repository; they are still in its git
+history before that change.
 
 ## Performance
 

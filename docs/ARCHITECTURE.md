@@ -131,28 +131,6 @@ forward/reverse/pingpong). It also builds alpha masks per frame for hit testing.
 app bundle (or the repo's `Species/` in dev), and user art in `~/Library/Application Support/Gremlets/Species`
 overrides them by id.
 
-## Ownership (wallet-verified unlocks)
-
-```
-menu "Connect Wallet…" ─► browser opens http://127.0.0.1:47920/connect (nonce baked into the page)
-   page: eth_requestAccounts ─► personal_sign(message with nonce)          (free, no transaction)
-   page ─► POST /wallet/proof?address&signature&nonce   (X-Gremlets header, same origin)
-app:  eth_chainId == 84532?  ─► eth_call ecrecover precompile (0x…01) with EIP-191 hash ‖ v ‖ r ‖ s
-      signer == claimed?     ─► batched eth_call ownerOf(1…50) on the Gremlets contract
-      store {address, ownedTokenIDs, checkedAt}  ─► Access recomputes owned / demo per species
-```
-
-- **Why the precompile:** recovering a secp256k1 public key needs big-integer elliptic-curve math. The node
-  already has to be trusted for `ownerOf`, so asking it for `ecrecover` adds no new trust and keeps all
-  EC code out of the app. Hashing (Keccak-256 + EIP-191) runs locally, so the node only sees a hash and a signature.
-- **Access rules** live in `GremletsCore/Ownership.swift` as pure value types (`Access`, `DemoPolicy`) and are
-  unit tested with an injected clock. Kinds: `owned`, `custom` (species outside the collection), `demo`, and
-  `unlocked` (no deployment configured yet). The demo session starts with the first demo Gremlet, ends quietly if
-  you send them all home, and otherwise fires once so the app can play the goodbye wave and remove them.
-- **Local server hardening:** loopback only. A `Host` allow-list blocks DNS rebinding. State-changing routes need
-  a custom header, which forces a CORS preflight that is never approved. The page is served with
-  `default-src 'none'` CSP and `frame-ancestors 'none'`.
-
 ## Presence (calls, away, power)
 
 Once a second the app samples four cheap facts and hands them to `PresenceTracker` (pure, unit tested):
@@ -200,13 +178,6 @@ Everything the Gremlets build lives in the engine as plain data and becomes surf
   (`validateChests/Flags/Zips`) and go when the window goes. A zipline ride reuses the `.float` activity (the dangling
   pose) with its own integrator, `updateZip`. `SpectacleRenderer.showRoute` draws the plan for a few seconds when a
   run starts.
-- **The doorway** (`World.door`, `ScreenBridge.swift`): the Mac can join the web habitat's "screen bridge" room
-  (`web/js/bridge.js`: a random room code, tiny `walk`/`hello` notes through the ntfy.sh relay). While the other screen
-  is open the main floor runs `doorDepth` past the linked edge and `horizontalLimits` lets a Gremlet that has decided to
-  go through (`doorDecision`: a 30% choice near the edge, never while busy) walk out; `creaturesPastDoor` hands it to
-  the app, which sends its species, height, speed and whether it was airborne, and removes it. `arriveThroughDoor`
-  spawns one coming the other way just outside the edge, walking in or mid-air. The web side needed no changes: it
-  already speaks this protocol between two browser screens.
 - **Bonsai** (`Bonsai.swift`): one `Bonsai` record per project, grown by `ClaudeBuddy` events. `BonsaiGeometry.layout`
   is a pure function of the record (seeded by an FNV-1a hash of the project name), so the same work always grows the
   same tree and the app, the postcard, the journal and the web port all draw it identically. `rebuildAttached()`
@@ -221,12 +192,11 @@ Everything the Gremlets build lives in the engine as plain data and becomes surf
   the job's seed, and the leaves follow the month.
 - **Events** (`ClaudeBuddy` → `World.claudeTool`, `bonsaiGrow`, `feedGrove` …): the Claude Code hook sends only event
   names, the project folder's name and a tool name. Nothing about files, prompts or output ever reaches the app.
-- **Session log and cards** (`SessionRecap.swift`, `TreeCard.swift`, `Forest.swift`, `Wrapped.swift`, `Snapshot.swift`,
-  `TimeLapse.swift`): `SessionLog` keeps each Claude session minute by minute (edits, other tools, failures, tasks, test
-  runs, helpers) and the last thirty after they end (`sessions.v1`); `DayLog` keeps per-day totals and edits per project
-  (`daylog.v1`). The cards are plain Core Graphics drawings over `BonsaiArt` images, so a tree looks the same on the
-  desktop, in a recap, on the forest hillside and in the month poster. `MenuTreeIcon` redraws the live tree at 18 points
-  for the menu bar while a session runs.
+- **Session log and the month poster** (`SessionLog.swift`, `Wrapped.swift`): `SessionLog` keeps each Claude session
+  minute by minute (edits, other tools, failures, tasks, test runs, helpers) and the last thirty after they end
+  (`sessions.v1`); `DayLog` keeps per-day totals and edits per project (`daylog.v1`). The poster is a plain Core
+  Graphics drawing over `BonsaiArt` images, so a tree looks the same on the desktop and in the poster. `MenuTreeIcon`
+  redraws the live tree at 18 points for the menu bar while a session runs.
 - **Kites** (`Kite.swift`): a point mass on a string (wind, a little gravity, a length that pays out and reels in). The
   flyer stands on a floor; friends within reach turn to look. `SpectacleRenderer.renderKite` draws the kite rotated along
   the string and the string as a sagging quadratic curve. The brain offers a kite only after a few minutes of life, by

@@ -89,7 +89,7 @@ enum WrappedPoster {
         var m = Month(year: c.year ?? 2026, month: c.month ?? 11)
         var seed: UInt64 = 0xA5A5_1234_5678_9ABC
         func next() -> Double { seed = seed &* 6364136223846793005 &+ 1442695040888963407; return Double(seed >> 11) / Double(1 << 53) }
-        let names = ["DesktopPets", "SalesCheatCodeLive", "PhotoToPart"]
+        let names = ["Gremlets", "Garden Journal", "Tiny Synth"]
         for d in 1...m.dayCount {
             let wd = Calendar.current.component(.weekday, from: Calendar.current.date(byAdding: .day, value: d - 1, to: m.firstDay) ?? m.firstDay)
             let weekend = wd == 1 || wd == 7

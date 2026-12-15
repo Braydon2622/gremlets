@@ -1,5 +1,8 @@
 # Feature review, 2026-12-14
 
+> The `archive/` folders named below were kept on the author's Mac and are not in this repository; the cut code is
+> in git history before the Workshop commit.
+
 Judged against the chosen direction: **a companion that grows with your own real work** (any craft, counts only, rest
 breaks, no punishment, paid once). Nothing has been deleted yet; this is the proposal.
 

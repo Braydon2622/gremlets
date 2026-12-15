@@ -205,9 +205,9 @@ enum ArtPreview {
             ctxPorch.draw(img, in: CGRect(x: 1100 + i * 90, y: 650, width: img.width * 8, height: img.height * 8))
         }
         let now = Date().timeIntervalSince1970
-        let cards = [Postcard(project: "PhotoToPart", text: "12 min · 9 edits · tests passing", at: now - 5 * 3600, read: true),
+        let cards = [Postcard(project: "Tiny Synth", text: "12 min · 9 edits · tests passing", at: now - 5 * 3600, read: true),
                      Postcard(project: "Gremlets", text: "48 min · 31 edits · 3 tasks done · tests passing · 2 helpers", at: now - 40 * 60),
-                     Postcard(project: "SalesCheatCodeLive", text: "6 min · 14 looks around", at: now - 60)]
+                     Postcard(project: "Garden Journal", text: "6 min · 14 looks around", at: now - 60)]
         if let card = PorchArt.postcards(cards, now: now, scale: 2) { ctxPorch.draw(card, in: CGRect(x: 840, y: 40, width: card.width, height: card.height)) }
         write(ctxPorch.makeImage()!, dir.appendingPathComponent("porch.png"))
         let ctxZ = CGContext(data: nil, width: 1240, height: 400, bitsPerComponent: 8, bytesPerRow: 0,

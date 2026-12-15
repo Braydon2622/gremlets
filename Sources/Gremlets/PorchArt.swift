@@ -120,16 +120,14 @@ enum PorchArt {
         "ddddddd",
     ], ["f": 0xFFC845, "c": 0xF6EFDF, "P": 0xFF8FB1, "p": 0xFFB6D9, "w": 0xF2E6D0, "d": 0xB8C2CC]))
 
-    /// The beehive (5 × 7 px): a little straw skep hanging from its loop.
+    /// The beehive (4 × 5 px): a tiny round honey skep on a thread, a dark door, and a drop of honey.
     static let hive: CGImage = PropArt.image(PropArt.grid([
-        "..s..",
-        ".yyy.",
-        "yYyYy",
-        "yyyyy",
-        "YyYyY",
-        "yykyy",
-        ".yyy.",
-    ], ["s": 0x6B4428, "y": 0xE0B45A, "Y": 0xB8923E, "k": 0x3A2614]))
+        ".s..",
+        "yYyy",
+        "ykYy",
+        ".yy.",
+        "..h.",
+    ], ["s": 0x6B4428, "y": 0xF5C452, "Y": 0xD99A2B, "k": 0x5A3414, "h": 0xFFB21E]))
 
     /// The firefly jar (5 × 6 px): glass with a cork, and up to five little lights inside (twinkling with `frame`).
     static func jar(count: Int, frame: Int, night: Bool) -> CGImage {
@@ -157,23 +155,19 @@ enum PorchArt {
         let key = "season\(leaves)\(snow)"
         if let c = cache[key] { return c }
         var cv = PixelCanvas(36, 28)
-        func roofTop(_ x: Int) -> Int? {
-            let dx = (Double(x) + 0.5 - 11) / 12
-            guard abs(dx) < 1 else { return nil }
-            return Int((19.5 + 4.6 * (1 - dx * dx).squareRoot() - 0.5).rounded(.down))
-        }
+        func roofTop(_ x: Int) -> Int? { TopStructureArt.capTop(x) }
         var seed: UInt32 = 0x2F6B_1D3A
         func rnd(_ n: Int) -> Int { seed ^= seed << 13; seed ^= seed >> 17; seed ^= seed << 5; return Int(seed % UInt32(n)) }
         if snow > 0 {
             let white: UInt32 = 0xF4F8FF, shade: UInt32 = 0xC8D4E6
-            for x in 0..<23 { if let t = roofTop(x) { for k in 1...min(2, snow) { cv.set(x, t + k, k == 1 && snow < 3 && x % 3 == 0 ? shade : white) }; if snow >= 2 { cv.set(x, t, white) } } }
+            for x in 0..<24 { if let t = roofTop(x) { for k in 1...min(2, snow) { cv.set(x, t + k, k == 1 && snow < 3 && x % 3 == 0 ? shade : white) }; if snow >= 2 { cv.set(x, t, white) } } }
             cv.hspan(14, 17, 26, white)
             if snow >= 2 { for x in 21...35 where x % 4 != 3 || snow == 3 { cv.set(x, 2, x % 5 == 0 ? shade : white) } }
-            if snow >= 3 { cv.set(1, 14, white); cv.set(21, 15, white); cv.vspan(22, 13, 14, shade) }   // icicles at the eaves
+            if snow >= 3 { cv.set(1, 11, white); cv.set(20, 11, white); cv.vspan(22, 10, 11, shade) }   // icicles at the eaves
         }
         if leaves > 0 {
             let cols: [UInt32] = [0xE8862E, 0xD9443A, 0xF2C04A, 0xA9643A]
-            for _ in 0..<(leaves * 6) { let x = rnd(23); if let t = roofTop(x) { cv.set(x, t + 1, cols[rnd(cols.count)]) } }
+            for _ in 0..<(leaves * 6) { let x = rnd(24); if let t = roofTop(x) { cv.set(x, t + 1, cols[rnd(cols.count)]) } }
             for _ in 0..<(leaves * 4) { cv.set(20 + rnd(15), 2, cols[rnd(cols.count)]) }
             if leaves >= 3 { for x in [23, 24, 30, 31] { cv.set(x, 3, cols[rnd(cols.count)]) } }
         }

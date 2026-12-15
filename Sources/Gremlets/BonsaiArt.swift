@@ -90,16 +90,6 @@ enum BonsaiArt {
         for pad in layout.pads {
             let (cx, cy) = px(pad.center)
             let rx = pad.rx * k, ry = pad.ry * k
-            if winter && b.species.deciduous {
-                // Bare: a fan of twigs with snow at the tips.
-                for n in 0..<5 {
-                    let a = 0.25 + Double(n) * 0.65
-                    let ex = cx + cos(a) * rx * 0.9, ey = cy + sin(a) * ry * 1.6
-                    cv.line(cx, cy, ex, ey, pal.bark)
-                    cv.set(Int(ex), Int(ey) + 1, 0xFFFFFF)
-                }
-                continue
-            }
             // A cloud pad: a few overlapping domes on a flat underside, drawn on its own so the bottom can be
             // trimmed flat without cutting into the branch beneath.
             var pc = PixelCanvas(w, h)

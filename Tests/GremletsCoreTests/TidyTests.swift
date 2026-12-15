@@ -229,7 +229,7 @@ import Testing
         for _ in 0..<60 { w.step(1.0 / 60) }
         w.compact = true
         w.notchHome = NotchHome(minX: mac.maxX - 206, maxX: mac.maxX - 12, menuBottom: mac.maxY)
-        #expect(w.topStructures.count == 2, "the iPad keeps its nest hut and leaf swing")
+        #expect(w.topStructures.count == 3, "the iPad keeps its nest hut, leaf swing and garden shed")
         #expect(w.topStructures.allSatisfy { $0.surface.minX >= ipad.minX })
         for _ in 0..<(60 * 60) { w.step(1.0 / 60) }
         #expect(World.isNotchOwner(onMac.groundOwner) || onMac.homeUntil != nil, "the Mac one is up in a corner")

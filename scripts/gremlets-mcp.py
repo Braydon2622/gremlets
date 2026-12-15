@@ -88,6 +88,36 @@ TOOLS = [
         }, "required": ["text"]},
     },
     {
+        "name": "gremlets_goals",
+        "description": "The user's goals for the week (set in the Gremlets iPhone app), each with how many times they've "
+                       "done it this week, the target, its id, and how you can tell it happened. Call this first in a "
+                       "weekly review or when they ask how their goals are going.",
+        "inputSchema": {"type": "object", "properties": {}},
+    },
+    {
+        "name": "gremlets_goal_log",
+        "description": "Tick off one of the user's goals when you find evidence it happened (a workout on their calendar, "
+                       "commits in the project, a finished draft), or when they tell you they did it. Name the goal by "
+                       "its title or id. Don't count the same thing twice: check gremlets_goals first.",
+        "inputSchema": {"type": "object", "properties": {
+            "goal": {"type": "string", "maxLength": 80},
+            "times": {"type": "integer", "minimum": 0, "maximum": 7, "description": "How many to add (default 1; 0 just leaves the note)."},
+            "note": {"type": "string", "maxLength": 160, "description": "What you saw, shown under the goal."},
+        }, "required": ["goal"]},
+    },
+    {
+        "name": "gremlets_week",
+        "description": "Leave the user's weekly review on their iPhone (a card and an alert); their Gremlets celebrate "
+                       "a great week on the desktop. mood is great, okay or rough. Be warm and specific: name real wins, "
+                       "and keep next steps small. One item per line; under 90 characters each.",
+        "inputSchema": {"type": "object", "properties": {
+            "mood": {"type": "string", "enum": ["great", "okay", "rough"]},
+            "headline": {"type": "string", "maxLength": 120},
+            "wins": {"type": "string", "description": "What went well, one per line (up to 4)."},
+            "next": {"type": "string", "description": "Small next steps for the coming week, one per line (up to 3)."},
+        }, "required": ["mood", "headline"]},
+    },
+    {
         "name": "gremlets_status",
         "description": "What the Gremlets on the user's desktop are up to right now (who is out, what they're doing).",
         "inputSchema": {"type": "object", "properties": {}},
@@ -120,7 +150,8 @@ def handle(msg):
         p = msg.get("params", {})
         name, args = p.get("name", ""), p.get("arguments") or {}
         action = name.replace("gremlets_", "", 1)
-        if action not in ("say", "celebrate", "plan", "request_review", "status", "pin", "brief", "nudge"):
+        if action not in ("say", "celebrate", "plan", "request_review", "status", "pin", "brief", "nudge",
+                          "goals", "goal_log", "week"):
             return {"jsonrpc": "2.0", "id": mid, "error": {"code": -32602, "message": f"unknown tool {name}"}}
         params = {k: str(v)[:1500] for k, v in args.items() if v is not None}
         out = call_app(action, params)

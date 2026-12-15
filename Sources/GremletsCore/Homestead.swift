@@ -40,12 +40,12 @@ extension World {
 
     /// Where the basket's rope hangs from (under the porch, between the door and the barrel).
     public var basketX: Double? {
-        guard let p = homePorch else { return nil }
+        guard let p = yardPorch else { return nil }
         return p.minX + min(62, p.width * 0.55)
     }
 
     /// The basket at rest, just under the porch.
-    var basketRestY: Double? { homePorch.map { $0.y - 14 } }
+    var basketRestY: Double? { yardPorch.map { $0.y - 14 } }
 
     /// Where the basket is right now (at rest when nobody's using it).
     public var basketPos: Vec2? {
@@ -56,7 +56,7 @@ extension World {
 
     /// The window top (or floor) right under the basket, if it's near enough for the rope.
     public func basketLanding() -> Surface? {
-        guard let x = basketX, let porch = homePorch else { return nil }
+        guard let x = basketX, let porch = yardPorch else { return nil }
         return builtSurfaces.filter { ($0.kind == .windowTop || $0.kind == .floor) && $0.supports(x: x - 12) && $0.supports(x: x + 12)
             && $0.y < porch.y - 60 && porch.y - $0.y <= World.basketReach }
             .max { $0.y < $1.y }
@@ -64,12 +64,12 @@ extension World {
 
     /// Where the barrel stands on the porch.
     public var barrelSpot: Vec2? {
-        guard let p = homePorch else { return nil }
+        guard let p = yardPorch else { return nil }
         return Vec2(p.maxX - 30, p.y)
     }
 
     func homesteadChoices(for c: Creature, add: (String, Double, @escaping () -> Void) -> Void) {
-        guard !compact, isFree(c), c.isGrounded, !c.isAsleep, c.mossTask == nil, let porch = homePorch, let s = supportingSurface(for: c),
+        guard !compact, isFree(c), c.isGrounded, !c.isAsleep, c.mossTask == nil, let porch = yardPorch, let s = supportingSurface(for: c),
               sameScreen(c.pos, Vec2(porch.minX, porch.y)) else { return }
         // The basket: up home from the window top below, or down from the porch.
         if basket == nil, clock >= nextBasketAt, let x = basketX {
@@ -105,7 +105,7 @@ extension World {
     }
 
     func fetchWaterDecide(_ c: Creature, _ t: inout MossTask, on s: Surface) {
-        guard let porch = homePorch, let spot = barrelSpot, s.ownerID == porch.ownerID else {
+        guard let porch = yardPorch, let spot = barrelSpot, s.ownerID == porch.ownerID else {
             // Didn't make it up (the house is tucked away): never mind.
             c.mossTask = nil; c.set(.idle, duration: 0.4); return
         }
@@ -175,7 +175,7 @@ extension World {
 
     func updateBasket(_ dt: Double) {
         guard var b = basket else { return }
-        guard let porch = homePorch, let rest = basketRestY, abs(b.x - (basketX ?? .infinity)) < 1 else { dropBasket(); return }
+        guard let porch = yardPorch, let rest = basketRestY, abs(b.x - (basketX ?? .infinity)) < 1 else { dropBasket(); return }
         let rider = creature(id: b.rider)
         // The window it lands on moved or closed: whoever's aboard hops out, and it goes home.
         let landingHere = builtSurfaces.contains { $0.ownerID == b.landingOwner && abs($0.y - b.landingY) < 1 && $0.supports(x: b.x) }

@@ -14,3 +14,4 @@ notes/
 .build-public/
 .build-public-x86/
 .build-macwidget/
+.build-previews/

@@ -181,7 +181,6 @@ extension StatsSummary {
         if projects > 1 { parts.append("\(projects) projects") }
         var line = parts.joined(separator: " · ")
         if let p = topProject { line += ". Most time on \(p)." }
-        if streak > 1 { line += " \(streak)-day streak." }
         return line
     }
 }

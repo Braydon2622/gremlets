@@ -20,6 +20,8 @@
 # Never blocks or fails Claude: prints nothing (UserPromptSubmit output would reach Claude), makes one 1-second local
 # request and always exits 0. Sends only the event, the session id, the project folder's name and a process id
 # (used to find the window). Everything goes to 127.0.0.1: nothing leaves your Mac.
+# Runs the Gremlets app starts itself (the quick bar, Sidekick) stay out of the hooks.
+[ -n "$GREMLETS_QUIET" ] && exit 0
 PORT="${GREMLETS_PORT:-47920}"
 input="$(cat)"
 query="$(printf '%s' "$input" | /usr/bin/python3 -c '

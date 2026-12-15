@@ -60,10 +60,13 @@ extension World {
         return topStructures.first { $0.kind == .nestHut }?.surface
     }
 
+    /// The patch's porch: the garden shed's, or the nest hut's when the shed isn't up.
+    var patchPorch: Surface? { shedPorch ?? nestPorch }
+
     /// Where each plot is (its middle, on the porch).
     public func patchSpot(_ i: Int) -> Vec2? {
-        guard let p = nestPorch else { return nil }
-        return Vec2(p.minX + 36 + Double(i) * 9, p.y)
+        guard let p = patchPorch else { return nil }
+        return Vec2(p.minX + (shedPorch != nil ? 60 : 36) + Double(i) * 9, p.y)
     }
 
     func updatePatch(_ dt: Double) {
@@ -86,7 +89,7 @@ extension World {
     }
 
     func patchChoices(for c: Creature, add: (String, Double, @escaping () -> Void) -> Void) {
-        guard !compact, isFree(c), c.isGrounded, !c.isAsleep, c.mossTask == nil, clock >= nextPatchAt, let porch = nestPorch,
+        guard !compact, isFree(c), c.isGrounded, !c.isAsleep, c.mossTask == nil, clock >= nextPatchAt, let porch = patchPorch,
               let s = supportingSurface(for: c), sameScreen(c.pos, Vec2(porch.minX, porch.y)), let job = patchJob(),
               s.ownerID == porch.ownerID || s.kind == .windowTop || s.kind == .floor,
               !creatures.contains(where: { if case .tendPatch? = $0.mossTask?.kind { return true }; return false }) else { return }
@@ -94,7 +97,7 @@ extension World {
     }
 
     func startPatch(_ c: Creature) {
-        guard let porch = nestPorch, let job = patchJob(), let spot = patchSpot(job.plot) else { return }
+        guard let porch = patchPorch, let job = patchJob(), let spot = patchSpot(job.plot) else { return }
         nextPatchAt = clock + rng.range(40, 110)
         endSocial(c)
         c.mossTask = MossTask(kind: .tendPatch(done: 0), started: clock)
@@ -103,11 +106,11 @@ extension World {
     }
 
     func tendPatchDecide(_ c: Creature, _ t: inout MossTask, done: Int, on s: Surface) {
-        guard let porch = nestPorch, s.ownerID == porch.ownerID, let job = patchJob(), let spot = patchSpot(job.plot) else {
+        guard let porch = patchPorch, s.ownerID == porch.ownerID, let job = patchJob(), let spot = patchSpot(job.plot) else {
             // Didn't make it up, or nothing left to do.
             c.mossTask = nil; c.carrying = nil
             c.idleVariant = "look"; c.set(.idle, duration: rng.range(1, 2.5))
-            if s.ownerID == nestPorch?.ownerID, done > 0 { c.driftDown = !isNight && rng.chance(0.6) }
+            if s.ownerID == patchPorch?.ownerID, done > 0 { c.driftDown = !isNight && rng.chance(0.6) }
             return
         }
         let p = vegPatch[job.plot]
@@ -126,7 +129,7 @@ extension World {
             c.carrying = crop.rawValue
             // The bees have been at it: sometimes there's extra, straight into the pantry.
             if hasHive, pantry < World.pantryMax - 1, rng.chance(0.35) { pantry += 1; homeEvents.append(.beeBonus(spot + Vec2(0, 18))) }
-            if pantry < World.pantryMax, let pantrySpot = pantrySpot, let home = homePorch {
+            if pantry < World.pantryMax, let pantrySpot = pantrySpot, let home = yardPorch {
                 // Into the pantry with it: along the porch, or up to the house under the notch.
                 c.mossTask = MossTask(kind: .stock(what: crop.rawValue), started: clock)
                 if home.ownerID == porch.ownerID { c.targetX = pantrySpot.x; c.set(.walk, duration: 10) }
@@ -164,7 +167,7 @@ extension World {
     /// `gremlet patch [ripe]`: sow every empty plot now (ripe: ready to pick), to try it out.
     @discardableResult
     public func sowPatchNow(ripe: Bool) -> Bool {
-        guard nestPorch != nil else { return false }
+        guard patchPorch != nil else { return false }
         for i in vegPatch.indices where vegPatch[i].crop == nil || ripe {
             vegPatch[i] = PatchPlot(crop: vegPatch[i].crop ?? seedTin.randomElement(using: &rng) ?? .carrot, growth: ripe ? 1 : 0.3, water: 0.8)
         }

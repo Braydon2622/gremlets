@@ -31,7 +31,7 @@ import Testing
         }
         #expect(foraged == 1 && stocked == 1, "found something in the moss and floated home with it")
         #expect(w.pantry == 1 && w.homeCare == 1)
-        #expect(c.groundOwner == w.homePorch?.ownerID)
+        #expect(c.groundOwner == w.yardPorch?.ownerID)
         // Care adds up: no Claude sessions at all, and the house still grows.
         #expect(w.houseStage == 0)
         w.homeCare = 15
@@ -110,7 +110,7 @@ import Testing
             ate = w.drainHomeEvents().contains { if case .supper = $0 { return true }; return false }
         }
         #expect(ate && w.pantry == 2, "up to the porch for supper")
-        #expect(c.groundOwner == w.homePorch?.ownerID)
+        #expect(c.groundOwner == w.yardPorch?.ownerID)
     }
 
     @Test func widgetsInTheTopLeftSendTheNestHutToTheOtherCorner() throws {

@@ -73,15 +73,28 @@ enum Scrapbook {
         return out
     }
 
-    static func page(log: DayLog) -> String {
+    /// Your own work that day (the Workshop), in plain words: "Worked 1 h 10 min: coding 50 min, writing 20 min."
+    static func workLine(_ w: WorkDay?) -> String? {
+        guard let w, w.minutes > 0 else { return nil }
+        let m = w.minutes, total = m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min"
+        let parts = w.seconds.filter { $0.value >= 60 }.sorted { $0.value > $1.value }
+            .compactMap { k, v in Calling(rawValue: k).map { "\($0.title.lowercased()) \(Int(v / 60)) min" } }
+        return "Worked \(total)" + (parts.isEmpty ? "" : ": " + parts.joined(separator: ", ")) + "." + (w.rests > 0 ? " Took \(w.rests == 1 ? "a rest" : "\(w.rests) rests")." : "")
+    }
+
+    static func page(log: DayLog, work: [String: WorkDay] = [:], dreams: [FinishedDream] = []) -> String {
         let f = DateFormatter(); f.dateFormat = "EEEE, MMMM d"
-        let days = log.recent(30).reversed().filter { !lines($0.day).isEmpty }
+        func all(_ e: (date: Date, day: DayLog.Day)) -> [String] {
+            let key = DayLog.key(e.date)
+            return [workLine(work[key])].compactMap { $0 } + dreams.filter { $0.day == key }.map { "Finished the dream together: \($0.title.lowercased())!" } + lines(e.day)
+        }
+        let days = log.recent(30).reversed().filter { !all($0).isEmpty }
         var pages = ""
         for (i, entry) in days.enumerated() {
             let flower = pressed(entry.day).map { k in
                 "<img class=\"flower\" alt=\"pressed \(k.rawValue)\" src=\"\(png(SproutArt.image(k, stage: 2, night: false)))\" style=\"transform: rotate(\(i % 2 == 0 ? -12 : 9)deg)\">"
             } ?? "<img class=\"flower leafy\" alt=\"pressed shoot\" src=\"\(png(SproutArt.image(.daisy, stage: 1, night: false)))\">"
-            let body = lines(entry.day).map { "<li>\(esc($0))</li>" }.joined()
+            let body = all(entry).map { "<li>\(esc($0))</li>" }.joined()
             pages += "<section class=\"page\">\(flower)<h2>\(esc(f.string(from: entry.date)))</h2><ul>\(body)</ul></section>"
         }
         if pages.isEmpty {
@@ -89,7 +102,7 @@ enum Scrapbook {
         }
         return """
         <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>Gremlets Scrapbook</title>
+        <title>Gremlets Journal</title>
         <style>
         :root { --paper:#f6efdf; --ink:#4a3b2a; --soft:#8a7458; --bg:#2f3a2c; --tape:rgba(255,236,170,.7); }
         body { margin:0; background:var(--bg); font:16px/1.5 Georgia, 'Iowan Old Style', serif; color:var(--ink); }
@@ -106,7 +119,7 @@ enum Scrapbook {
         ul { margin:0; padding-left:18px; } li { margin:3px 0; }
         .empty { padding-left:22px; }
         </style></head><body>
-        <header><h1>Scrapbook</h1><p>A page a day from the moss: what grew, what was picked, and what Claude got done.</p></header>
+        <header><h1>Journal</h1><p>A page a day: the work you did, the dream it went into, and what the Gremlets found in the moss.</p></header>
         <main>\(pages)</main></body></html>
         """
     }

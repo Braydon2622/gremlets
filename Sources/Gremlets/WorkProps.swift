@@ -410,7 +410,6 @@ enum PropArt {
         // autumn (the pine stays green, the maple goes red, the birch gold), so a desktop of them is never all one hue.
         let kind = Int(seed % 6)
         let evergreen = kind == 1
-        let winter = [12, 1, 2].contains(month) && !evergreen
         let bark: UInt32 = kind == 3 ? 0xD8D2C4 : 0x8A5A35, dark: UInt32 = kind == 3 ? 0x5A5650 : 0x5E3B22, light: UInt32 = kind == 3 ? 0xF0ECE2 : 0xA9743F
         let palettes: [(UInt32, UInt32, UInt32)] = [
             (0x6CC04A, 0xA6E36E, 0x3E8E3A),   // oak
@@ -454,13 +453,12 @@ enum PropArt {
         func leafCluster(_ x0: Double, _ y: Double, _ big: Double) {
             // Kept inside the picture.
             let x = x0.clamped(big + 2, Double(W) - big - 2)
-            guard !winter else { if r.next() < 0.3 { cv.blob(x, y, 2.5, 1.6, base: 0xB8B6AE, light: 0xE8F4FF) }; return }
             cv.blob(x, y, big, big * 0.64, base: lf, light: lfL, shade: lfD)
             cv.blob(x - big * 0.55, y + big * 0.3, big * 0.62, big * 0.45, base: lf, light: lfL, shade: lfD)
             cv.blob(x + big * 0.5, y - big * 0.22, big * 0.58, big * 0.42, base: lf, light: lfL, shade: lfD)
             cv.blob(x + big * 0.1, y + big * 0.5, big * 0.5, big * 0.36, base: lf, light: lfL, shade: lfD)
             if spring || kind == 4 && !autumn { for _ in 0..<4 { cv.set(Int(x + r.range(-big, big)), Int(y + r.range(-2, 4)), 0xFFB6D9) } }   // blossom
-            if evergreen && [12, 1, 2].contains(month) { for _ in 0..<3 { cv.set(Int(x + r.range(-big, big)), Int(y + big * 0.5), 0xFFFFFF) } }
+            if [12, 1, 2].contains(month) { for _ in 0..<5 { cv.set(Int(x + r.range(-big, big)), Int(y + big * 0.5), 0xFFFFFF) } }
             if autumn && r.next() < 0.6 { cv.set(Int(x + r.range(-big, big)), Int(y - big * 0.5), 0xC2562C) }
         }
         func hangingVine(_ x: Double, _ y: Double, _ len: Int) {

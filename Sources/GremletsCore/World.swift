@@ -122,6 +122,8 @@ public final class World {
     var lastVineBuild = -10.0
     /// When Claude last used a tool in any session (drives the Gremlets' day: garden while Claude works, rest after).
     public internal(set) var lastClaudeWorkAt = -1e9
+    /// You're working in one of your counted apps right now (from the Workshop): the grass grows with you.
+    public var youAreWorking = false
     /// The Gremlets' day follows Claude (the app turns this on; the engine's other tests run without it).
     public var dayFollowsClaude = false
     /// Claude is working right now (a tool call in the last 90 s).
@@ -288,6 +290,9 @@ public final class World {
     var nextSweepAt = 60.0
     public var homeCare = 0
     var homeEvents: [HomeEvent] = []
+    /// The hive's bees out on a trip (Seasons.swift), and when the next one goes.
+    public internal(set) var beeTrip: BeeTrip?
+    var nextBeeTripAt = 20.0
     public internal(set) var birds: [Bird] = []
     var nextBirdAt = 90.0, nextBirdID = 0, nextNudgeAt = 0.0
     var nextForageAt = 0.0, nextSupperAt = 0.0, suppersTonight = 0
@@ -518,7 +523,8 @@ public final class World {
         // Moss keeps growing: a minute a minute while Claude works, slowly otherwise. The Gremlets trim it back where
         // it gets thick, so it settles into a lush but tidy cover rather than taking everything over.
         mossCare = max(0, mossCare - dt / 2400)
-        let growth = working ? dt * workClockScale / 28 : (ownDay ? dt / 40 : dt / 120)
+        // Your own work (the Workshop) feeds it just like Claude's does.
+        let growth = working || youAreWorking ? dt * workClockScale / 28 : (ownDay ? dt / 40 : dt / 120)
         // Thirsty moss shrinks back, but never below a little base for the Gremlets to bring back to life.
         mossMinutes = mossThirsty ? max(min(mossMinutes, 15), mossMinutes - dt / 400) : min(World.mossMax, mossMinutes + growth * (0.4 + mossCare))
         updateFerry(dt)
@@ -694,8 +700,9 @@ public final class World {
         if c.timer <= 0 && c.activity != .crouch {
             // A runner landing from a dodge hop keeps the game of tag going.
             if c.activity == .land, c.social == .runner || c.social == .chaser,
-               let f = creature(id: c.friendID), f.friendID == c.id, f.activity == .run {
-                c.set(.run, duration: max(2, f.timer)); return
+               let f = creature(id: c.friendID), f.friendID == c.id, f.activity == .run, f.timer > 0.3 {
+                // (Only for what's left of the game: never longer, or two dodgers keep each other going forever.)
+                c.set(.run, duration: f.timer); return
             }
             if c.activity == .run { endTag(c) }
             endSocial(c)

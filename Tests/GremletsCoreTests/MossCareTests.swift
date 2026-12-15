@@ -26,6 +26,40 @@ import Testing
     }
 }
 
+@Suite struct GrassCareTests {
+    let scr = Rect(x: 0, y: 0, w: 1440, h: 860)
+
+    @Test func gremletsLookAfterTheGrassAlongTheBottom() {
+        // No windows at all: the only grass is the strip along the bottom of the screen.
+        let w = World(seed: 141)
+        w.maxHobbies = 0
+        w.setEnvironment(screens: [scr], windowsFrontToBack: [])
+        w.mossMinutes = 120
+        w.mossCare = 0.2
+        for x in [150.0, 1300] { w.spawn(testSpecies(scale: 10), at: Vec2(x, 20)) }
+        var watered = 0
+        for _ in 0..<(20 * 60 * 60) {
+            w.step(1.0 / 20)
+            watered += w.drainMossEvents().filter { if case .watered = $0 { return true }; return false }.count
+        }
+        #expect(watered > 0, "they watered the grass (\(watered) times, care \(w.mossCare))")
+        #expect(!w.mossThirsty, "kept watered (care \(w.mossCare))")
+    }
+
+    @Test func yourOwnWorkGrowsTheGrass() {
+        func grown(working: Bool) -> Double {
+            let w = World(seed: 142)
+            w.setEnvironment(screens: [scr], windowsFrontToBack: [])
+            w.mossMinutes = 40
+            w.mossCare = 1
+            w.youAreWorking = working
+            for _ in 0..<(20 * 60 * 5) { w.step(1.0 / 20) }
+            return w.mossMinutes
+        }
+        #expect(grown(working: true) > grown(working: false) + 2)
+    }
+}
+
 @Suite struct StrandTests {
     let scr = Rect(x: 0, y: 0, w: 1440, h: 860)
 
@@ -245,7 +279,7 @@ import Testing
         w.topCornerPerches = true
         w.setEnvironment(screens: [scr], windowsFrontToBack: [])
         let cs = (0..<4).map { w.spawn(testSpecies(scale: 10), at: Vec2(200 + Double($0) * 300, 0)) }
-        #expect(w.topCornerSpots.count == 4, "two branches, the nest hut and the leaf swing")
+        #expect(w.topCornerSpots.count == 5, "two branches, the nest hut, the leaf swing and the garden shed")
         var up = false
         for _ in 0..<(60 * 600) {
             w.step(1.0 / 60)
@@ -443,5 +477,19 @@ import Testing
         #expect(abs(messenger.pos.x - (64 + 36)) < 20, "standing by the board")
         w.compact = true
         #expect(w.questBoardSpot == nil, "hidden in full screen")
+    }
+}
+
+@Suite struct TagTests {
+    @Test func aGameOfTagEnds() {
+        let w = World(seed: 151)
+        w.maxHobbies = 0
+        w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1440, h: 860)], windowsFrontToBack: [])
+        let a = w.spawn(testSpecies(scale: 10), at: Vec2(60, 20)), b = w.spawn(testSpecies(scale: 10), at: Vec2(90, 20))
+        for _ in 0..<40 { w.step(1.0 / 20) }
+        w.startTag(a, b)
+        var running = 0
+        for _ in 0..<(20 * 120) { w.step(1.0 / 20); if a.activity == .run || b.activity == .run { running += 1 } }
+        #expect(Double(running) / 20 < 40, "tag lasted \(Double(running) / 20) s of two minutes")
     }
 }

@@ -1,9 +1,8 @@
 import Foundation
 
 /// Light pet care: once a day your Gremlets would love a snack (right-click one → Give a berry, or the menu), and the
-/// Focus Garden would like some water. Feeding them on consecutive days builds a streak. Nothing bad ever happens:
-/// a missed day only means a slightly hungry Gremlet holding up an empty bowl in the afternoon, and the streak
-/// starting over.
+/// Focus Garden would like some water. Every day you feed them counts towards a milestone (3, 7, 14… days fed, ever).
+/// Nothing ever goes down: a missed day only means a slightly hungry Gremlet holding up an empty bowl in the afternoon.
 public struct DailyCare: Codable, Equatable, Sendable {
     public static let milestones = [3, 7, 14, 30, 50, 100, 200, 365]
     /// From this hour, an unfed household starts (gently) asking.
@@ -18,10 +17,8 @@ public struct DailyCare: Codable, Equatable, Sendable {
 
     public func fedToday(_ today: String) -> Bool { lastFed == today }
 
-    /// The streak as it stands today: still alive if they were fed today or yesterday.
-    public func streak(today: String, yesterday: String) -> Int {
-        lastFed == today || lastFed == yesterday ? streakCount : 0
-    }
+    /// Days they've been fed, ever (stored under its old name). Never goes down.
+    public func streak(today: String, yesterday: String) -> Int { streakCount }
 
     public func hungry(today: String, hour: Int) -> Bool { !fedToday(today) && hour >= DailyCare.hungryHour }
 
@@ -29,7 +26,7 @@ public struct DailyCare: Codable, Equatable, Sendable {
     @discardableResult
     public mutating func feed(today: String, yesterday: String) -> Int? {
         if lastFed == today { snacksToday += 1; return nil }
-        streakCount = lastFed == yesterday ? streakCount + 1 : 1
+        streakCount += 1
         best = max(best, streakCount)
         lastFed = today
         snacksToday = 1

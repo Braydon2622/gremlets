@@ -1,15 +1,16 @@
 import Testing
 @testable import GremletsCore
 
-/// The rain barrel and the basket lift on the hanging home's porch (Homestead.swift).
+/// The rain barrel and the basket lift on the garden shed's porch (Homestead.swift).
 @Suite struct HomesteadTests {
     let scr = Rect(x: 0, y: 0, w: 1440, h: 860)
-    /// A Mac without a notch, so the nest hut in the top-left corner is home; a window top a little way under it.
+    /// A Mac without a notch, so the nest hut in the top-left corner is home and the garden shed hangs on the right;
+    /// a wide window top a little way under both.
     func world(seed: UInt64) -> World {
         let w = World(seed: seed)
         w.maxHobbies = 0
         w.topCornerPerches = true
-        w.setEnvironment(screens: [scr], windowsFrontToBack: [WindowInfo(id: 1, frame: Rect(x: 0, y: 0, w: 600, h: 520))])
+        w.setEnvironment(screens: [scr], windowsFrontToBack: [WindowInfo(id: 1, frame: Rect(x: 0, y: 0, w: 1440, h: 520))])
         return w
     }
 
@@ -42,7 +43,7 @@ import Testing
 
     @Test func theBasketCarriesAGremletUpHomeAndBackDown() throws {
         let w = world(seed: 602)
-        let porch = try #require(w.homePorch)
+        let porch = try #require(w.yardPorch)
         let x = try #require(w.basketX)
         let c = w.spawn(testSpecies(scale: 10), at: Vec2(x + 140, 522))
         settle(w, 1)
@@ -61,7 +62,9 @@ import Testing
         for _ in 0..<(60 * 15) where w.basket != nil { w.step(1.0 / 60) }
         #expect(w.basket == nil, "the basket's back up under the porch")
         // And back down again.
-        settle(w, 2)
+        // (Straight away: the leaf swing hangs a hop from the shed, and a Gremlet left standing may go over to it.)
+        settle(w, 0.3)
+        #expect(c.groundOwner == porch.ownerID)
         #expect(w.ask(c, .basket))
         var down = false
         for _ in 0..<(60 * 40) where !down {

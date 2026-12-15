@@ -63,18 +63,4 @@ struct ClaudeStatsTests {
         b.state(session: "a", project: "Secret", state: .done, at: noon + 600)
         #expect(b.summary(now: noon + 700) { _ in "Project 1" }.topProject == "Project 1")
     }
-
-    @Test func statsRideInTheSnapshotAndItStaysSmall() throws {
-        let b = StatsBook()
-        b.state(session: "a", project: "A long project name here", state: .thinking, at: noon)
-        var snap = WidgetSnapshot(at: noon, gremlets: (0..<4).map { .init(species: "kindlet\($0)", name: "Kindlet the Brave", doing: .working) },
-                                  sessions: (0..<6).map { .init(project: "Project number \($0)", state: .thinking, id: "s\($0)", since: noon) },
-                                  doneToday: 12)
-        snap.stats = b.summary(now: noon + 3600) { $0 }
-        snap.weather = "rain"; snap.tempC = 4.5; snap.pushReady = true
-        let p = WidgetPairing.new()
-        let sealed = try p.seal(snap)
-        #expect(sealed.utf8.count < 4000)   // ntfy's message limit is 4 KB
-        #expect(WidgetSnapshot.decode(try snap.encoded())?.stats == snap.stats)
-    }
 }

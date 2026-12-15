@@ -2133,9 +2133,10 @@ extension SpectacleRenderer {
             }()
             attach(e.art, si); attach(e.ropes, si)
             let stage = world.houseStage
-            let key = kind == .nestHut ? "nest\(lit)\(stage)" : "leaf"
+            let key = kind == .nestHut ? "nest\(lit)\(stage)" : kind == .gardenShed ? "shed\(lit)" : "leaf"
             if e.key != key {
-                let img = kind == .nestHut ? TopStructureArt.nestHut(lit: lit, stage: stage) : TopStructureArt.leafSwing
+                let img = kind == .nestHut ? TopStructureArt.nestHut(lit: lit, stage: stage)
+                    : kind == .gardenShed ? TopStructureArt.gardenShed(lit: lit) : TopStructureArt.leafSwing
                 e.art.contents = img
                 e.art.bounds = CGRect(x: 0, y: 0, width: Double(img.width) * artScale, height: Double(img.height) * artScale)
                 e.key = key
@@ -2145,7 +2146,7 @@ extension SpectacleRenderer {
             let top = CGFloat(own?.maxY ?? s.y + 200) - screens[si].frame.origin.y + 2
             let path = CGMutablePath()
             // Nudged by the pointer: a little swing on the vines.
-            let age = kind == .nestHut ? world.homeNudgeAge : world.leafNudgeAge
+            let age = kind == .nestHut ? world.homeNudgeAge : kind == .gardenShed ? 99 : world.leafNudgeAge
             let sw: CGFloat = age < 3.5 ? CGFloat((kind == .nestHut ? 4 : 7) * exp(-1.2 * age) * sin(age * 7)) : 0
             switch kind {
             case .nestHut:
@@ -2161,6 +2162,12 @@ extension SpectacleRenderer {
                     nextNestPuff = CACurrentMediaTime() + 1.4
                     overlay.burst([Effects.dust], si: si, at: CGPoint(x: x0 + sw + 17 * k, y: pt.y + 25 * k), count: 1, dx: -4...8, dy: 26...40, duration: 2.2)
                 }
+            case .gardenShed:
+                // The porch starts at the surface's left edge; two vines to the roof's eaves, one to the porch's end.
+                let x0 = pt.x
+                e.art.position = CGPoint(x: x0.rounded(), y: (pt.y - 2 * k).rounded())
+                for dx in [CGFloat(3), 14] { path.move(to: CGPoint(x: x0 + dx * k, y: pt.y - 2 * k + 16 * k)); path.addLine(to: CGPoint(x: x0 + dx * k + (dx < 10 ? -4 : 4), y: top)) }
+                path.move(to: CGPoint(x: x0 + 43 * k, y: pt.y + 1 * k)); path.addLine(to: CGPoint(x: x0 + 43 * k + 6, y: top))
             case .leafSwing:
                 let x0 = pt.x - 4
                 e.art.position = CGPoint(x: (x0 + sw).rounded(), y: (pt.y - 3 * k).rounded())

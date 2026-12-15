@@ -334,53 +334,109 @@ enum PodArt {
 
 /// The little places hanging from the top of the screen in its corners (out of full screen).
 enum TopStructureArt {
-    /// A woven nest hut with a leaf roof, a round door and window, on a twig porch that runs out to the right
-    /// (36 × 28 px; the porch top, where Gremlets stand, is 2 px up from the bottom). The window glows when `lit`.
+    /// A toadstool cottage: a spotted red cap with a little chimney, a cream stem with a round door and a round
+    /// window, on a twig porch that runs out to the right (36 × 28 px; the porch top, where Gremlets stand, is 2 px
+    /// up from the bottom). The window glows when `lit`.
+    static func capTop(_ x: Int) -> Int? {
+        let dx = (Double(x) + 0.5 - 11) / 13
+        guard abs(dx) < 1 else { return nil }
+        return Int((13.5 + 10 * (1 - dx * dx).squareRoot() - 0.5).rounded(.down))
+    }
+
     static func nestHut(lit: Bool, stage: Int = 0) -> CGImage {
         var cv = PixelCanvas(36, 28)
         // The twig porch.
         for x in 0..<36 { cv.set(x, 0, x % 4 == 1 ? 0x553620 : 0x6B4428); cv.set(x, 1, x % 5 == 2 ? 0xA9743F : 0x8A5A35) }
         for x in [6, 14, 33] { cv.vspan(x, 0, 1, 0x553620) }
-        // The woven nest body.
-        cv.blob(11, 10.5, 10, 8.6, base: 0xC9A15A, light: 0xE0BE78, shade: 0x9C7840)
-        for y in stride(from: 4, through: 17, by: 3) { for x in 2...20 where cv.solid(x, y) && (x + y) % 4 != 0 { cv.set(x, y, 0xA88445) } }
-        for x in stride(from: 3, through: 19, by: 4) { for y in 3...17 where cv.solid(x, y) && y % 2 == 0 { cv.set(x, y, 0xB8924E) } }
-        // Leaf roof.
-        cv.blob(11, 19.5, 12, 4.6, base: 0x6CC04A, light: 0x9BDB6E, shade: 0x3E8E3A)
-        for x in stride(from: 0, through: 22, by: 3) { cv.set(x, 16, 0x5E9E46); cv.set(x + 1, 15, 0x4C8A3A) }
-        cv.vspan(11, 24, 26, 0x6B4428); cv.set(12, 26, 0x8BD66A); cv.set(13, 27, 0x6CC04A)
-        // Round door and window.
-        cv.blob(8, 6.6, 3.0, 3.6, base: 0x4A3020, light: 0x5E3B22)
-        cv.set(10, 6, 0xE0B04A)
-        cv.blob(16, 11, 1.8, 1.8, base: lit ? 0xFFD36B : 0x3B4660, light: lit ? 0xFFF0B8 : 0x56627E)
+        // The stem: a plump cream cottage, a little wider at the bottom.
+        cv.blob(11, 7.5, 7.2, 6.2, base: 0xF3E4C6, light: 0xFFF5E2, shade: 0xD8C29C)
+        for x in 4...18 { cv.set(x, 2, cv.solid(x, 2) ? 0xD8C29C : 0x8A5A35) }
+        // The cap: a big round red toadstool with a cream underside.
+        let red: UInt32 = 0xE2533F, redLight: UInt32 = 0xF4806A, redShade: UInt32 = 0xB23A30
+        for x in -2...24 {
+            guard let top = capTop(x), x >= 0 else { continue }
+            for y in 13...top { cv.set(x, y, y >= top - 1 && x < 13 ? redLight : (x > 17 || y == 13 ? redShade : red)) }
+        }
+        for x in 0...23 { cv.set(x, 12, x % 3 == 0 ? 0xC9A57A : 0xE8CFA6) }   // the gills under the rim
+        for x in 4...18 where cv.solid(x, 11) { cv.set(x, 11, 0xD8C29C) }      // the cap's shadow on the stem
+        // Its spots.
+        for (x, y, r) in [(5, 18, 1), (11, 21, 1), (16, 17, 1), (9, 15, 0), (20, 15, 0), (2, 15, 0), (14, 22, 0)] {
+            for dx in 0...r { for dy in 0...r { cv.set(x + dx, y + dy, 0xFFF5E2) } }
+        }
+        // A sprig on top, where the ropes tie on.
+        cv.vspan(11, 24, 26, 0x6B4428); cv.set(12, 26, 0x8BD66A); cv.set(13, 27, 0x6CC04A); cv.set(10, 25, 0x6CC04A)
+        // An arched door with a knob, a round window with a cross frame, a doormat.
+        cv.blob(8.5, 5.6, 2.1, 3.4, base: 0x8A5A35, light: 0xA9743F)
+        cv.rect(7, 2, 4, 3, 0x8A5A35); cv.vspan(8, 2, 7, 0x6B4428)
+        cv.set(10, 5, 0xFFD36B)
+        cv.hspan(6, 11, 1, 0xC2643A)
+        cv.blob(14.5, 8.5, 2.2, 2.2, base: lit ? 0xFFD36B : 0x3B4660, light: lit ? 0xFFF0B8 : 0x56627E)
+        cv.hspan(12, 17, 6, 0xA9743F)   // the sill
         // Flowers along the porch, a tiny lantern hanging at its end.
         for (x, c) in [(23, 0xFF8FB1), (25, 0xFFE45C), (28, 0xFFFFFF)] as [(Int, UInt32)] { cv.set(x, 2, 0x5E9E46); cv.set(x, 3, c) }
         cv.vspan(35, 2, 6, 0x6B4428); cv.set(34, 7, 0x6B4428); cv.rect(33, 3, 2, 3, lit ? 0xFFC845 : 0xC9A15A); cv.set(33, 4, lit ? 0xFFF0B8 : 0xE0BE78)
-        // A clay chimney poking up through the leaf roof (it smokes while someone naps inside).
-        cv.rect(15, 21, 2, 4, 0xB0603A); cv.hspan(14, 17, 25, 0x8A4A2E)
+        // A little stone chimney poking out of the cap (it smokes while someone naps inside).
+        cv.rect(15, 21, 2, 4, 0x9AA0A8); cv.set(15, 22, 0x7C828C); cv.hspan(14, 17, 25, 0x6E737C)
         // Growing with the care they put into it (and the Claude sessions): a step ladder and a fern by the door (1),
-        // bunting along the porch (2), mushrooms and flowers on the roof (3), a string of lights and a birdhouse (4).
+        // bunting along the porch (2), little flowers growing on the cap (3), fairy lights under the rim and a
+        // birdhouse (4).
         if stage >= 1 {
-            for y in [2, 4] { cv.hspan(1, 3, y, 0x8A5A35) }; cv.vspan(1, 2, 5, 0x6B4428); cv.vspan(3, 2, 5, 0x6B4428)
-            cv.set(13, 2, 0xC2643A); cv.set(13, 3, 0x5E9E46); cv.set(12, 4, 0x8BD66A); cv.set(14, 4, 0x5E9E46)
+            for y in [2, 4] { cv.hspan(0, 2, y, 0x8A5A35) }; cv.vspan(0, 2, 5, 0x6B4428); cv.vspan(2, 2, 5, 0x6B4428)
+            cv.set(19, 2, 0x5E9E46); cv.set(19, 3, 0x8BD66A); cv.set(18, 4, 0x8BD66A); cv.set(20, 4, 0x5E9E46)
         }
         if stage >= 2 {
             let flags: [UInt32] = [0xE8574A, 0xFFE45C, 0x8FD3FF, 0xFF8FB1, 0xB5F27A]
             for (k, x) in stride(from: 21, through: 33, by: 3).enumerated() { cv.set(x, 8, flags[k % flags.count]); cv.set(x, 7, flags[k % flags.count]); cv.set(x + 1, 8, 0x6B4428) }
-            cv.hspan(20, 34, 9, 0x6B4428)
+            cv.hspan(19, 34, 9, 0x6B4428)
         }
         if stage >= 3 {
-            for (x, c) in [(5, 0xE0453A), (8, 0xFFE45C), (19, 0xFF8FB1)] as [(Int, UInt32)] { cv.set(x, 24, 0xF2E6D0); cv.set(x, 25, c) }
-            cv.set(4, 25, 0xE0453A); cv.set(6, 25, 0xE0453A); cv.set(5, 26, 0xE0453A)
+            for (x, c) in [(4, 0xFFE45C), (7, 0xFF8FB1), (18, 0x8FD3FF)] as [(Int, UInt32)] {
+                if let t = capTop(x) { cv.set(x, t + 1, 0x5E9E46); cv.set(x, t + 2, c) }
+            }
         }
         if stage >= 4 {
             let bulbs: [UInt32] = lit ? [0xFFE45C, 0xFF8FB1, 0x8FD3FF, 0xB5F27A] : [0x9A8F6A, 0x9A7F88, 0x7F96A6, 0x88A070]
-            for x in stride(from: 1, through: 21, by: 2) { cv.set(x, 15 + Int((sin(Double(x) / 21 * .pi) * -1.5).rounded()), bulbs[(x / 2) % bulbs.count]) }
+            for x in stride(from: 1, through: 22, by: 2) { cv.set(x, 11 - Int((sin(Double(x) / 22 * .pi) * 1.5).rounded()), bulbs[(x / 2) % bulbs.count]) }
             cv.rect(29, 10, 3, 2, 0xC2643A); cv.set(30, 10, 0x3A2A1C); cv.hspan(28, 32, 12, 0x8A5A35); cv.vspan(30, 2, 9, 0x6B4428)
         }
-        let white = cv.px.indices.filter { cv.px[$0] == 0xFFFFFF }
+        let white = cv.px.indices.filter { cv.px[$0] == 0xFFFFFF || cv.px[$0] == 0xFFF5E2 }
+        let saved = white.map { cv.px[$0] }
         cv.outline(0.62)
-        for i in white { cv.px[i] = 0xFFFFFF }
+        for (i, c) in zip(white, saved) { cv.px[i] = c }
+        return cv.image
+    }
+
+    /// The garden shed: a little plank cabin with a mossy gable roof, a door, a window and a watering can by the
+    /// wall, on a twig porch that runs out to the right (44 × 26 px; the porch top, where Gremlets stand, is 2 px up
+    /// from the bottom). The patch, the rain barrel, the basket and the pantry live on its porch, so it stays plain.
+    static func gardenShed(lit: Bool) -> CGImage {
+        var cv = PixelCanvas(44, 26)
+        // The twig porch (the same as the cottage's).
+        for x in 0..<44 { cv.set(x, 0, x % 4 == 1 ? 0x553620 : 0x6B4428); cv.set(x, 1, x % 5 == 2 ? 0xA9743F : 0x8A5A35) }
+        for x in [5, 17, 30, 42] { cv.vspan(x, 0, 1, 0x553620) }
+        // The cabin: warm upright planks, a darker seam every third one.
+        for x in 1...16 { for y in 2...13 { cv.set(x, y, x % 3 == 0 ? 0x9A6538 : (y == 13 ? 0xD39A60 : 0xC08550)) } }
+        cv.hspan(1, 16, 2, 0x8A5A35)
+        // The roof: a mossy gable with a little overhang, lighter along its top edges.
+        for y in 14...22 {
+            let half = Int((Double(22 - y) * 1.1).rounded()) + 1
+            let x0 = max(0, 9 - half), x1 = min(43, 8 + half)
+            for x in x0...x1 {
+                let edge = x == x0 || x == x1
+                cv.set(x, y, edge ? 0x9AD06A : (y == 14 ? 0x4E8A3A : ((x + y) % 4 == 0 ? 0x5E9E46 : 0x6CA84A)))
+            }
+        }
+        // A tuft and a tiny flower on the moss, and the round gable window.
+        cv.set(4, 16, 0x9AD06A); cv.set(13, 17, 0xFFE45C); cv.set(13, 16, 0x5E9E46)
+        cv.blob(8.5, 18.0, 1.6, 1.6, base: lit ? 0xFFD36B : 0x3B4660, light: lit ? 0xFFF0B8 : 0x56627E)
+        // A plank door with a latch, and a square window with a cross frame and a sill.
+        cv.rect(3, 2, 4, 8, 0x7A4C2C); cv.vspan(5, 2, 9, 0x6B4428); cv.set(6, 6, 0xFFD36B)
+        cv.rect(10, 6, 4, 4, lit ? 0xFFD36B : 0x3B4660)
+        cv.set(10, 9, lit ? 0xFFF0B8 : 0x56627E); cv.hspan(10, 13, 7, 0x8A5A35); cv.vspan(11, 6, 9, 0x8A5A35)
+        cv.hspan(9, 14, 5, 0xA9743F)
+        // A watering can leaning by the wall.
+        cv.rect(18, 2, 3, 3, 0x7FA8C9); cv.set(18, 4, 0xA9C8E0); cv.set(21, 3, 0x7FA8C9); cv.set(22, 4, 0x7FA8C9); cv.set(19, 5, 0x5E86A6)
+        cv.outline(0.62)
         return cv.image
     }
 

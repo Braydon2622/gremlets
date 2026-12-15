@@ -68,7 +68,7 @@ extension World {
         }
     }
 
-    public enum TopStructure: Sendable { case nestHut, leafSwing }
+    public enum TopStructure: Sendable { case nestHut, leafSwing, gardenShed }
 
     /// Out of full screen: little places hanging on vines from the top of the screen: a woven nest hut with a porch in
     /// the top-left corner, a big leaf swing in the top-right. Their porch / leaf is where the Gremlets stand.
@@ -82,13 +82,26 @@ extension World {
             // corner instead of the leaf swing; with widgets in both corners, neither hangs (the widgets are perches).
             let nestRight = Surface(ownerID: World.cornerOwner(screen: i, 3), kind: .plant, y: scr.maxY - 132, minX: scr.maxX - 150, maxX: scr.maxX - 44)
             let leaf = Surface(ownerID: World.cornerOwner(screen: i, 4), kind: .plant, y: scr.maxY - 126, minX: scr.maxX - 142, maxX: scr.maxX - 42)
+            var out: [(surface: Surface, kind: TopStructure)]
             switch (left, right) {
-            case (true, true): return [(nestLeft, .nestHut), (leaf, .leafSwing)]
-            case (true, false): return [(nestLeft, .nestHut)]
-            case (false, true): return [(nestRight, .nestHut)]
-            case (false, false): return []
+            case (true, true): out = [(nestLeft, .nestHut), (leaf, .leafSwing)]
+            case (true, false): out = [(nestLeft, .nestHut)]
+            case (false, true): out = [(nestRight, .nestHut)]
+            case (false, false): out = []
             }
+            // The garden shed: a second little house hanging on the right, a bit lower and in from the corner, with the
+            // vegetable patch, the rain barrel, the basket and the pantry on its porch (so the cottage isn't crowded).
+            let shed = Surface(ownerID: World.cornerOwner(screen: i, 5), kind: .plant, y: scr.maxY - 158, minX: scr.maxX - 332, maxX: scr.maxX - 202)
+            if !out.isEmpty, shedFree(i, shed) { out.append((shed, .gardenShed)) }
+            return out
         }
+    }
+
+    /// Whether the garden shed's spot (with room above it for its vines) is clear of desktop widgets.
+    func shedFree(_ i: Int, _ shed: Surface) -> Bool {
+        guard screens.indices.contains(i), !widgetIDs.isEmpty else { return true }
+        let scr = screens[i]
+        return !widgetIDs.compactMap { windows[$0] }.contains { $0.maxY > shed.y - 20 && $0.minY < scr.maxY && $0.maxX > shed.minX - 10 && $0.minX < shed.maxX + 10 }
     }
 
     /// Whether each top corner of screen `i` is clear of desktop widgets (where the hanging places go).

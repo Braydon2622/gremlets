@@ -32,6 +32,31 @@ import Testing
         #expect(!hived.beesOut, "in out of the rain")
     }
 
+    @Test func beesGoOutNowAndThenToAFlowerForPollen() throws {
+        let w = world(seed: 806)
+        w.homeCare = 60
+        w.nextPatchAt = .infinity
+        #expect(w.sproutNow(.daisy, ripe: false))
+        let id = try #require(w.sprouts.last?.id)
+        w.sprouts[w.sprouts.count - 1].growth = 0.3
+        // Not out all day: a trip now and then.
+        var outFrames = 0, frames = 0, sawPollen = false, before = 0.0
+        for _ in 0..<(60 * 600) {
+            if let t = w.beeTrip, !sawPollen, t.sproutID == id { before = w.sprouts.first { $0.id == id }?.growth ?? 0 }
+            w.step(1.0 / 60)
+            frames += 1
+            if w.beeTrip != nil { outFrames += 1 }
+            if !sawPollen, w.drainHomeEvents().contains(where: { if case .pollinated = $0 { return true }; return false }) {
+                sawPollen = true
+                let after = w.sprouts.first { $0.id == id }?.growth ?? 0
+                #expect(after - before >= 0.1, "the visit helps the flower grow")
+            }
+        }
+        #expect(sawPollen, "a bee visited the daisy")
+        let share = Double(outFrames) / Double(frames)
+        #expect(share > 0.03 && share < 0.35, "out now and then, not all day (\(share))")
+    }
+
     @Test func autumnLeavesPileUpAndSomeoneSweepsThemOff() throws {
         let w = world(seed: 802)
         w.month = 10

@@ -25,6 +25,67 @@ extension World {
     /// The patch is being visited by bees (the hive's, or the moss's).
     var pollinating: Bool { beesOut || (!isNight && critters.contains { $0.kind == .bee && !$0.leaving }) }
 
+    /// How long a trip takes: out, a little while at the flower, and home.
+    public static let beeTripSeconds = 16.0
+    /// How much a bee's visit grows a flower in the moss.
+    static let pollenBoost = 0.12
+
+    /// A trip out from the hive: one or two bees, out to a growing flower in the moss (or the vegetable patch) for
+    /// pollen, and home. Every minute or two in the daytime, so the bees come and go instead of buzzing about all day.
+    public struct BeeTrip: Equatable, Sendable {
+        public let target: Vec2
+        /// The moss flower they're visiting (nil: the patch).
+        public let sproutID: Int?
+        public let start: Double
+        public let bees: Int
+        var pollinated = false
+        /// 0 at the hive, 1 at the flower: out over the first third, at the flower the middle third, home the last.
+        public func reach(at clock: Double) -> Double {
+            let u = (clock - start) / World.beeTripSeconds
+            if u < 1.0 / 3 { return 0.5 - 0.5 * cos(u * 3 * .pi) }
+            if u < 2.0 / 3 { return 1 }
+            return 0.5 + 0.5 * cos((u - 2.0 / 3) * 3 * .pi)
+        }
+        public func goingOut(at clock: Double) -> Bool { (clock - start) / World.beeTripSeconds < 0.5 }
+    }
+
+    /// Flowers in the moss worth a visit: daisies, dandelions and friends' blooms, still growing or just open.
+    func beeFlowers() -> [(id: Int, at: Vec2)] {
+        sprouts.compactMap { sp in
+            guard sp.kind == .daisy || sp.kind == .dandelion || sp.kind == .friendBloom, sp.growth >= 0.2,
+                  let w = windows[sp.windowID] else { return nil }
+            let p = Vec2(w.minX + sp.offset, w.maxY + 6)
+            guard surfaces.contains(where: { $0.ownerID == sp.windowID && $0.kind == .windowTop && $0.supports(x: p.x) }) else { return nil }
+            return (sp.id, p)
+        }
+    }
+
+    func updateBees(_ dt: Double) {
+        if let t = beeTrip {
+            // At the flower: pollen (it grows a little faster), once per trip.
+            if !t.pollinated, t.reach(at: clock) >= 1, (clock - t.start) / World.beeTripSeconds > 0.45 {
+                beeTrip?.pollinated = true
+                if let id = t.sproutID, let i = sprouts.firstIndex(where: { $0.id == id }), sprouts[i].growth < 1 {
+                    sprouts[i].growth = min(1, sprouts[i].growth + World.pollenBoost)
+                    if sprouts[i].growth >= 1 { sprouts[i].ripeAt = clock }
+                }
+                homeEvents.append(.pollinated(t.target))
+            }
+            if clock - t.start >= World.beeTripSeconds { beeTrip = nil; nextBeeTripAt = clock + rng.range(55, 130) }
+            return
+        }
+        guard beesOut, clock >= nextBeeTripAt, let hive = hiveSpot else { return }
+        // A flower on this screen, not too far away; otherwise the patch (if anything's growing there).
+        let near = beeFlowers().filter { sameScreen($0.at, hive) && ($0.at - hive).length < 1400 }
+        let patchGrowing = vegPatch.contains { $0.crop != nil && !$0.ripe }
+        let target: (id: Int?, at: Vec2)?
+        if let f = near.randomElement(using: &rng), !(patchGrowing && rng.chance(0.3)) { target = (f.id, f.at) }
+        else if patchGrowing, let p = patchSpot(1) { target = (nil, p + Vec2(0, 14)) }
+        else { target = nil }
+        guard let target else { nextBeeTripAt = clock + rng.range(30, 60); return }
+        beeTrip = BeeTrip(target: target.at, sproutID: target.id, start: clock, bees: rng.chance(0.4) ? 2 : 1)
+    }
+
     /// Where the hive hangs (its top, under the eave on the hut's left side).
     public var hiveSpot: Vec2? {
         guard hasHive, let p = nestPorch else { return nil }
@@ -37,6 +98,7 @@ extension World {
     var winter: Bool { month == 12 || month <= 2 }
 
     func updateSeasons(_ dt: Double) {
+        updateBees(dt)
         guard nestPorch != nil else { return }
         let snowing = weather?.sky == .snow
         if autumn { porchLeaves = min(1, porchLeaves + dt / 1500) } else { porchLeaves = max(0, porchLeaves - dt / 3000) }

@@ -62,7 +62,7 @@ import Testing
 }
 
 @Suite struct DailyCareTests {
-    @Test func snacksBuildAStreakAndHitMilestones() {
+    @Test func daysFedOnlyGoUpAndHitMilestones() {
         var c = DailyCare()
         #expect(c.feed(today: "d1", yesterday: "d0") == nil)
         #expect(c.feed(today: "d1", yesterday: "d0") == nil, "a second snack the same day doesn't count twice")
@@ -70,11 +70,9 @@ import Testing
         #expect(c.feed(today: "d2", yesterday: "d1") == nil)
         #expect(c.feed(today: "d3", yesterday: "d2") == 3)
         #expect(c.streak(today: "d3", yesterday: "d2") == 3)
-        #expect(c.streak(today: "d4", yesterday: "d3") == 3, "still alive the next morning")
-        #expect(c.streak(today: "d5", yesterday: "d4") == 0, "a missed day")
-        _ = c.feed(today: "d5", yesterday: "d4")
-        #expect(c.streak(today: "d5", yesterday: "d4") == 1)
-        #expect(c.best == 3)
+        #expect(c.streak(today: "d9", yesterday: "d8") == 3, "a missed day takes nothing away")
+        _ = c.feed(today: "d9", yesterday: "d8")
+        #expect(c.streak(today: "d9", yesterday: "d8") == 4)
     }
 
     @Test func hungryOnlyInTheAfternoonAndOnlyIfUnfed() {

@@ -1,7 +1,7 @@
 import AppKit
 import GremletsCore
 
-/// `gremlet wrapped [YYYY-MM]`: a month with Claude Code as one poster. The numbers, a calendar of every day shaded by
+/// `gremlet wrapped [YYYY-MM]`: your month of real work (the Workshop) as one poster, with what Claude did alongside. The numbers, a calendar of every day shaded by
 /// how much got done, the trees that grew, the busiest day. Saved to ~/Pictures/Gremlets and copied. `--sample`
 /// draws a made-up month so you can see the poster before the month has happened.
 enum WrappedPoster {
@@ -13,6 +13,19 @@ enum WrappedPoster {
         var sessions = 0
         var longestSession: TimeInterval = 0
         var testsGreen = 0
+        /// Your own work, from the Workshop (day of month → that day).
+        var work: [Int: WorkDay] = [:]
+        var dreamsBuilt: [String] = []
+        var dreamNow = ""
+
+        var workMinutes: Int { work.values.reduce(0) { $0 + $1.minutes } }
+        var daysShownUp: Int { work.values.filter { $0.minutes > 0 }.count }
+        var crafts: [(String, Int)] {
+            var t: [String: Double] = [:]
+            for d in work.values { for (k, v) in d.seconds { t[k, default: 0] += v } }
+            return t.filter { $0.value >= 60 }.sorted { $0.value > $1.value }.map { (Calling(rawValue: $0.key)?.title ?? $0.key, Int($0.value / 60)) }
+        }
+        var hasWork: Bool { workMinutes > 0 }
 
         var title: String {
             let f = DateFormatter(); f.dateFormat = "LLLL yyyy"
@@ -27,25 +40,32 @@ enum WrappedPoster {
         var gems: Int { days.values.reduce(0) { $0 + $1.gems } }
         var activeDays: Int { days.values.filter { $0.edits > 0 || $0.tasks > 0 }.count }
         var busiest: (day: Int, edits: Int)? { days.max { $0.value.edits < $1.value.edits }.map { ($0.key, $0.value.edits) }.flatMap { $0.edits > 0 ? $0 : nil } }
-        /// Longest run of days in a row with something done.
-        var streak: Int {
-            var best = 0, run = 0
-            for d in 1...dayCount {
-                if let x = days[d], x.edits > 0 || x.tasks > 0 { run += 1; best = max(best, run) } else { run = 0 }
-            }
-            return best
-        }
     }
 
     /// Pulls the month together from the day log, the session log and the bonsai book.
-    static func gather(year: Int, month: Int, world: World, log: DayLog, sessions: [SessionRecord]) -> Month {
+    static func gather(year: Int, month: Int, world: World, log: DayLog, sessions: [SessionRecord], stats: [String: DayStats] = [:], shop: Workshop? = nil) -> Month {
         var m = Month(year: year, month: month)
+        if let shop {
+            let prefix = String(format: "%04d-%02d-", year, month)
+            for d in shop.history + [shop.today] where d.day.hasPrefix(prefix) { if let n = Int(d.day.dropFirst(prefix.count)) { m.work[n] = d } }
+            m.dreamsBuilt = shop.finished.filter { $0.day.hasPrefix(prefix) }.map(\.title)
+            m.dreamNow = shop.progress.dream + ": " + shop.progress.step
+        }
         var perProject: [String: Int] = [:]
         for d in 1...m.dayCount {
             let key = String(format: "%04d-%02d-%02d", year, month, d)
             if let day = log.days[key] {
                 m.days[d] = day
                 for (p, n) in day.projects ?? [:] { perProject[p, default: 0] += n }
+            }
+            // The Claude stats log counts every edit, task and minute (the day log only counts an edit when a bonsai
+            // leaf grows, and never time), so it wins where it knows more.
+            if let st = stats[key] {
+                var day = m.days[d] ?? DayLog.Day()
+                day.edits = max(day.edits, st.edits)
+                day.tasks = max(day.tasks, st.tasks)
+                day.minutes = max(day.minutes, st.workSeconds / 60)
+                m.days[d] = day
             }
         }
         let cal = Calendar.current
@@ -138,20 +158,30 @@ enum WrappedPoster {
         }
         // Header
         text(m.title, 60, Double(H) - 118, size: 58, weight: .heavy)
-        text("with Claude Code, as it happened on my desktop", 62, Double(H) - 156, size: 21, weight: .semibold, alpha: 0.78)
+        text(m.hasWork ? "my work, as my Gremlets saw it" : "with Claude Code, as it happened on my desktop", 62, Double(H) - 156, size: 21, weight: .semibold, alpha: 0.78)
         text("Gremlets", Double(W) - 60, Double(H) - 108, size: 20, weight: .bold, alpha: 0.7, right: true)
 
         // Numbers
         let hours = m.minutes / 60
-        var stats: [(String, String)] = [
-            ("\(m.edits)", "file edits · a leaf each"),
-            ("\(m.tasks)", "tasks finished · a flower each"),
-            (hours >= 10 ? "\(Int(hours.rounded()))" : String(format: "%.1f", hours), "hours beside Claude"),
-            ("\(m.activeDays)", "day\(m.activeDays == 1 ? "" : "s") you worked with Claude"),
-        ]
-        if m.streak >= 2 { stats.append(("\(m.streak)", "days in a row at best")) }
-        if m.sessions > 0 { stats.append(("\(m.sessions)", "session\(m.sessions == 1 ? "" : "s") · longest \(SessionRecord.duration(m.longestSession))")) }
-        if m.testsGreen > 0 { stats.append(("\(m.testsGreen)", "green test run\(m.testsGreen == 1 ? "" : "s")")) }
+        var stats: [(String, String)] = []
+        if m.hasWork {
+            let wh = Double(m.workMinutes) / 60
+            stats.append((wh >= 10 ? "\(Int(wh.rounded()))" : String(format: "%.1f", wh), "hours of your own work"))
+            stats.append(("\(m.daysShownUp)", "day\(m.daysShownUp == 1 ? "" : "s") you showed up"))
+            if let top = m.crafts.first { stats.append(("\(top.1 / 60 >= 1 ? "\(top.1 / 60) h" : "\(top.1) min")", "most of it \(top.0.lowercased())")) }
+            stats.append(("\(m.dreamsBuilt.count)", m.dreamsBuilt.isEmpty ? "dreams finished · now on \(m.dreamNow.lowercased())" : "dream\(m.dreamsBuilt.count == 1 ? "" : "s") built: " + m.dreamsBuilt.joined(separator: ", ")))
+            if m.tasks > 0 { stats.append(("\(m.tasks)", "tasks Claude finished alongside you")) }
+            let rests = m.work.values.reduce(0) { $0 + $1.rests }
+            if rests > 0 { stats.append(("\(rests)", "rest\(rests == 1 ? "" : "s") taken")) }
+        } else {
+            stats += [
+                ("\(m.edits)", "file edits · a leaf each"),
+                ("\(m.tasks)", "tasks finished · a flower each"),
+                (hours >= 10 ? "\(Int(hours.rounded()))" : String(format: "%.1f", hours), "hours beside Claude"),
+                ("\(m.activeDays)", "day\(m.activeDays == 1 ? "" : "s") you worked with Claude"),
+            ]
+            if m.sessions > 0 { stats.append(("\(m.sessions)", "session\(m.sessions == 1 ? "" : "s") · longest \(SessionRecord.duration(m.longestSession))")) }
+        }
         if m.houses > 0 { stats.append(("\(m.houses)", "building\(m.houses == 1 ? "" : "s") added to the village")) }
         if m.gems > 0 { stats.append(("\(m.gems)", "gem\(m.gems == 1 ? "" : "s") dug up")) }
         let tileW = 468.0, tileH = 104.0, top = Double(H) - 200
@@ -170,6 +200,7 @@ enum WrappedPoster {
         let cal = Calendar.current
         let firstWD = (cal.component(.weekday, from: m.firstDay) + 5) % 7   // 0 = Monday
         let maxEdits = max(1, m.days.values.map(\.edits).max() ?? 1)
+        let maxWork = max(1, m.work.values.map(\.minutes).max() ?? 1)
         let todayC = cal.dateComponents([.year, .month, .day], from: Date())
         let gridTop = y - 44
         for (i, n) in ["M", "T", "W", "T", "F", "S", "S"].enumerated() { text(n, 60 + Double(i) * (cell + gap) + cell / 2, gridTop - 16, size: 12, weight: .bold, alpha: 0.5, centered: true) }
@@ -178,10 +209,11 @@ enum WrappedPoster {
             let x = 60 + Double(col) * (cell + gap), cy = gridTop - 24 - Double(row + 1) * (cell + gap) + gap
             let day = m.days[d]
             let isFuture = (todayC.year ?? 0, todayC.month ?? 0, todayC.day ?? 0) < (m.year, m.month, d)
-            let level = day.map { Double($0.edits) / Double(maxEdits) } ?? 0
+            let worked = m.work[d]?.minutes ?? 0
+            let level = m.hasWork ? Double(worked) / Double(maxWork) : (day.map { Double($0.edits) / Double(maxEdits) } ?? 0)
             let p = CGPath(roundedRect: CGRect(x: x, y: cy, width: cell, height: cell), cornerWidth: 10, cornerHeight: 10, transform: nil)
             ctx.addPath(p)
-            if let day, day.edits > 0 || day.tasks > 0 {
+            if m.hasWork ? worked > 0 : (day.map { $0.edits > 0 || $0.tasks > 0 } ?? false) {
                 ctx.setFillColor(CGColor(red: 0.36 - 0.1 * level, green: 0.72 + 0.1 * level, blue: 0.28, alpha: 0.35 + 0.65 * max(0.15, level)))
             } else {
                 ctx.setFillColor(ink.withAlphaComponent(isFuture ? 0.03 : 0.08).cgColor)
@@ -189,7 +221,7 @@ enum WrappedPoster {
             ctx.fillPath()
             let isToday = todayC.year == m.year && todayC.month == m.month && todayC.day == d
             if isToday { ctx.addPath(p); ctx.setStrokeColor(ink.withAlphaComponent(0.8).cgColor); ctx.setLineWidth(2); ctx.strokePath() }
-            let strong = (day?.edits ?? 0) > 0
+            let strong = m.hasWork ? worked > 0 : (day?.edits ?? 0) > 0
             NSAttributedString(string: "\(d)", attributes: [.font: NSFont.monospacedDigitSystemFont(ofSize: 13, weight: .bold),
                                                                .foregroundColor: strong ? NSColor.white : ink.withAlphaComponent(isFuture ? 0.3 : 0.6)])
                 .draw(at: CGPoint(x: x + 8, y: cy + cell - 22))
@@ -200,7 +232,11 @@ enum WrappedPoster {
         }
         let gridRows = Int(ceil(Double(firstWD + m.dayCount) / 7))
         let gridBottom = gridTop - 24 - Double(gridRows) * (cell + gap) + gap
-        if let b = m.busiest {
+        if m.hasWork, let b = m.work.max(by: { $0.value.minutes < $1.value.minutes }), b.value.minutes > 0 {
+            let f = DateFormatter(); f.dateFormat = "EEEE d"
+            let date = cal.date(byAdding: .day, value: b.key - 1, to: m.firstDay) ?? m.firstDay
+            text("Biggest day: \(f.string(from: date)), \(b.value.minutes) minutes", 60, gridBottom - 30, size: 15, weight: .semibold, alpha: 0.75)
+        } else if let b = m.busiest {
             let f = DateFormatter(); f.dateFormat = "EEEE d"
             let date = cal.date(byAdding: .day, value: b.day - 1, to: m.firstDay) ?? m.firstDay
             text("Busiest day: \(f.string(from: date)), \(b.edits) edits", 60, gridBottom - 30, size: 15, weight: .semibold, alpha: 0.75)
@@ -225,7 +261,7 @@ enum WrappedPoster {
             ty -= 126
         }
         y = min(gridBottom, ty) - 60
-        text("Every edit grew a leaf, every finished task a flower, every green test run a golden fruit.", 60, max(40, y), size: 15, weight: .semibold, alpha: 0.6)
+        text(m.hasWork ? "Every minute of real work went into the dream. Nothing was read, only counted." : "Every edit grew a leaf, every finished task a flower, every green test run a golden fruit.", 60, max(40, y), size: 15, weight: .semibold, alpha: 0.6)
         NSGraphicsContext.restoreGraphicsState()
         guard let image = ctx.makeImage() else { return nil }
         return (image, CGSize(width: W, height: H))

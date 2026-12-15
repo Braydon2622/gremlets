@@ -41,8 +41,13 @@ final class DesktopIcons {
             end try
             set out to out & "size" & tab & sz & linefeed
             repeat with i in (items of desktop)
-                set p to desktop position of i
-                set out to out & (name of i) & tab & (item 1 of p) & tab & (item 2 of p) & linefeed
+                -- One item without a position (Stacks, a disk) shouldn't stop the rest.
+                try
+                    set p to desktop position of i
+                    set out to out & (name of i) & tab & (item 1 of p) & tab & (item 2 of p) & linefeed
+                on error
+                    set out to out & "nopos" & linefeed
+                end try
             end repeat
             return out
         end tell
@@ -71,16 +76,19 @@ final class DesktopIcons {
         lastError = problem.map { $0.contains("-1743") || $0.contains("Not authorized") ? "Allow Gremlets to control Finder in System Settings → Privacy & Security → Automation" : $0 }
         guard problem == nil, let primary = NSScreen.screens.first else { onChange(); return }
         var size = 64.0
-        var parsed: [Icon] = []
+        var parsed: [Icon] = [], unplaced = 0
         for (n, line) in text.split(separator: "\n").enumerated() {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             if f.first == "size", f.count >= 2 { size = Double(f[1]) ?? 64; continue }
+            if f.first == "nopos" { unplaced += 1; continue }
             guard f.count >= 3, let x = Double(f[1]), let y = Double(f[2]) else { continue }
             // Finder reports each icon's centre, top-left based; flip to Cocoa coordinates.
             let cy = Double(primary.frame.height) - y
             parsed.append(Icon(name: f[0], rect: CGRect(x: x - size / 2, y: cy - size / 2, width: size, height: size), id: n))
         }
         icons = parsed
+        // Every item but none with a place on the desktop: Stacks is on (or the icons are hidden).
+        if parsed.isEmpty, unplaced > 0 { lastError = "Your desktop uses Stacks, so there are no icons to play on. Turn Stacks off (right-click the desktop) to try it." }
         onChange()
     }
 

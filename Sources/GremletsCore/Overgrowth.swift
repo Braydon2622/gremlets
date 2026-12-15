@@ -270,6 +270,29 @@ extension World {
             let x = (c.pos.x < s.minX + s.width / 2 ? s.minX + 26 : s.maxX - 26).clamped(s.minX + 10, s.maxX - 10)
             add("trimMoss", 0.35 + (mossMinutes - 170) / 120) { self.startMossTask(c, .trim(window: s.ownerID, offset: x - w.minX), walkTo: x) }
         }
+        // The grass along the bottom of the screen is theirs to look after too: water it when it's getting dry, mow
+        // it to keep it healthy, and trim it back where it's getting thick.
+        if s.kind == .floor, let b = bed(s.ownerID) {
+            let spans = floorMoss(-s.ownerID - 1).filter { $0.hi > s.minX && $0.lo < s.maxX }
+            if let sp = spans.min(by: { abs(($0.lo + $0.hi) / 2 - c.pos.x) < abs(($1.lo + $1.hi) / 2 - c.pos.x) }) {
+                let lo = max(sp.lo + 12, s.minX + 12), hi = min(sp.hi - 12, s.maxX - 12)
+                if hi > lo {
+                    let x = c.pos.x.clamped(lo, hi)
+                    if mossCare < 0.8 || c.hasRainwater {
+                        add("waterGrass", 0.5 + (1 - mossCare) * (mossThirsty ? 10 : 4) + (c.hasRainwater ? 12 : 0)) {
+                            self.startMossTask(c, .water(window: s.ownerID, offset: x - b.minX), walkTo: x)
+                        }
+                    }
+                    if mossMinutes >= 30, !mossThirsty, hi - lo > 80 {
+                        let to = abs(c.pos.x - lo) > abs(c.pos.x - hi) ? lo : hi
+                        add("mowGrass", 0.45 + (mossMinutes > 150 ? 0.6 : 0)) { self.startMossTask(c, .mow(window: s.ownerID, to: to - b.minX), walkTo: c.pos.x) }
+                    }
+                    if mossMinutes > 170 {
+                        add("trimGrass", 0.3 + (mossMinutes - 170) / 120) { self.startMossTask(c, .trim(window: s.ownerID, offset: x - b.minX), walkTo: x) }
+                    }
+                }
+            }
+        }
         // Plant moss along the bottom of the screen, in the mossy corners (the middle stays clear).
         if s.kind == .floor, mossMinutes >= 15, !mossThirsty, let b = bed(s.ownerID), mossPatches.filter({ $0.windowID == s.ownerID }).count < 6 {
             let spans = floorMoss(-s.ownerID - 1)
@@ -478,7 +501,7 @@ extension World {
             c.mossTask = nil
             c.set(.react, duration: c.animationLength(for: .react))
         case .mow(let wid, let to):
-            guard let w = windows[wid], s.ownerID == wid else { c.mowing = false; c.mossTask = nil; c.set(.idle, duration: 0.3); return }
+            guard let w = bed(wid), s.ownerID == wid else { c.mowing = false; c.mossTask = nil; c.set(.idle, duration: 0.3); return }
             if !t.acting {
                 t.acting = true; c.mossTask = t
                 c.mowing = true
@@ -506,7 +529,7 @@ extension World {
             c.idleVariant = "look"
             c.set(.idle, duration: 2)
         case .water(let wid, let offset):
-            guard let w = windows[wid], s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
+            guard let w = bed(wid), s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
             let x = w.minX + offset
             if !t.acting {
                 if abs(c.pos.x - x) > 6 { c.targetX = x; c.set(.walk, duration: 20); return }
@@ -521,7 +544,7 @@ extension World {
             c.mossTask = nil
             c.set(.idle, duration: 0.5)
         case .trim(let wid, let offset):
-            guard let w = windows[wid], s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
+            guard let w = bed(wid), s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
             let x = w.minX + offset
             if !t.acting {
                 if abs(c.pos.x - x) > 6 { c.targetX = x; c.set(.walk, duration: 20); return }

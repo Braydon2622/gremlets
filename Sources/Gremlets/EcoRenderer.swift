@@ -198,26 +198,28 @@ final class EcoRenderer {
         let t = CACurrentMediaTime()
         h.position = CGPoint(x: (pt.x + nestSway).rounded(), y: pt.y.rounded())
         hiveLayer = h
-        // Its bees: out over the patch in the daytime, a loop there and back.
-        let want = world.beesOut ? 3 : 0
+        // Its bees: now and then one or two fly out to a flower (or the patch) for pollen, and home again.
+        let trip = world.beeTrip
+        let want = trip?.bees ?? 0
         while beeLayers.count > want { beeLayers.removeLast().removeFromSuperlayer() }
         while beeLayers.count < want {
             let l = pixelLayer(); l.zPosition = 1.36; l.anchorPoint = CGPoint(x: 0.5, y: 0.5)
             beeLayers.append(l)
         }
-        guard let patch = world.patchSpot(1), let (_, pp) = local(patch) else { return }
+        guard let trip, let (tsi, tp) = local(trip.target), tsi == si else { return }
         let door = CGPoint(x: pt.x + nestSway, y: pt.y - 16)
+        let u = trip.reach(at: world.time)
+        let out = trip.goingOut(at: world.time)
         for (i, l) in beeLayers.enumerated() {
             attach(l, si)
             let img = EcoArt.critter(.bee, frame: Int(t * 14 + Double(i)) % 2)
             l.contents = img
             l.bounds = CGRect(x: 0, y: 0, width: Double(img.width) * 2, height: Double(img.height) * 2)
-            let phase = t * 0.16 + Double(i) / 3
-            let u = 0.5 - 0.5 * cos(phase * 2 * .pi)   // out to the patch and back home
-            let x = door.x + (pp.x - door.x) * u + sin(t * 2.1 + Double(i) * 2) * 9
-            let y = door.y + (pp.y + 14 - door.y) * u + sin(t * 3.3 + Double(i)) * 6 + sin(u * .pi) * 18
-            let goingOut = sin(phase * 2 * .pi) > 0
-            l.setAffineTransform(CGAffineTransform(scaleX: (goingOut == (pp.x > door.x)) ? 1 : -1, y: 1))
+            // A loop along the way, and a busy little hover over the flower.
+            let hover = u >= 1 ? 1.0 : 0.4
+            let x = door.x + (tp.x - door.x) * u + sin(t * (u >= 1 ? 4.2 : 2.1) + Double(i) * 2) * 9 * hover + Double(i) * 6
+            let y = door.y + (tp.y + 8 - door.y) * u + sin(t * 3.3 + Double(i)) * 6 + sin(u * .pi) * 30
+            l.setAffineTransform(CGAffineTransform(scaleX: (out == (tp.x > door.x)) ? 1 : -1, y: 1))
             l.position = CGPoint(x: x.rounded(), y: y.rounded())
         }
     }
@@ -234,8 +236,9 @@ final class EcoRenderer {
             nextPetal = CACurrentMediaTime() + .random(in: 2.5...5)
             overlay.burst([Effects.petal], si: si, at: CGPoint(x: origin.x + .random(in: 6...60), y: origin.y + 70), count: 1, dx: -30...20, dy: -60 ... -30, duration: 3.2)
         }
-        let key = "\(world.leafLevel)\(world.snowLevel)"
-        guard let img = PorchArt.season(leaves: world.leafLevel, snow: world.snowLevel) else {
+        // Autumn leaves only: the white snow pile over the cap read as a glitchy outline (Braydon, Dec 2026).
+        let key = "\(world.leafLevel)"
+        guard let img = PorchArt.season(leaves: world.leafLevel, snow: 0) else {
             if let s = seasonLayer { fadeOut(s.layer); seasonLayer = nil }
             return
         }
@@ -313,7 +316,7 @@ final class EcoRenderer {
             e.layer.bounds = CGRect(x: 0, y: 0, width: Double(img.width) * artScale, height: Double(img.height) * artScale)
             e.key = key
         }
-        e.layer.position = CGPoint(x: (pt.x + nestSway).rounded(), y: pt.y.rounded() - 2)
+        e.layer.position = CGPoint(x: (pt.x + (world.shedPorch == nil ? nestSway : 0)).rounded(), y: pt.y.rounded() - 2)
         patchLayer = e
     }
 
@@ -615,6 +618,8 @@ final class EcoRenderer {
                 if Int.random(in: 0..<4) == 0 { overlay.showBubble(["There. Cozy.", "Light for the moss.", "Night night, moss."].randomElement()!, on: by, seconds: 1.5) }
             case .lanternTaken:
                 break
+            case .pollinated(let p):
+                if let (si, pt) = local(p) { overlay.burst([Effects.sparkle], si: si, at: pt, count: 3, dx: -6...6, dy: 2...12, duration: 0.8, stagger: 0.15) }
             case .beeBonus(let p):
                 if let (si, pt) = local(p) { overlay.burst([Effects.smallHeart, Effects.sparkle], si: si, at: pt, count: 2, dx: -8...8, dy: 4...16, duration: 0.9, stagger: 0.2) }
             case .swept(let p, let by, let snow):

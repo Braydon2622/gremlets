@@ -398,6 +398,7 @@ final class OverlayController {
         l.isHidden = false
     }
 
+
     private func makeLayer(for c: Creature) -> CALayer {
         let l = CALayer()
         l.bounds = CGRect(x: 0, y: 0, width: c.size.x, height: c.size.y)

@@ -35,7 +35,7 @@ public enum Idea: String, CaseIterable, Sendable {
     /// The brain's names for the choices this covers.
     var choices: Set<String> {
         switch self {
-        case .garden: return ["plantMoss", "plantFar", "widgetMoss", "tendMoss", "waterMoss", "trimMoss", "pruneMoss", "mowMoss", "tendTree", "buildPad", "climbVine", "waterSprout", "tend"]
+        case .garden: return ["plantMoss", "plantFar", "widgetMoss", "tendMoss", "waterMoss", "waterGrass", "mowGrass", "trimGrass", "trimMoss", "pruneMoss", "mowMoss", "tendTree", "buildPad", "climbVine", "waterSprout", "tend"]
         case .forage: return ["forage"]
         case .supper: return ["supper"]
         case .rainwater: return ["fetchWater"]

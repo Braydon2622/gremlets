@@ -11,7 +11,7 @@ enum MenuTreeIcon {
         let key = "\(t.project)|\(t.edits / 4)|\(t.blooms)|\(t.fruit)|\(t.branches.count)|\(month)|\(waiting)"
         if let c = cache, c.key == key { return c.image }
         let layout = BonsaiGeometry.layout(t)
-        let bare = BonsaiArt.isWinter(month) && t.species.deciduous
+        let bare = false   // every tree keeps its leaves (snow on top in winter)
         let img = NSImage(size: NSSize(width: 20, height: 18), flipped: false) { _ in
             guard let ctx = NSGraphicsContext.current?.cgContext else { return false }
             let b = layout.bounds

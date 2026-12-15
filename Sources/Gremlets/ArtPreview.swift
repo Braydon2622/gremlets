@@ -70,12 +70,12 @@ enum ArtPreview {
         for (k, img) in rb.enumerated() { ctxR.draw(img, in: CGRect(x: 20 + k * (40 * 8 + 20), y: 20, width: img.width * 8, height: img.height * 8)) }
         write(ctxR.makeImage()!, dir.appendingPathComponent("rainbows.png"))
         // The hanging places in the top corners.
-        let tops = [TopStructureArt.nestHut(lit: false, stage: 0), TopStructureArt.nestHut(lit: true, stage: 0), TopStructureArt.leafSwing]
-        let ctxTop = CGContext(data: nil, width: 36 * 6 * 3 + 80, height: 28 * 6 + 40, bitsPerComponent: 8, bytesPerRow: 0,
+        let tops = [TopStructureArt.nestHut(lit: false, stage: 0), TopStructureArt.nestHut(lit: true, stage: 0), TopStructureArt.gardenShed(lit: false), TopStructureArt.gardenShed(lit: true), TopStructureArt.leafSwing]
+        let ctxTop = CGContext(data: nil, width: 44 * 6 * 5 + 120, height: 28 * 6 + 40, bitsPerComponent: 8, bytesPerRow: 0,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctxTop.setFillColor(CGColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)); ctxTop.fill(CGRect(x: 0, y: 0, width: ctxTop.width, height: ctxTop.height))
         ctxTop.interpolationQuality = .none
-        for (k, img) in tops.enumerated() { ctxTop.draw(img, in: CGRect(x: 20 + k * (36 * 6 + 20), y: 20, width: img.width * 6, height: img.height * 6)) }
+        for (k, img) in tops.enumerated() { ctxTop.draw(img, in: CGRect(x: 20 + k * (44 * 6 + 20), y: 20, width: img.width * 6, height: img.height * 6)) }
         // The menu bar logo, idle / working / waiting, on a light and a dark bar.
         let ctxL = CGContext(data: nil, width: 3 * 22 * 4 + 80, height: 2 * 18 * 4 + 60, bitsPerComponent: 8, bytesPerRow: 0,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
@@ -322,7 +322,7 @@ enum ArtPreview {
         let tW = PropArt.treeWidthPx * 3 + 30, tH = 120 * 3 + 20
         let ctxT = CGContext(data: nil, width: tW * 5, height: tH, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctxT.setFillColor(CGColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)); ctxT.fill(CGRect(x: 0, y: 0, width: tW * 5, height: tH)); ctxT.interpolationQuality = .none
-        for (k, (seed, shelfPx, month, mirror)) in [(UInt64(3), 70, 6, false), (11, 100, 6, false), (29, 55, 10, false), (47, 90, 4, false), (5, 80, 6, true)].enumerated() {
+        for (k, (seed, shelfPx, month, mirror)) in [(UInt64(3), 70, 6, false), (11, 100, 6, false), (29, 55, 10, false), (47, 90, 12, false), (5, 80, 1, true)].enumerated() {
             let img = PropArt.tree(heightPx: shelfPx + 14, shelfPx: shelfPx, seed: seed, month: month, mirror: mirror)
             let x = k * tW + 10
             ctxT.draw(img, in: CGRect(x: x, y: 10, width: img.width * 3, height: img.height * 3))

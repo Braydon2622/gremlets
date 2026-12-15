@@ -191,9 +191,35 @@ final class ControlServer {
         }
     }
 
-    private func receive(_ conn: NWConnection) {
-        conn.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [weak self] data, _, _, _ in
-            guard let self, let data, let text = String(data: data, encoding: .utf8) else { conn.cancel(); return }
+    /// The most a request may be (a hook's Stop note with a review of the changes runs to tens of KB).
+    static let maxRequest = 1_000_000
+
+    /// Reads the whole request: headers, then as much body as Content-Length says (a big POST arrives in pieces).
+    private func receive(_ conn: NWConnection, _ sofar: Data = Data()) {
+        conn.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [weak self] data, _, done, error in
+            guard let self else { conn.cancel(); return }
+            var got = sofar
+            if let data { got.append(data) }
+            if error == nil, !done, got.count < Self.maxRequest, !Self.complete(got) {
+                self.receive(conn, got)
+                return
+            }
+            guard !got.isEmpty, let text = String(data: got, encoding: .utf8) else { conn.cancel(); return }
+            self.reply(conn, text)
+        }
+    }
+
+    /// The headers have arrived and so has the body they announce.
+    static func complete(_ data: Data) -> Bool {
+        guard let end = data.range(of: Data("\r\n\r\n".utf8)) else { return false }
+        let head = String(decoding: data[..<end.lowerBound], as: UTF8.self).lowercased()
+        let length = head.components(separatedBy: "\r\n").first { $0.hasPrefix("content-length:") }
+            .flatMap { Int($0.dropFirst(15).trimmingCharacters(in: .whitespaces)) } ?? 0
+        return data.count - end.upperBound >= length
+    }
+
+    private func reply(_ conn: NWConnection, _ text: String) {
+        do {
             let (status, body, type) = self.route(text)
             let reason = [200: "OK", 202: "Accepted", 400: "Bad Request", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed", 409: "Conflict"][status] ?? "OK"
             var headers = "HTTP/1.1 \(status) \(reason)\r\nContent-Type: \(type)\r\nContent-Length: \(body.utf8.count)\r\n"
@@ -233,7 +259,7 @@ final class ControlServer {
         }
         if method == "POST", let split = request.range(of: "\r\n\r\n") {
             let body = String(request[split.upperBound...])
-            if !body.isEmpty { query["_body"] = String(body.prefix(4000)) }
+            if !body.isEmpty { query["_body"] = body }   // each handler keeps only what it needs
         }
         let (status, body) = handle(method, pathAndQuery[0], query)
         return (status, body, Self.json)

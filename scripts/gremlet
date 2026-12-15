@@ -8,18 +8,15 @@
 #   gremlet say "text" [seconds] the Gremlet nearest your cursor pops up with a speech bubble (default 8 s)
 #   gremlet hobby [shelf|floor|<platform>]  the Gremlet nearest your cursor starts a window-box garden now; platforms:
 #                                plank stone leaf cloud mushroom branch swing basket carpet treehouse snail
-#   gremlet pair                 pair with your phone (opens a QR code to scan)
-#   gremlet send [name]          send a Gremlet through the portal to your phone
 #   gremlet status               what's out and whether a focus timer is running
 #   gremlet meteors | festival | lanterns   start a little grove moment now
 #   gremlet ferry | merchant     call the sky ferry, or the traveling merchant
-#   gremlet ferry cross          the ferry makes one stop and sails through the doorway to the linked screen
-#   gremlet snapshot             save a picture of your village (Pictures/Gremlets) and copy it
+#   gremlet open-home            open the Gremlets Home window (everything in one place)
+#   gremlet workshop             what the Workshop saw today: minutes, the craft you are on, the dream
 #   gremlet fullscreen [off]     preview how they tidy into the corners when an app is full screen (30 s)
 #   gremlet plant                swap the corner plant for another one now
 #   gremlet notch                someone climbs up to the home under the notch for a nap in the hammock
-#   gremlet village-page [folder] a read-only web page of your village to put online (counts only, no project names)
-#   gremlet wrapped [YYYY-MM]    the month with Claude Code as a poster (--sample to preview)
+#   gremlet wrapped [YYYY-MM]    your month as a poster: your work, the days you showed up, dreams built (--sample to preview)
 #   gremlet kite                 a free Gremlet flies a kite for a while
 #   gremlet garden [water|snack|plant N]  the Focus Garden and today's snack (plant N: a test plant at stage N)
 #   gremlet stairs | cart        build a block staircase up to a window / lay a minecart rail along a wide one
@@ -47,24 +44,17 @@
 #   gremlet pantry [n]           what's in the pantry (or set it, 0-6), the care points, the house's stage
 #   gremlet ask [idea] [name]    what the right-click menu does: with no idea, lists what each could do now
 #   gremlet picnic|blanket       a lunchtime picnic now / a blanket brought over to you
-#   gremlet quest                the launch quest list; quest done N | undo N | add TEXT | remove N | nag
+#   gremlet quest                (personal build) the launch quest list; quest done N | undo N | add TEXT | remove N | nag
 #   gremlet friendseed           a friend's flower comes up in the moss (as if a friend's Gremlet brought a seed)
 #   gremlet weather [sky|live]   the weather now; preview rain|drizzle|storm|snow|wind|clear for two minutes; live goes back
 #   gremlet weather city <name>  get the real weather there (Open-Meteo); gremlet weather snowman: someone rolls one now
 #   gremlet boost                two Gremlets team up: one boosts the other onto a window just out of reach
 #   gremlet react screenshot|battery|plugged|offline|online   preview how they react to your Mac
-#   gremlet link [right|left] [habitat-url]   link an iPad/phone screen on that edge (opens a QR); gremlet unlink; gremlet cross sends one over
 #   gremlet season winter|spring|summer|autumn|auto   preview a season for ten minutes (trees, village, islands)
 #   gremlet night on|off|auto    preview night (lanterns, fireflies, spirits) for ten minutes
-#   gremlet timelapse [project]  stitch the daily village postcards into a video, or one tree's days into a GIF
-#   gremlet forest               every project's tree on one hillside (Pictures/Gremlets), copied
-#   gremlet recap [project]      the last Claude session as a card: tree before/after, numbers, minute strip (--sample to preview)
-#   gremlet card [project]       save a card of a project's bonsai with its story (Pictures/Gremlets) and copy it
 #   gremlet demo [seconds]       play a scripted Claude session on your front window and record it, plus a GIF (Movies/Gremlets)
 #   gremlet grow [tasks]         count Claude tasks toward the grove by hand (default 1)
 #   gremlet run <command...>     run a command, then pass/fail on its exit code (exit code is preserved)
-#   gremlet watch [--name N] <command...>   follow a long job on your iPhone: Lock Screen progress, an alert when
-#                                it ends (with the error lines if it failed); exit code is preserved
 #
 # Talks to the Gremlets app on 127.0.0.1 only. Set GREMLETS_PORT if you changed the port.
 PORT="${GREMLETS_PORT:-47920}"
@@ -92,14 +82,14 @@ case "${1:-}" in
       esac
     done
     call "$q" >/dev/null ;;
-  pair)    call phone/pair && echo && open "http://127.0.0.1:${PORT}/pair" ;;
-  send)    curl -s -m 2 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "name=${2:-}" "${URL}/phone/send"; echo ;;
   wish)    call wish >/dev/null && echo "✨" ;;   # shh
   status)  call status GET; echo ;;
-  ferry)   if [ "${2:-}" = "cross" ]; then call "ferry?cross=1"; echo; else call ferry >/dev/null; fi ;;
+  ferry)   call ferry >/dev/null ;;
+  open-home) call open-home >/dev/null ;;
+  workshop) call workshop; echo ;;
   merchant) call merchant >/dev/null ;;
   kite)    call kite; echo ;;
-  stairs|cart|chest|expedition|unlink|cross|boost|notch|plant) call "$1"; echo ;;
+  stairs|cart|chest|expedition|boost|notch|plant) call "$1"; echo ;;
   react)   call "react?name=${2:-screenshot}"; echo ;;
   sprout)  call "sprout?kind=${2:-}"; echo ;;
   fireflies) call fireflies; echo ;;
@@ -137,7 +127,6 @@ case "${1:-}" in
              "") call moss ;;
              *) call "moss?minutes=$2" ;;
            esac; echo ;;
-  village-page) curl -s -m 20 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "dir=${2:-}" "${URL}/village-page"; echo ;;
   fullscreen) if [ "${2:-}" = "off" ]; then call "compact?off=1"; else call compact; fi; echo ;;
   weather) case "${2:-}" in
              "") call weather ;;
@@ -145,16 +134,9 @@ case "${1:-}" in
              city) shift 2; curl -s -m 5 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "city=$*" "${URL}/weather" ;;
              *) call "weather?sky=$2" ;;
            esac; echo ;;
-  link)    curl -s -m 5 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "side=${2:-right}" --data-urlencode "habitat=${3:-}" "${URL}/link"; echo; open "http://127.0.0.1:${PORT}/link" ;;
   wrapped) if [ "${2:-}" = "--sample" ]; then curl -s -m 20 -X POST -H 'X-Gremlets: 1' "${URL}/wrapped?sample=1"; else curl -s -m 20 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "month=${2:-}" "${URL}/wrapped"; fi; echo ;;
-  snapshot) call snapshot; echo; echo 'Caption idea: "My desktop village so far. Every building is a Claude Code session, every plant grew from a finished task."' ;;
   season)  call "season?name=${2:-auto}"; echo ;;
   night)   call "night?on=${2:-auto}"; echo ;;
-  timelapse) curl -s -m 120 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "project=${2:-}" "${URL}/timelapse"; echo ;;
-  recap)   if [ "${2:-}" = "--sample" ]; then curl -s -m 10 -X POST -H 'X-Gremlets: 1' "${URL}/recap?sample=1"; else curl -s -m 10 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "project=${2:-}" "${URL}/recap"; fi; echo ;;
-  forest)  call forest; echo; echo 'Caption idea: "Every project I have worked on with Claude Code, as a tree. The big ones are the ones I kept coming back to."' ;;
-  card)    curl -s -m 5 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "project=${2:-}" "${URL}/card"; echo
-           echo 'Caption idea: "This bonsai is my project. A branch per Claude Code session, a leaf per file edit, a flower per task, fruit when the tests pass."' ;;
   demo)
     secs="${2:-42}"
     out="$(curl -s -m 2 -X POST -H 'X-Gremlets: 1' "${URL}/demo?seconds=${secs}&pid=$PPID")" || { echo "gremlet: the Gremlets app isn't running" >&2; exit 1; }
@@ -178,42 +160,12 @@ except Exception: print("")')"
              plant) call "garden?do=plant&stage=${3:-4}" ;;
              *) call garden ;;
            esac; echo ;;
-  watch)
-    # Run a long command and follow it on the iPhone: progress on the Lock Screen, an alert when it ends (with the
-    # last lines it printed if it failed). The exit code is preserved.
-    shift
-    name=""
-    if [ "${1:-}" = "--name" ]; then name="${2:-}"; shift 2; fi
-    [ $# -gt 0 ] || { echo "usage: gremlet watch [--name \"Build\"] <command...>" >&2; exit 2; }
-    [ -n "$name" ] || name="$(basename "$1")${2:+ $2}${3:+ $3}"
-    id="j$(date +%s)$$"
-    log="$(mktemp -t gremlet-watch)"
-    curl -s -m 2 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=start" --data-urlencode "id=$id" --data-urlencode "name=$name" "${URL}/job" >/dev/null 2>&1 \
-      || echo "gremlet: the Gremlets app isn't running; running without it" >&2
-    (
-      last=""
-      while sleep 5; do
-        line="$(tail -c 600 "$log" 2>/dev/null | tr '\r' '\n' | grep -v '^[[:space:]]*$' | tail -1 | cut -c1-200)"
-        if [ -n "$line" ] && [ "$line" != "$last" ]; then
-          last="$line"
-          curl -s -m 2 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=progress" --data-urlencode "id=$id" --data-urlencode "line=$line" "${URL}/job" >/dev/null 2>&1
-        fi
-      done
-    ) &
-    mon=$!
-    "$@" 2>&1 | tee "$log"
-    code=${PIPESTATUS[0]}
-    kill "$mon" 2>/dev/null; wait "$mon" 2>/dev/null
-    tail -n 15 "$log" | tr '\r' '\n' | sed $'s/\x1b\\[[0-9;?]*[A-Za-z]//g' | grep -v '^[[:space:]]*$' | tail -n 8 | cut -c1-200 > "$log.tail"
-    curl -s -m 3 -X POST -H 'X-Gremlets: 1' --data-binary @"$log.tail" "${URL}/job?do=end&id=$id&code=$code" >/dev/null 2>&1
-    rm -f "$log" "$log.tail"
-    exit "$code" ;;
   run)
     shift
     [ $# -gt 0 ] || { echo "usage: gremlet run <command...>" >&2; exit 2; }
     "$@"; code=$?
     if [ $code -eq 0 ]; then call pass >/dev/null; else call fail >/dev/null; fi
     exit $code ;;
-  ""|-h|--help|help) sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//' ;;
+  ""|-h|--help|help) sed -n '2,/^PORT=/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//' ;;
   *) echo "gremlet: unknown action '$1' (try: gremlet help)" >&2; exit 2 ;;
 esac

@@ -63,6 +63,8 @@ public enum HomeEvent: Equatable, Sendable {
     case lanternTaken(Vec2, by: Int)
     /// The bees brought something extra to a picking (Seasons.swift).
     case beeBonus(Vec2)
+    /// A bee from the hive gathered pollen from a flower (or the patch) here.
+    case pollinated(Vec2)
     /// The porch swept of leaves (or snow).
     case swept(Vec2, by: Int, snow: Bool)
     /// A firefly into the jar; the jar let go in the morning.
@@ -85,9 +87,19 @@ extension World {
         return topStructures.first { $0.kind == .nestHut }?.surface
     }
 
+    /// The garden shed's porch (out of full screen, when there's room for it on the right).
+    public var shedPorch: Surface? {
+        guard !compact else { return nil }
+        return topStructures.first { $0.kind == .gardenShed }?.surface
+    }
+
+    /// Where the yard things live: the patch, the rain barrel, the basket and the pantry. The shed's porch, or the
+    /// home's when the shed isn't up.
+    public var yardPorch: Surface? { shedPorch ?? homePorch }
+
     /// Where a Gremlet stands to put something in the pantry (it hangs off the porch's far end).
     public var pantrySpot: Vec2? {
-        guard let p = homePorch else { return nil }
+        guard let p = yardPorch else { return nil }
         return Vec2(p.maxX - 12, p.y)
     }
 
@@ -106,7 +118,7 @@ extension World {
 
     /// Things to do for the home: forage for the pantry, and supper on the porch in the evening.
     func pantryChoices(for c: Creature, add: (String, Double, @escaping () -> Void) -> Void) {
-        guard !compact, isFree(c), c.isGrounded, !c.isAsleep, let porch = homePorch, let s = supportingSurface(for: c),
+        guard !compact, isFree(c), c.isGrounded, !c.isAsleep, let porch = yardPorch, let s = supportingSurface(for: c),
               sameScreen(c.pos, Vec2(porch.minX, porch.y)) else { return }
         if pantry < World.pantryMax, s.kind == .windowTop || s.kind == .floor, s.ownerID != porch.ownerID, clock >= nextForageAt {
             let x = (c.pos.x + rng.range(-160, 160)).clamped(s.minX + 14, s.maxX - 14)
@@ -129,7 +141,7 @@ extension World {
     }
 
     func startSupper(_ c: Creature) {
-        guard let porch = homePorch, let spot = pantrySpot else { return }
+        guard let porch = yardPorch, let spot = pantrySpot else { return }
         nextSupperAt = clock + rng.range(40, 120)
         suppersTonight += 1
         let others = creatures.filter { if case .supper? = $0.mossTask?.kind { return true }; return false }.count
@@ -158,7 +170,7 @@ extension World {
 
     /// Home with it: into the pantry.
     func stockDecide(_ c: Creature, _ t: inout MossTask, what: String, on s: Surface) {
-        guard !compact || s.ownerID == World.notchPorchOwner, let porch = homePorch, let spot = pantrySpot, s.ownerID == porch.ownerID else {
+        guard !compact || s.ownerID == World.notchPorchOwner, let porch = yardPorch, let spot = pantrySpot, s.ownerID == porch.ownerID else {
             // Didn't make it home (the house is tucked away): eat it instead.
             c.mossTask = nil; c.energy = min(1, c.energy + 0.15)
             c.set(.react, duration: c.animationLength(for: .react)); return
@@ -182,7 +194,7 @@ extension World {
 
     /// Supper on the porch: sit, eat, and a happy little moment.
     func supperDecide(_ c: Creature, _ t: inout MossTask, seat: Double, on s: Surface) {
-        guard let porch = homePorch, s.ownerID == porch.ownerID else { c.mossTask = nil; c.set(.idle, duration: 0.5); return }
+        guard let porch = yardPorch, s.ownerID == porch.ownerID else { c.mossTask = nil; c.set(.idle, duration: 0.5); return }
         if !t.acting {
             if abs(c.pos.x - seat) > 5, clock - t.started < 25 { c.targetX = seat; c.set(.walk, duration: 10); return }
             t.acting = true; c.mossTask = t

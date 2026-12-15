@@ -14,6 +14,8 @@
 # the phone, sealed with the pairing key.
 #
 # Installed by "6 Turn On iPhone Remote.command" (scripts/install-phone-remote).
+# Runs the Gremlets app starts itself (the quick bar, Sidekick) stay out of the hooks.
+[ -n "$GREMLETS_QUIET" ] && exit 0
 PORT="${GREMLETS_PORT:-47920}"
 HALT="$HOME/Library/Application Support/Gremlets/Halt"
 
@@ -54,49 +56,227 @@ def git(cwd, *args, limit=200000):
     except Exception:
         return None
 
-def gather_review(cwd, transcript, summary):
-    """What Claude changed this session: tracked changes against HEAD, plus new files made since the session began."""
-    if not cwd or git(cwd, "rev-parse", "--is-inside-work-tree") is None:
-        return None
-    files, seen = [], set()
-    for line in (git(cwd, "diff", "HEAD", "--numstat", "-M") or "").splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 3:
-            a, r, p = parts[0], parts[1], parts[-1]
-            files.append({"path": p, "status": "M", "added": int(a) if a.isdigit() else 0, "removed": int(r) if r.isdigit() else 0})
-            seen.add(p)
-    for line in (git(cwd, "diff", "HEAD", "--name-status", "-M") or "").splitlines():
-        parts = line.split("\t")
-        if len(parts) >= 2:
-            for f in files:
-                if f["path"] == parts[-1]:
-                    f["status"] = parts[0][:1]
+def claude_touched(transcript):
+    """What this session told its tools to change: paths given to Write/Edit/MultiEdit/NotebookEdit, and the text of
+    every other tool call (a Bash edit names its file there)."""
+    edited, blob = set(), []
     try:
-        began = os.stat(transcript).st_birthtime if transcript else 0
+        with open(transcript, "rb") as f:
+            f.seek(0, 2); size = f.tell(); f.seek(max(0, size - 40000000))
+            text = f.read().decode("utf-8", "ignore")
     except Exception:
-        began = 0
-    new_diff = []
-    for p in (git(cwd, "ls-files", "--others", "--exclude-standard") or "").splitlines()[:200]:
-        full = os.path.join(cwd, p)
+        return edited, ""
+    for line in text.splitlines():
+        if "\"tool_use\"" not in line:
+            continue
         try:
-            if began and os.path.getmtime(full) < began:
-                continue   # it was there before this session
-            if os.path.getsize(full) > 200000:
-                continue
-            text = open(full, encoding="utf-8").read()
+            e = json.loads(line)
         except Exception:
             continue
-        lines = text.splitlines()
-        files.append({"path": p, "status": "A", "added": len(lines), "removed": 0})
-        new_diff.append(f"diff --git a/{p} b/{p}\nnew file\n--- /dev/null\n+++ b/{p}\n@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + l for l in lines[:400]))
+        for c in (e.get("message") or {}).get("content") or []:
+            if not isinstance(c, dict) or c.get("type") != "tool_use":
+                continue
+            inp = c.get("input") or {}
+            for k in ("file_path", "notebook_path", "path"):
+                v = inp.get(k)
+                if isinstance(v, str) and v:
+                    edited.add(v)
+            blob.append(json.dumps(inp, ensure_ascii=False))
+    return edited, "\n".join(blob)
+
+def review_files(cwd, transcript):
+    """The changed files (against the last commit) that Claude made in this session, with the repo root.
+    Files nobody in this session named (build output, your own edits, files from other sessions) are left out."""
+    top = (git(cwd, "rev-parse", "--show-toplevel") or "").strip()
+    if not top:
+        return None, []
+    edited, blob = claude_touched(transcript)
+    def mine(rel):
+        full = os.path.join(top, rel)
+        return full in edited or rel in edited or rel in blob or full in blob
+    files = []
+    for line in (git(top, "diff", "HEAD", "--numstat", "--no-renames") or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 3 and mine(parts[-1]):
+            a, r = parts[0], parts[1]
+            files.append({"path": parts[-1], "status": "M", "added": int(a) if a.isdigit() else 0, "removed": int(r) if r.isdigit() else 0})
+    status = {}
+    for line in (git(top, "diff", "HEAD", "--name-status", "--no-renames") or "").splitlines():
+        parts = line.split("\t")
+        if len(parts) >= 2:
+            status[parts[-1]] = parts[0][:1]
+    for f in files:
+        f["status"] = status.get(f["path"], "M")
+    for rel in (git(top, "ls-files", "--others", "--exclude-standard") or "").splitlines()[:2000]:
+        if not mine(rel):
+            continue
+        full = os.path.join(top, rel)
+        try:
+            if os.path.getsize(full) > 200000:
+                continue
+            n = len(open(full, encoding="utf-8").read().splitlines())
+        except Exception:
+            continue
+        files.append({"path": rel, "status": "A", "added": n, "removed": 0})
+    return top, files
+
+def still_changed(top, paths):
+    """Whether any of these files still differs from the last commit (committed or discarded elsewhere: no)."""
+    out = git(top, "status", "--porcelain", "--", *paths[:200])
+    return out is None or bool(out.strip())
+
+def gather_review(cwd, transcript, summary):
+    """What Claude changed this session and hasnt committed: its own files only, with the real totals."""
+    if not cwd or git(cwd, "rev-parse", "--is-inside-work-tree") is None:
+        return None
+    top, files = review_files(cwd, transcript)
     if not files:
         return None
-    diff = (git(cwd, "diff", "HEAD", "-M", limit=80000) or "") + "\n".join(new_diff)
+    tracked = [f["path"] for f in files if f["status"] != "A"][:200]
+    diff = (git(top, "diff", "HEAD", "--no-renames", "--", *tracked, limit=80000) or "") if tracked else ""
+    for f in files:
+        if f["status"] != "A" or len(diff) > 80000:
+            continue
+        try:
+            lines = open(os.path.join(top, f["path"]), encoding="utf-8").read().splitlines()
+        except Exception:
+            continue
+        p = f["path"]
+        diff += f"\ndiff --git a/{p} b/{p}\nnew file\n--- /dev/null\n+++ b/{p}\n@@ -0,0 +1,{len(lines)} @@\n" + "\n".join("+" + l for l in lines[:400])
     tests, test_cmd = last_tests(transcript)
-    return {"files": files[:60], "diff": diff[:80000], "branch": (git(cwd, "branch", "--show-current") or "").strip(),
+    return {"files": files[:60], "count": len(files), "added": sum(f["added"] for f in files),
+            "removed": sum(f["removed"] for f in files), "paths": [f["path"] for f in files][:200], "root": top,
+            "diff": diff[:80000], "branch": (git(top, "branch", "--show-current") or "").strip(),
             "tests": tests, "testCommand": test_cmd, "summary": summary[-600:]}
 
 TEST_WORDS = ("test", "pytest", "jest", "vitest", "xctest", "cargo t", "go t", "rspec", "phpunit", "mocha", "check")
+
+def session_project(cwd, transcript):
+    """The folder the session actually works in (Claude is often started in a parent folder): the one its last ~200 KB
+    of transcript touched most, else the folder it was started in. Same rule as windows/gremlets-gate.js."""
+    import re
+    base = os.path.basename((cwd or "").rstrip("/")) or "Claude"
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(0, 2); size = f.tell(); f.seek(max(0, size - 200000))
+            text = f.read().decode("utf-8", "ignore")
+    except Exception:
+        return base
+    root, home = (cwd or "").rstrip("/"), os.path.expanduser("~").rstrip("/")
+    counts = {}
+    def add(p):
+        p = p.replace("\\", "/").rstrip("/")
+        if not p.startswith("/"):
+            p = root + "/" + p
+        low = p.lower()
+        if root and low.startswith(root.lower() + "/"):
+            rel = p[len(root) + 1:]
+        elif low.startswith(home.lower() + "/"):
+            rel = p[len(home) + 1:]
+        else:
+            return
+        parts = rel.split("/")
+        if len(parts) < 2 or parts[0].startswith(".") or parts[0] in ("node_modules", "Library"):
+            return
+        if parts[0] in ("Desktop", "Documents", "Downloads"):
+            if len(parts) < 3:
+                return
+            parts = parts[1:]
+        if parts[0] and not parts[0].startswith("."):
+            counts[parts[0]] = counts.get(parts[0], 0) + 1
+    for line in text.split("\n"):
+        if "\"tool_use\"" not in line:
+            continue
+        try:
+            content = (json.loads(line).get("message") or {}).get("content")
+        except Exception:
+            continue
+        for c in content if isinstance(content, list) else []:
+            if not isinstance(c, dict) or c.get("type") != "tool_use" or not isinstance(c.get("input"), dict):
+                continue
+            for k in ("file_path", "notebook_path", "path"):
+                v = c["input"].get(k)
+                if isinstance(v, str) and v:
+                    add(v)
+            m = re.search(r"""(?:^|[;&|]\s*)(?:cd|pushd)\s+(?:"([^"]+)"|\x27([^\x27]+)\x27|([^\s;&|]+))""", str(c["input"].get("command") or ""))
+            if m:
+                add((m.group(1) or m.group(2) or m.group(3)) + "/.")
+    if counts:
+        best = max(counts, key=counts.get)
+        if counts[best] >= 2:
+            return best[:40]
+    return base
+
+
+def clean_topic(text):
+    """A chat title from its first prompt (GremletsCore DeskText.topic does the same)."""
+    import re
+    t = text
+    for tag in ("system-reminder", "local-command-caveat", "local-command-stdout", "command-message", "command-args"):
+        t = re.sub(r"<" + tag + r"[^>]*>[\s\S]*?</" + tag + r">", " ", t)
+    t = re.sub(r"<command-name>\s*([^<]*?)\s*</command-name>", r"\1 ", t)
+    pasted = re.search(r"<pasted_content[^>]*>([\s\S]*?)</pasted_content>", t)
+    rest = re.sub(r"<pasted_content[^>]*>[\s\S]*?</pasted_content>", " ", t)
+    t = pasted.group(1) if (not rest.strip() and pasted) else rest
+    t = re.sub(r"<[^>]+>", " ", t)
+    t = re.sub(r"[A-Za-z0-9_\-]{24,}", "•••", t)   # keys and tokens stay off the phone
+    line = next((l.strip() for l in t.splitlines() if l.strip()), "")
+    s = " ".join(line.split())
+    m = re.search(r"[.?!](\s|$)", s)
+    if m and m.start() >= 12:
+        s = s[:m.start()] + ("?" if s[m.start()] == "?" else "")
+    if not s:
+        return ""
+    s = s[0].upper() + s[1:]
+    return s if len(s) <= 70 else s[:69].rstrip() + "…"
+
+def session_title(transcript):
+    """The name Claude shows for the session in its sidebar: one you gave it, else the one Claude wrote."""
+    custom, auto = "", ""
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if "\"custom-title\"" in line or "\"ai-title\"" in line:
+                    try:
+                        e = json.loads(line)
+                    except Exception:
+                        continue
+                    if e.get("type") == "custom-title" and e.get("customTitle"):
+                        custom = str(e["customTitle"])
+                    elif e.get("type") == "ai-title" and e.get("aiTitle"):
+                        auto = str(e["aiTitle"])
+    except Exception:
+        pass
+    return clean_topic(custom or auto)
+
+def session_topic(transcript):
+    """What the session is about: its name in Claude, else its first prompt that says something."""
+    if not transcript:
+        return ""
+    named = session_title(transcript)
+    if named:
+        return named
+    try:
+        with open(transcript, encoding="utf-8", errors="replace") as f:
+            for i, line in enumerate(f):
+                if i > 400:
+                    break
+                try:
+                    e = json.loads(line)
+                except Exception:
+                    continue
+                if e.get("type") != "user" or e.get("isMeta"):
+                    continue
+                c = (e.get("message") or {}).get("content")
+                if isinstance(c, list):
+                    c = " ".join(x.get("text", "") for x in c if isinstance(x, dict) and x.get("type") == "text")
+                if isinstance(c, str):
+                    t = clean_topic(c)
+                    if t:
+                        return t
+    except Exception:
+        pass
+    return ""
 
 def last_tests(transcript):
     """Whether the last test command Claude ran this session passed, from the transcript."""
@@ -139,7 +319,7 @@ tool_input = d.get("tool_input") or {}
 ask = {
     "event": event,
     "session": d.get("session_id", "default"),
-    "project": os.path.basename((d.get("cwd") or "").rstrip("/")) or "Claude",
+    "project": session_project(d.get("cwd") or "", d.get("transcript_path") or ""),
     "pid": os.environ.get("GATE_PID", ""),
     "origin": os.environ.get("GREMLETS_ORIGIN", "")[:40],
     "tool": tool,
@@ -156,6 +336,7 @@ if event == "PermissionRequest":
 elif event == "Stop":
     msg = d.get("last_assistant_message") or ""
     ask["message"] = msg[-1500:]
+    ask["topic"] = session_topic(d.get("transcript_path") or "")
     ask["again"] = bool(d.get("stop_hook_active"))
     review = gather_review(d.get("cwd") or "", d.get("transcript_path") or "", msg)
     if review:
@@ -218,7 +399,38 @@ if r.get("state"):
 ask_id = r.get("id")
 if not ask_id:
     sys.exit(0)
+def moved_on(transcript, since):
+    """You typed in this chat yourself (at the Mac, or in Claude on your phone): the phone ask is old news."""
+    try:
+        with open(transcript, "rb") as f:
+            f.seek(since)
+            text = f.read().decode("utf-8", "ignore")
+    except Exception:
+        return False
+    for line in text.splitlines():
+        if "\"user\"" not in line:
+            continue
+        try:
+            e = json.loads(line)
+        except Exception:
+            continue
+        if e.get("type") != "user" or e.get("isMeta"):
+            continue
+        c = (e.get("message") or {}).get("content")
+        if isinstance(c, str) and c.strip():
+            return True
+        if isinstance(c, list) and any(isinstance(b, dict) and b.get("type") == "text" for b in c):
+            return True
+    return False
+
+transcript = d.get("transcript_path") or ""
+try:
+    since = os.path.getsize(transcript)
+except Exception:
+    since = None
+watch = ask.get("review") if event == "Stop" else None
 deadline = time.time() + float(r.get("wait", 1800))
+checked = time.time()
 while time.time() < deadline:
     time.sleep(1.5)
     try:
@@ -227,6 +439,11 @@ while time.time() < deadline:
         sys.exit(0)
     if a.get("state", "pending") != "pending":
         finish(a)
+    if time.time() - checked >= 5:
+        checked = time.time()
+        # Handled somewhere else: you answered in the chat, or the changes were committed or thrown away.
+        if (since is not None and moved_on(transcript, since)) or (watch and not still_changed(watch["root"], watch["paths"])):
+            break
 try:
     call(f"/desk/wait?id={ask_id}&timeout=1")
 except Exception:

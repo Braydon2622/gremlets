@@ -151,7 +151,7 @@ extension World {
             case .bee:
                 // Drifting low over the moss, visiting the sprouts and the flowers, bobbing.
                 var target = Vec2(k.homeX, 30 + sin(clock * 0.7 + k.phase) * 12)
-                if let sp = sprouts.first(where: { $0.windowID == k.windowID }), let ww = windows[sp.windowID] {
+                if let sp = sprouts.first(where: { $0.windowID == k.windowID && ($0.kind == .daisy || $0.kind == .dandelion || $0.kind == .friendBloom) }), let ww = windows[sp.windowID] {
                     _ = ww
                     if sin(clock * 0.21 + k.phase) > 0.3 { target = Vec2(sp.offset, 16) }
                 }
@@ -188,7 +188,7 @@ extension World {
         guard let w = windows[pick.ownerID] else { return false }
         let kind: Critter.Kind = want ?? {
             let r = rng.range(0, 1)
-            return r < 0.45 ? .ladybug : r < 0.8 ? .bee : .snail
+            return r < 0.5 ? .ladybug : r < 0.72 ? .bee : .snail
         }()
         let x = rng.range(pick.minX + 10, max(pick.minX + 11, pick.maxX - 10)) - w.minX
         nextCritterID += 1

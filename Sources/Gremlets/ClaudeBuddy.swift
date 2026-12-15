@@ -211,6 +211,11 @@ final class ClaudeBuddy {
     /// The Gremlet working on a session (to bring its window forward from the phone).
     func creatureID(session: String) -> Int? { sessions[session]?.creatureID }
 
+    /// The project a Gremlet is working on (nil when it isn't on a Claude session).
+    func project(ofCreature id: Int) -> String? {
+        sessions.first { $0.value.creatureID == id && !$0.key.hasPrefix("showcase-") }?.value.project
+    }
+
     /// Sessions open now (key → project), minus the scripted demo.
     var openSessions: [String: String] {
         sessions.filter { !$0.key.hasPrefix("showcase-") }.mapValues(\.project)

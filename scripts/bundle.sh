@@ -40,7 +40,9 @@ for d in Species/*/; do
 done
 
 
-VERSION=$(git describe --tags --always 2>/dev/null || echo "0.1.0")
+# Marketing version from the newest tag (v2.0.0 -> 2.0.0); build number = commit count.
+SHORT=$(git describe --tags --abbrev=0 2>/dev/null | sed 's/^v//'); SHORT=${SHORT:-0.1.0}
+VERSION=$(git rev-list --count HEAD 2>/dev/null || echo 1)
 cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -52,7 +54,7 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>CFBundleURLTypes</key><array><dict><key>CFBundleURLName</key><string>Gremlets</string><key>CFBundleURLSchemes</key><array><string>gremlets</string></array></dict></array>
   <key>CFBundleExecutable</key><string>Gremlets</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleShortVersionString</key><string>${SHORT}</string>
   <key>CFBundleVersion</key><string>${VERSION}</string>
   <key>LSMinimumSystemVersion</key><string>13.0</string>
   <key>LSUIElement</key><true/>

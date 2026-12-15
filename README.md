@@ -80,7 +80,16 @@ apps that count, the daily goal and the rest timer.
 - Opt-in only, each behind its own permission: play on your desktop icons (Finder), hop along the Dock, stand on
   buttons and fields in the front app (Accessibility, positions only), a heads-up before meetings (Calendar).
 
-## Run it
+## Download
+
+Get **Gremlets-macOS-AppleSilicon.zip** from the [latest release](https://github.com/Braydon2622/gremlets/releases/latest)
+(macOS 13 or later, Apple silicon), unzip it and drag Gremlets to Applications.
+
+The app isn't notarized by Apple yet, so the first time macOS will refuse to open it. Right-click Gremlets → **Open**
+→ **Open**. On macOS 15 and later: try to open it once, then System Settings → Privacy & Security → **Open Anyway**.
+After that it opens normally. Gremlets lives in the menu bar (a little Gremlet peeking out of moss), not the Dock.
+
+## Run it from source
 
 Requires macOS 13+ and Swift 5.9+ (Xcode or just the Command Line Tools).
 

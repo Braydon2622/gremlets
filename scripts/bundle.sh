@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds build/Gremlets.app (release, ad-hoc signed). Usage: scripts/bundle.sh [--universal] [--public]
+# Builds build/Gremlets.app (release). Usage: scripts/bundle.sh [--universal] [--public]
 #   --public  The download for braydonhartai.com: compiled with PUBLIC_BUILD, so the Back Office (its building, menu,
 #             feeds, Discord, texts and calls) is left out. Builds into its own .build-public* folders and writes
 #             build/public/Gremlets.app plus build/public/Gremlets-mac.zip, and fails if a private name is in the app.
@@ -69,19 +69,23 @@ if [[ $PUBLIC == 0 ]]; then
   /usr/libexec/PlistBuddy -c "Add :NSContactsUsageDescription string So the Back Office can say who a text or missed call is from (names only; nothing leaves your Mac)." "$APP/Contents/Info.plist"
 fi
 
-# Ad-hoc signature (runs locally). For distribution, replace "-" with a Developer ID and notarize.
-# A stable identity if Braydon made one (Keychain Access → Certificate Assistant → Create a Certificate…, name
-# "Gremlets Developer", type Code Signing): macOS then keeps its permissions (Automation, Accessibility, Keychain)
-# across rebuilds. Without it, ad-hoc (every build looks like a new app to macOS).
-IDENTITY="${GREMLETS_SIGN:-Gremlets Developer}"
-sign_gremlets() {
-  codesign --force --sign "$1" "$APP"
-}
-if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
-  sign_gremlets "$IDENTITY"
-  echo "Signed with \"$IDENTITY\""
+# Signing. The public download is signed with a Developer ID (hardened runtime, timestamp) when one is in the
+# keychain, then notarized below. The personal build uses a stable local identity if there is one
+# ("Gremlets Developer", made in Keychain Access → Certificate Assistant): macOS then keeps its permissions
+# (Automation, Accessibility, Keychain) across rebuilds. Without either, ad-hoc.
+DEVID=$(security find-identity -v -p codesigning 2>/dev/null | grep -o '"Developer ID Application: [^"]*"' | head -1 | tr -d '"')
+if [[ $PUBLIC == 1 && -n "$DEVID" && -z "${GREMLETS_SIGN:-}" ]]; then
+  codesign --force --options runtime --timestamp --entitlements "$(dirname "$0")/Gremlets.entitlements" --sign "$DEVID" "$APP"
+  echo "Signed with \"$DEVID\" (hardened runtime)"
 else
-  sign_gremlets -
+  DEVID=""
+  IDENTITY="${GREMLETS_SIGN:-Gremlets Developer}"
+  if security find-identity -p codesigning 2>/dev/null | grep -q "\"$IDENTITY\""; then
+    codesign --force --sign "$IDENTITY" "$APP"
+    echo "Signed with \"$IDENTITY\""
+  else
+    codesign --force --sign - "$APP"
+  fi
 fi
 echo "Built $APP"
 
@@ -95,5 +99,18 @@ if [[ $PUBLIC == 1 ]]; then
   fi
   rm -f "$OUT/Gremlets-mac.zip"
   ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/Gremlets-mac.zip"
+  # Notarize with Apple when a notarytool profile is saved (once: xcrun notarytool store-credentials gremlets-notary
+  # --apple-id YOU --team-id TEAM, with an app-specific password). Then staple the ticket and zip again.
+  NOTARY="${GREMLETS_NOTARY:-gremlets-notary}"
+  if [[ -n "$DEVID" ]] && xcrun notarytool history --keychain-profile "$NOTARY" >/dev/null 2>&1; then
+    echo "Notarizing (a few minutes)…"
+    xcrun notarytool submit "$OUT/Gremlets-mac.zip" --keychain-profile "$NOTARY" --wait | tail -3
+    xcrun stapler staple "$APP"
+    spctl -a -vv "$APP" 2>&1 | head -2
+    rm -f "$OUT/Gremlets-mac.zip"
+    ditto -c -k --sequesterRsrc --keepParent "$APP" "$OUT/Gremlets-mac.zip"
+  elif [[ -n "$DEVID" ]]; then
+    echo "Not notarized: no notarytool profile \"$NOTARY\" saved (see the comment above this line)."
+  fi
   echo "Public download: $OUT/Gremlets-mac.zip (Back Office left out, private-name check passed)"
 fi

@@ -55,7 +55,7 @@ public enum AgentProject {
     public static let loose = "Loose chats"
 
     /// The project's own folder, or nil for a chat that isn't about one.
-    public static func root(_ folder: String, home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String? {
+    public static func root(_ folder: String, home: String = NSHomeDirectory()) -> String? {
         var f = folder
         while f.count > 1, f.hasSuffix("/") { f.removeLast() }
         if f.isEmpty || f == "/" || f == home || f.contains("/scratch-workspaces/") || f.hasSuffix(Team.leadFolder) { return nil }
@@ -64,7 +64,7 @@ public enum AgentProject {
         }
         return f
     }
-    public static func name(_ folder: String, home: String = FileManager.default.homeDirectoryForCurrentUser.path) -> String {
+    public static func name(_ folder: String, home: String = NSHomeDirectory()) -> String {
         root(folder, home: home).map { ($0 as NSString).lastPathComponent } ?? loose
     }
     /// Which copy of the project it works in, if it isn't the project folder itself.

@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : true,
   "floats" : false,
+  "hands" : 17,
   "jumpPower" : 1,
   "name" : "Duskwing",
   "scale" : 3,

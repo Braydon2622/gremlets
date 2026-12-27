@@ -21,6 +21,8 @@ public enum WorldEvent: Equatable, Sendable {
     case tossed(Int, by: Int)
     case highFive(Int, Int)
     case caught(Int)
+    /// Stroked in its sleep: it doesn't wake.
+    case soothed(Int)
 }
 
 /// The simulation: creatures, the surfaces they live on, physics, social behavior and input.
@@ -47,6 +49,17 @@ public final class World {
     public var maxHobbies = 1
     /// Gardens grow in the moss on a window's top edge (or on the floor) instead of in a box on a shelf beside it.
     public var gardenInMoss = false
+    /// Each AI window's text box, by window id (set by the app; see TextBox.swift).
+    public var textBoxes: [Int: TextBox] = [:]
+    var easedBoxes: [Int: TextBox] = [:]
+    /// The meadows growing along AIs' text boxes, by window (see Performance.swift).
+    public internal(set) var meadows: [Int: ChatMeadow] = [:]
+    var taughtBoxes: [TaughtBox] = []
+    /// The AI window you're typing in right now, if any: its text box is yours until you send or stop (set by the app).
+    public var typingWindow: Int?
+    public var typingStage = TypingStage.writing
+    /// Keys pressed in this message so far, and whether it's just been sent (set by the app and the AI's hook).
+    public var typedKeys = 0, typingSent = false
     /// Mossy branches in the top corners to hang out on, out of full screen too.
     public var topCornerPerches = false { didSet { setSurfacesDirty() } }
     var nextCornerTripAt = 0.0, nextScreenVisitAt = 0.0
@@ -95,15 +108,14 @@ public final class World {
     public var mossCare = 1.0
     /// How much each window-side strand has grown since it was last pruned (points).
     var strandGrowth: [String: Double] = [:]
-    public var mossThirsty: Bool { mossCare < 0.35 }
+    /// Never: the grass is always green (Braydon, Dec 15). The Gremlets still water it when `mossCare` drops.
+    public var mossThirsty: Bool { false }
     public static let mossMax = 300.0
     public internal(set) var mossVines: [MossVine] = []
     public internal(set) var mossPads: [MossPad] = []
     public internal(set) var mossBridges: [MossBridge] = []
     public internal(set) var mossPatches: [MossPatch] = []
     var mossPadSurfaces: [Surface] = []
-    /// The Back Office's roofs (OfficeRoof.swift), set by the app.
-    public internal(set) var officeRoofs: [Surface] = []
     var mossEvents: [MossEvent] = []
     var nextPadID = 0, nextPatchID = 0
     /// Little things growing in the moss (Sprouts.swift).
@@ -124,6 +136,11 @@ public final class World {
     public internal(set) var lastClaudeWorkAt = -1e9
     /// You're working in one of your counted apps right now (from the Workshop): the grass grows with you.
     public var youAreWorking = false
+    /// How you're spending your time right now, set by the app from what you're doing on the Mac (see Chatter.swift):
+    /// the Gremlets match it. Busy when you're busy (out mowing, watering and planting), dancing to your music,
+    /// settling down to watch with you, playful while you browse, and lazy when you've wandered off.
+    public enum Pace: String, Sendable { case busy, music, watching, play, away }
+    public var pace: Pace?
     /// The Gremlets' day follows Claude (the app turns this on; the engine's other tests run without it).
     public var dayFollowsClaude = false
     /// Claude is working right now (a tool call in the last 90 s).
@@ -200,6 +217,7 @@ public final class World {
     var liveBonsai: [String: LiveBonsai] = [:]
     var bonsaiEvents: [BonsaiEvent] = []
     public internal(set) var bonsaiPlacements: [BonsaiPlacement] = []
+    var lastTreeClear = -10.0
     public internal(set) var terminalLedges: [TerminalLedge] = []
     var attachedSurfaces: [Surface] = []
     /// Platforms that belong to a window (tree pads, terminal ledges) and ride along with it.
@@ -216,9 +234,13 @@ public final class World {
     var nextKiteAt = 240.0   // the first kite goes up after a few minutes of life, then every ten to twenty-five
     var pendingThrows: [(at: Double, from: Int, to: Int)] = []
     public var eventsAllowed = true
+    /// Reduce Motion is on: no ziplines, tosses, grapples or bouncing about (see `Brain.wild`).
+    public var gentle = false
     var builtSurfaces: [Surface] = []
     public static let iconOwnerBase = -200_000
     var _gardenSpots: [Double] = []
+    /// When someone last went to water the corner plant.
+    var lastFlowerCare = -1e9
     /// Pending wishes: the next seed planted is epic or better.
     public internal(set) var wishes = 0
     /// A doorway at the edge of the main screen to a linked screen (an iPad, a phone: see the app's ScreenBridge):
@@ -303,6 +325,13 @@ public final class World {
     public var questBoard: QuestBoard?
     /// You're typing fast: they go quiet and tiptoe (set by the app).
     public var hushed = false
+    /// You've pressed a key in the last few seconds (set by the app): hovering over them does nothing.
+    public var youAreTyping = false
+    /// How close the Gremlets are to each other (Friendship.swift), by pair of species; the app saves it.
+    public internal(set) var friendships: [String: Double] = [:]
+    /// Who has watered and pruned which project's tree: "species|project" (Upcoming.swift).
+    public internal(set) var treeCare: [String: TreeCare] = [:]
+    var friendedAt: [String: Double] = [:]
     /// Wearing a flower crown today (an anniversary; set by the app).
     public var crowned: Set<Int> = []
     /// Full screen: when each Gremlet last skittered away from the pointer.
@@ -375,7 +404,7 @@ public final class World {
         rebuildVines()
     }
 
-    func setSurfacesDirty() { surfaces = builtSurfaces + iconSurfaces + groveSurfaces + bridgeSurfaces + stairSurfaces + attachedSurfaces + mossPadSurfaces + notchSurfaces + officeRoofs }
+    func setSurfacesDirty() { surfaces = builtSurfaces + iconSurfaces + groveSurfaces + bridgeSurfaces + stairSurfaces + attachedSurfaces + mossPadSurfaces + notchSurfaces }
 
     // MARK: Creatures
 
@@ -401,7 +430,7 @@ public final class World {
 
     /// Top-most creature whose sprite has an opaque pixel at `p`.
     public func creature(at p: Vec2) -> Creature? {
-        creatures.last { $0.homeUntil == nil && $0.hitTest(p) }
+        creatures.last { $0.homeUntil == nil && $0.hitTest(p) && !isOverTyping($0) }
     }
 
     func creature(id: Int?) -> Creature? {
@@ -417,9 +446,17 @@ public final class World {
     func emit(_ e: WorldEvent) { events.append(e) }
 
     /// Suggested simulation rate. Lets the platform layer throttle the loop to save CPU when nothing moves.
+    /// Points a second above which movement gets every frame (8 points a frame at 30).
+    static let quick = 240.0
+
     public var desiredTickRate: Double {
-        if creatures.contains(where: { [.airborne, .dragged, .fly, .run].contains($0.activity) }) { return 60 }
-        if creatures.contains(where: { ![.idle, .sleep].contains($0.activity) }) { return 24 }   // walking etc. (24 is smooth for pixel art; 30 cost CPU, Nov 11)
+        // Every frame for what's quick: in your hand, thrown, or jumping and falling at speed.
+        if creatures.contains(where: { $0.activity == .dragged || $0.isTumbling || ([.airborne, .fly, .run].contains($0.activity) && $0.vel.length > World.quick) }) { return 60 }
+        // Drifting down on a leaf, trotting, a landing's bounce: every other frame looks the same. (With nine out,
+        // somebody is nearly always doing one of these: it was 60 for three quarters of the time.)
+        if creatures.contains(where: { [.airborne, .fly, .run].contains($0.activity) || ($0.landedHard > 120 && clock - $0.landedAt < 0.4) || $0.tiltSpeed != 0 || $0.perk > 0.35 }) { return 30 }
+        // (Working on the spot, a pose's frames are all 80 ms or longer: the idle rate shows every one. Laying a rail moves.)
+        if creatures.contains(where: { ![.idle, .sleep].contains($0.activity) && !($0.activity == .work && $0.rail == nil) }) { return 24 }   // walking etc. (24 is smooth for pixel art; 30 cost CPU, Nov 11)
         return 12
     }
 
@@ -441,17 +478,25 @@ public final class World {
         endSocial(c)
         encourage(c)
         countPokeForMystery(c)
+        if c.activity == .react { c.animTime = 0 }   // poked again: it jumps again
         c.set(.react, duration: c.animationLength(for: .react) + 0.15)
         emit(.poked(c.id))
     }
 
     /// Call with cursor movement over a creature; enough rubbing counts as petting.
     public func pet(_ c: Creature, distance: Double) {
-        guard c.isGrounded, ![.react, .wake, .dizzy, .run].contains(c.activity) else { return }
+        guard c.isGrounded, !youAreTyping, ![.react, .wake, .dizzy, .run].contains(c.activity) else { return }
         c.petAmount += distance
-        if c.petAmount > 220 {
+        c.rubbedAt = clock
+        if c.activity == .sleep {   // let sleeping gremlets lie, petting doesn't wake them
+            if c.petAmount > World.petLean, clock - c.soothedAt > 4 { c.soothedAt = clock; emit(.soothed(c.id)) }
+            c.petAmount = min(c.petAmount, World.petLean)
+            return
+        }
+        // Out for a stroll: it stops for you.
+        if c.petAmount > World.petLean, c.activity == .walk, c.job == nil, isFree(c) { c.set(.idle, duration: 1) }
+        if c.petAmount > World.petFull {
             c.petAmount = 0
-            if c.activity == .sleep { return } // let sleeping gremlets lie, petting doesn't wake them
             c.energy = min(1, c.energy + 0.05)
             endSocial(c)
             if c.bond >= 0.5 && !calm && rng.chance(0.5) {
@@ -469,6 +514,8 @@ public final class World {
         c.groundOwner = nil
         c.vel = .zero
         endSocial(c)
+        c.heldX = c.pos.x; c.heldTurnX = c.pos.x; c.heldSpeed = 0
+        c.pickedUpAt = clock; c.petAmount = 0
         c.set(.dragged)
         dragSamples = [(time, p)]
     }
@@ -476,7 +523,9 @@ public final class World {
     public func drag(_ c: Creature, to p: Vec2, time: Double) {
         guard c.activity == .dragged else { return }
         let newPos = p + c.grabOffset
-        if newPos.x != c.pos.x { c.facing = newPos.x > c.pos.x ? 1 : -1 }
+        // It faces the way it's carried, once it's really going that way (an unsteady hand doesn't turn it to and fro).
+        if (newPos.x - c.heldTurnX) * c.facing >= 0 { c.heldTurnX = newPos.x }
+        else if abs(newPos.x - c.heldTurnX) > 6 { c.facing *= -1; c.heldTurnX = newPos.x }
         c.pos = newPos
         dragSamples.append((time, p))
         dragSamples.removeAll { time - $0.t > 0.1 }
@@ -492,14 +541,18 @@ public final class World {
         let len = v.length
         if len > 2400 { v = v * (2400 / len) }
         c.vel = v
+        // Let go, it turns about its middle instead of your hand: moved so it doesn't look like it jumped.
+        c.pos.x += (c.grip.y - c.size.y * 0.19) * sin(c.tilt)
+        learnTextBox(c)
         c.set(.airborne)
+        startTumble(c)
         dragSamples.removeAll()
     }
 
     // MARK: Simulation
 
     public func step(_ rawDt: Double) {
-        let dt = min(max(rawDt, 0), 1.0 / 20)
+        let dt = min(max(rawDt, 0), 0.11)   // a whole tick at the slowest rate (12 a second), or time runs slow while they idle
         clock += dt
         if let cur = cursor {
             if let last = lastCursor, dt > 0 { cursorSpeed = cursorSpeed * 0.5 + (cur - last).length / dt * 0.5 }
@@ -507,6 +560,7 @@ public final class World {
         }
         for c in creatures { c.prevPos = c.pos }
         carryRiders()
+        carryOnTextBoxes(dt)
         updateRails(dt)
         updateStairs(dt)
         updateChests(dt)
@@ -534,6 +588,7 @@ public final class World {
         updateMerchant(dt)
         updateBonsai(dt)
         updateGrove(dt)
+        updateHovers(dt)
         // Lower creatures first so a carrier has moved before the friend standing on its head.
         for c in creatures.sorted(by: { $0.pos.y < $1.pos.y }) { update(c, dt) }
         resolveBumps()
@@ -542,12 +597,15 @@ public final class World {
         updateSpectacle(dt)
         updateSessionWeather()
         updateClaudeCompanions()
+        updateMeadows(dt)
         updateGarden2(dt)
         updateEcosystem(dt)
     }
 
     private func update(_ c: Creature, _ dt: Double) {
+        if clock - c.gaitAt > 0.12 { c.gaitSpeed = 0; if c.animSpeed != 1 { c.animSpeed = 1 } }   // standing still
         c.animTime += dt * c.animSpeed
+        updateSway(c, dt)
         if c.gliding && c.activity != .airborne { c.gliding = false }
         // Asleep inside a village house: rest up, and come back out when it's time (or when there's work to do).
         if let until = c.homeUntil {
@@ -616,7 +674,7 @@ public final class World {
             return
         case .float:
             if c.basketRide { return }   // the basket carries it (Homestead.swift)
-            if c.zip != nil { updateZip(c, dt) } else if c.climb != nil { updateClimb(c, dt) } else { updateFloat(c, dt) }
+            if c.zip != nil { updateZip(c, dt) } else if c.treePerch != nil { updatePerch(c, dt) } else if c.treeSwing != nil { updateTreeSwing(c, dt) } else if c.climb != nil { updateClimb(c, dt) } else { updateFloat(c, dt) }
             return
         default:
             break
@@ -657,7 +715,8 @@ public final class World {
         if c.tendX != nil, updateTending(c, dt, on: support) { return }
         switch c.activity {
         case .idle:
-            faceCursorIfNear(c)
+            faceCursorIfNear(c, dt)
+            if stepAside(c, on: support) { return }
         case .walk, .chase:
             walk(c, dt, on: support)
         case .follow:
@@ -671,6 +730,7 @@ public final class World {
             if c.beatTimer <= 0 { c.beatTimer = 0.55; emit(.danceBeat(c.id)) }
         case .crouch:
             if c.timer <= 0 {
+                if let to = c.flyTarget { takeOff(c, toward: to.x); return }
                 c.vel = c.pendingLaunch
                 if abs(c.vel.x) > 1 { c.facing = c.vel.x > 0 ? 1 : -1 }
                 c.groundOwner = nil
@@ -679,6 +739,7 @@ public final class World {
                 return
             }
         case .yawn:
+            if stepAside(c, on: support) { return }   // not on top of somebody
             if c.timer <= 0 {
                 c.set(.sleep, duration: rng.range(12, 28) * c.species.sleepiness.clamped(0.6, 1.6))
                 emit(.fellAsleep(c.id))
@@ -722,23 +783,41 @@ public final class World {
                 startFloat(c, to: Vec2((c.pos.x + c.facing * 60).clamped(scr.minX + 30, scr.maxX - 30), scr.minY), ride: .leaf)
                 return
             }
-            if c.onMail, !onFullScreen(c) { c.set(.idle, duration: 0.3); return }   // waiting for its next step
             if headHome(c) { return }
             if onFullScreen(c) { Brain.decideCompact(c, in: self) }
             else if c.job != nil { c.set(.idle, duration: 0.2) } else if c.expedition != nil { expeditionDecide(c) }
             else if c.boost != nil || c.helping != nil { boostDecide(c) } else if c.mossTask != nil { mossDecide(c) }
             else if c.snowmanTask != nil { snowmanDecide(c) }
             else if ridingThroughDoor(c) { c.idleVariant = "look"; c.facing = door ?? c.facing; c.set(.idle, duration: rng.range(2, 4)) }
+            else if stepAside(c, on: support) { return }
             else { Brain.decide(c, in: self) }
         }
     }
 
+    /// Speed eases up from a standstill and after a turn, and eases off just before it arrives; its feet keep time with
+    /// the ground it actually covers.
+    func gait(_ c: Creature, toward speed: Double, _ dt: Double) -> Double {
+        var want = speed
+        if c.facing != c.gaitFacing { c.gaitFacing = c.facing; c.gaitSpeed *= 0.15 }
+        if c.activity != .run, c.activity != .chase, let tx = c.targetX, (tx - c.pos.x) * c.facing > 0 { want = min(want, 14 + abs(tx - c.pos.x) * 5) }
+        let rate = max(speed, 40) * (want > c.gaitSpeed ? 7 : 9) * dt
+        c.gaitSpeed += (want - c.gaitSpeed).clamped(-rate, rate)
+        c.animSpeed = (c.gaitSpeed / c.strideSpeed).clamped(0.55, 1.9)
+        c.gaitAt = clock
+        return c.gaitSpeed
+    }
+
+    /// Too short to pace up and down on, or to play tag on.
+    static let smallPerch = 170.0
+
     /// Moves a grounded creature horizontally, handling screen walls and ledges. Returns false if it turned.
     @discardableResult
     func move(_ c: Creature, _ dt: Double, speed: Double, on support: Surface, ledgeTurnChance: Double = 0.65) -> Bool {
-        let nx = c.pos.x + c.facing * speed * (hushed && c.job == nil ? 0.55 : 1) * dt   // tiptoeing while you type
+        let nx = c.pos.x + c.facing * gait(c, toward: speed * (hushed && c.job == nil ? 0.55 : 1), dt) * dt   // tiptoeing while you type
         doorDecision(c)
-        let (lo, hi) = horizontalLimits(for: c, atY: c.pos.y + 1)
+        var (lo, hi) = horizontalLimits(for: c, atY: c.pos.y + 1)
+        // Something to fetch right by the edge: it can lean out that far (or it would march at the wall).
+        if let tx = c.targetX { let lean = c.size.x * 0.3; lo = min(lo, max(lo - lean, tx - 1)); hi = max(hi, min(hi + lean, tx + 1)) }
         // The screen's edges are walls (only ever outward: something arriving through the doorway walks on in).
         if (nx < lo && nx < c.pos.x) || (nx > hi && nx > c.pos.x) {
             c.facing *= -1
@@ -767,6 +846,21 @@ public final class World {
         return true
     }
 
+    /// It can't get to where it was sent (a wall, or a busy bit of menu bar). The way won't open by trying again, so a
+    /// trip is planned afresh at once, and any other errand is dropped the second time.
+    private func turnedBack(_ c: Creature, on support: Surface) {
+        c.targetX = nil
+        c.set(.idle, duration: 0.3)
+        if c.expedition != nil { refuseLeg(c, on: support); return }
+        c.refusals = clock - c.refusedAt < 4 ? c.refusals + 1 : 1
+        c.refusedAt = clock
+        guard c.refusals >= 2 else { return }
+        c.refusals = 0
+        cancelBoost(c)
+        c.mossTask = nil; c.snowmanTask = nil; c.carrying = nil
+        c.set(.idle, duration: 2)
+    }
+
     private func walk(_ c: Creature, _ dt: Double, on support: Surface) {
         if c.activity == .chase {
             if let cur = cursor, abs(cur.y - c.pos.y) < 260 { c.targetX = cur.x }
@@ -779,16 +873,17 @@ public final class World {
                 c.facing = tx > c.pos.x ? 1 : -1
             }
         }
-        if c.activity == .walk, let tx = c.targetX, c.onMail || c.expedition != nil || c.boost != nil || c.helping != nil || c.mossTask != nil || c.snowmanTask != nil || (onFullScreen(c) && c.groveTask == nil) {
+        if c.activity == .walk, let tx = c.targetX, c.expedition != nil || c.boost != nil || c.helping != nil || c.mossTask != nil || c.snowmanTask != nil || (onFullScreen(c) && c.groveTask == nil) {
             // On an expedition: straight to the spot (off the edge, if that's where it is), no dithering at ledges.
-            if abs(tx - c.pos.x) < 5 { c.targetX = nil; c.set(.idle, duration: 0.05); return }
+            if abs(tx - c.pos.x) < 5 { c.targetX = nil; c.timer = 0; return }   // there: straight on to what it came for
             c.facing = tx > c.pos.x ? 1 : -1
-            if !move(c, dt, speed: c.species.walkSpeed * 1.15, on: support, ledgeTurnChance: 0) { c.targetX = nil; c.set(.idle, duration: 0.3) }
+            if !move(c, dt, speed: c.species.walkSpeed * 1.15, on: support, ledgeTurnChance: 0) { turnedBack(c, on: support) }
             return
         }
-        if c.activity == .walk, let tx = c.targetX, c.groveTask != nil || c.play != nil {
-            if abs(tx - c.pos.x) < 8 {
+        if c.activity == .walk, let tx = c.targetX, c.groveTask != nil || c.play != nil || c.asideX == tx {
+            if abs(tx - c.pos.x) < (c.asideX == tx ? 2 : 8) {
                 c.targetX = nil
+                if c.asideX != nil { c.asideX = nil; if c.play == nil, c.groveTask == nil { c.idleVariant = restPose(c); c.set(.idle, duration: rng.range(0.4, 1.2)); return } }
                 if c.groveTask != nil { arriveAtGrove(c) } else { c.set(.idle, duration: 4) }
                 return
             }
@@ -797,15 +892,76 @@ public final class World {
             return
         }
         let speed = c.species.walkSpeed * (c.activity == .chase ? 1.6 : 1)
-        if !move(c, dt, speed: speed, on: support, ledgeTurnChance: c.activity == .chase ? 1 : 0.65), c.activity == .chase {
-            c.set(.idle, duration: 1)
+        if !move(c, dt, speed: speed, on: support, ledgeTurnChance: c.activity == .chase ? 1 : 0.65) {
+            if c.activity == .chase { c.set(.idle, duration: 1) }
+            else if support.width < World.smallPerch {
+                // A little branch: it stops at the end for a look, rather than pacing back and forth.
+                c.idleVariant = restPose(c)
+                c.set(.idle, duration: rng.range(1.5, 3.5))
+            }
         }
     }
 
-    private func faceCursorIfNear(_ c: Creature) {
-        guard let cur = cursor else { return }
-        let dx = cur.x - c.pos.x
-        if abs(dx) > 14 && abs(dx) < 260 && abs(cur.y - (c.pos.y + c.size.y / 2)) < 180 { c.facing = dx > 0 ? 1 : -1 }
+    /// Two settled Gremlets nearer than this and you can't make them both out.
+    static let crowded = 40.0
+
+    /// Where the others on this surface are, or are on their way to.
+    private func takenSpots(on s: Surface, besides c: Creature) -> [Double] {
+        creatures.compactMap { o in
+            guard o !== c, o.homeUntil == nil else { return nil }
+            if let f = o.floatTarget, o.activity == .float { return abs(f.y - s.y) < 4 && s.supports(x: f.x) ? f.x : nil }
+            guard o.isGrounded, o.groundOwner == s.ownerID, abs(o.pos.y - s.y) < 3 else { return nil }
+            return o.activity == .walk ? o.targetX ?? o.pos.x : o.pos.x
+        }
+    }
+
+    /// The nearest place on this surface with nobody on it or heading for it: a good gap if there is one, else a snug one.
+    func clearSpot(for c: Creature, on s: Surface, near x: Double) -> Double? {
+        let half = s.width < 160 ? 16 : c.size.x * 0.4, walls = horizontalLimits(for: c, atY: s.y + 1)
+        let lo = max(s.minX + half, walls.0), hi = min(s.maxX - half, walls.1)
+        guard lo <= hi else { return nil }
+        let taken = takenSpots(on: s, besides: c), from = x.clamped(lo, hi)
+        for gap in [52.0, World.crowded + 1] {
+            // (The nearest clear spot is where it is now, an end, or just beside somebody.)
+            let spots = [from, lo, hi] + taken.flatMap { [$0 - gap, $0 + gap] }
+            if let best = spots.filter({ x in x >= lo && x <= hi && taken.allSatisfy { abs($0 - x) >= gap - 0.01 } })
+                .min(by: { abs($0 - from) < abs($1 - from) }) { return best }
+        }
+        return nil
+    }
+
+    /// Standing right on top of a friend, so you can't make either out: a few steps to the nearest clear spot, or down
+    /// off a perch that's full. Only one of the two moves, and not again for a while, so nobody shuffles back and forth.
+    private func stepAside(_ c: Creature, on s: Surface) -> Bool {
+        func ready(_ o: Creature) -> Bool { clock - o.steppedAsideAt > 6 && o.social == .none && o.visitingID == nil && o.tendX == nil && !o.campfire
+                && kite?.flyer != o.id && o.hoverTime == 0   // (flying a kite, or staying put for you)
+                && (isFree(o) || (o.activity == .yawn && o.job == nil)) }
+        guard ready(c), s.kind != .creature, !compact || s.width >= 160, iconUnder(c) == nil else { return false }
+        guard creatures.contains(where: { o in
+            o !== c && o.homeUntil == nil && o.isGrounded && o.groundOwner == s.ownerID && abs(o.pos.y - s.y) < 3
+                && abs(o.pos.x - c.pos.x) < World.crowded && o.social == .none
+                && ![.walk, .run, .chase, .follow, .peek, .crouch].contains(o.activity)
+                && !(o.id > c.id && o.activity == .idle && ready(o))
+        }) else { return false }
+        c.steppedAsideAt = clock
+        guard let x = clearSpot(for: c, on: s, near: c.pos.x) else {
+            // A full perch: down under a leaf, or a hop off it, to somewhere with room.
+            guard s.width < 160, !compact, s.ownerID != World.ferryOwner, s.ownerID != World.liftOwner, !World.isCartOwner(s.ownerID),
+                  let f = floorBelow(c.pos.x), s.ownerID != f.ownerID else { return false }
+            guard World.isNotchOwner(s.ownerID) else {
+                c.facing = c.pos.x < (f.minX + f.maxX) / 2 ? 1 : -1
+                launch(c, velocity: Vec2(c.facing * (s.width / 2 + rng.range(80, 200)), 300))
+                return true
+            }
+            let out = (c.pos.x + (c.pos.x < (f.minX + f.maxX) / 2 ? 1 : -1) * rng.range(60, 200)).clamped(f.minX + 30, f.maxX - 30)
+            startFloat(c, to: Vec2(clearSpot(for: c, on: f, near: out) ?? out, f.y), ride: .leaf)
+            return true
+        }
+        c.asideX = x
+        c.targetX = x; c.edgeDecisionMade = false
+        c.facing = x > c.pos.x ? 1 : -1
+        c.set(.walk, duration: abs(x - c.pos.x) / max(20, c.species.walkSpeed) + 2)
+        return true
     }
 
     private func integrateAirborne(_ c: Creature, _ dt: Double) {
@@ -821,7 +977,7 @@ public final class World {
         var next = prev + c.vel * dt
 
         // Walls and ceiling of the screen we're on (crossing onto another monitor is allowed).
-        let (lo, hi) = horizontalLimits(for: c, atY: next.y)
+        let (lo, hi) = wallsAhead(c, atY: next.y)
         if next.x < lo || next.x > hi {
             next.x = next.x.clamped(lo, hi)
             c.vel.x = -c.vel.x * 0.45
@@ -849,6 +1005,7 @@ public final class World {
                 c.vel = .zero
                 c.groundOwner = s.ownerID
                 c.edgeDecisionMade = false
+                c.landedAt = clock; c.landedHard = impact
                 emit(.landed(c.id, impact: impact))
                 if let carrier = World.carrierID(s.ownerID) {
                     emit(.stacked(rider: c.id, carrier: carrier))
@@ -888,10 +1045,20 @@ public final class World {
         var tx = rng.range(s.minX + inset, s.maxX - inset)
         if abs(tx - c.pos.x) > 800 { tx = c.pos.x.clamped(s.minX + inset, s.maxX - inset) }
         c.flyTarget = Vec2(tx, s.y)
+        endSocial(c)
+        // Down, then up and away. (Startled: no time for that.)
+        guard awayFrom != nil || !c.isGrounded else {
+            c.facing = tx > c.pos.x ? 1 : -1
+            c.set(.crouch, duration: 0.14)
+            return
+        }
+        takeOff(c, toward: tx)
+    }
+
+    private func takeOff(_ c: Creature, toward tx: Double) {
         c.groundOwner = nil
         c.vel = Vec2(c.facing * 40, 220)
         c.facing = tx > c.pos.x ? 1 : -1
-        endSocial(c)
         c.set(.fly, duration: 7)
         emit(.tookOff(c.id))
     }
@@ -907,11 +1074,11 @@ public final class World {
         let k = min(1, 3.2 * dt)
         c.vel = c.vel + (desired - c.vel) * k
         var next = c.pos + c.vel * dt
-        let (lo, hi) = horizontalLimits(for: c, atY: next.y)
+        let (lo, hi) = wallsAhead(c, atY: next.y)
         next.x = next.x.clamped(lo, hi)
         if let scr = screen(containingX: next.x, y: next.y), next.y > highest(c, scr) { next.y = highest(c, scr) }
         c.pos = next
-        if abs(c.vel.x) > 12 { c.facing = c.vel.x > 0 ? 1 : -1 }
+        if abs(c.vel.x) > 40 { c.facing = c.vel.x > 0 ? 1 : -1 }
         if dist < 16 || c.timer <= 0 {
             c.flyTarget = nil
             c.vel = Vec2(c.vel.x * 0.25, -60)
@@ -973,12 +1140,16 @@ public final class World {
     func allSurfaces(excluding c: Creature) -> [Surface] {
         // A shelf only holds the Gremlet who put it up.
         var out = surfaces + shelfSurfaces.filter { $0.ownerID == World.shelfOwner(c.id) }
-        if let deck = ferrySurface { out.append(deck) }
+        if let j = c.job, let box = textBoxPerch(j, workerID: c.id) { out.append(box) }
+        // (Sailing off for good: whoever just hopped off mustn't come down on it again.)
+        if let deck = ferrySurface, ferry?.phase != .leaving || c.groundOwner == World.ferryOwner { out.append(deck) }
         if let cloud = liftSurface { out.append(cloud) }
         if !rails.isEmpty { out += cartSurfaces }
         // Mid-game of tag, runners leapfrog over heads instead of landing on them.
         let tagging = c.social == .runner || c.social == .chaser
-        for o in creatures where !tagging && o !== c && o.groundOwner != c.carrierOwnerID
+        // (One on a head at a time.)
+        let ridden = Set(creatures.lazy.filter { $0 !== c }.compactMap(\.groundOwner))
+        for o in creatures where !tagging && o !== c && o.groundOwner != c.carrierOwnerID && !ridden.contains(o.carrierOwnerID)
             && World.carrierID(o.groundOwner) == nil && ![.airborne, .fly, .dragged].contains(o.activity) {
             let half = o.size.x * 0.17
             out.append(Surface(ownerID: o.carrierOwnerID, kind: .creature, y: o.pos.y + o.species.headTop,
@@ -1044,6 +1215,14 @@ public final class World {
             if d > 0, abs(hi - main.maxX) < 1 { hi += World.doorDepth } else if d < 0, abs(lo - main.minX) < 1 { lo -= World.doorDepth }
         }
         return (lo + half, hi - half)
+    }
+
+    /// The walls for something in the air. One that was peeking round the screen's edge drifts back in from where it
+    /// is, instead of jumping to the wall.
+    func wallsAhead(_ c: Creature, atY y: Double) -> (Double, Double) {
+        let (lo, hi) = horizontalLimits(for: c, atY: y)
+        let reach = c.size.x * 0.4
+        return (lo - c.pos.x < reach ? min(lo, c.pos.x) : lo, c.pos.x - hi < reach ? max(hi, c.pos.x) : hi)
     }
 
     // MARK: The doorway to another screen
@@ -1157,12 +1336,14 @@ public final class World {
         var tx = c.pos.x.clamped(s.minX + inset, s.maxX - inset)
         tx += rng.range(-20, 20)
         tx = tx.clamped(s.minX + 12, s.maxX - 12)
+        if !compact, let x = clearSpot(for: c, on: s, near: tx), abs(x - c.pos.x) < maxJumpDistance { tx = x }   // not onto somebody's toes
         return ballistic(from: c.pos, toX: tx, y: s.y)
     }
 
     /// Starts a jump with a short crouch for anticipation.
     func launch(_ c: Creature, velocity: Vec2) {
         c.pendingLaunch = velocity
+        c.flyTarget = nil
         c.set(.crouch, duration: 0.16)
     }
 }

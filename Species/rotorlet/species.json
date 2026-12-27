@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : true,
   "floats" : false,
+  "hands" : 15,
   "jumpPower" : 1,
   "name" : "Rotorlet",
   "scale" : 3,

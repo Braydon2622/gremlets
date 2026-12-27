@@ -130,6 +130,7 @@ import Testing
         run(w, 20)
         #expect(c.job?.phase == .working)
         #expect(c.job!.garden.planted.count == 3)       // planted all three spots
+        let first = c.job
         w.userActive = false
         let paused = c.job!.garden.progress
         run(w, 30)
@@ -137,7 +138,7 @@ import Testing
         #expect(c.isDozingAtWork)
         w.userActive = true
         run(w, 900)
-        #expect(c.job == nil)                            // all bloomed, admired, back to normal life
+        #expect(c.job !== first)                         // all bloomed, admired, back to normal life
     }
 
     @Test func gremletsTakeUpHobbiesOnTheirOwnButNotTooMany() {
@@ -322,7 +323,7 @@ import Testing
         #expect(g.allBloomed && g.bloomed.count == 1 && g.plants[0] == nil)
     }
 
-    @Test func rainWatersEverything() {
+    @Test func dewWatersEverything() {
         let w = World(seed: 74)
         w.setEnvironment(screens: [screen], windowsFrontToBack: [])
         let c = grounded(w, [400])[0]
@@ -330,9 +331,9 @@ import Testing
         run(w, 15)
         let j = c.job!
         for i in 0..<3 { j.garden.plants[i]?.water = 0.05 }
-        w.rainOn(j)
+        w.dewOn(j)
         #expect(j.garden.planted.allSatisfy { $0.water == 1 })
-        #expect(j.garden.lastAction == .rain)
+        #expect(j.garden.lastAction == .dew)
     }
 
     @Test func fivePokesDigUpAMysterySeed() {
@@ -359,7 +360,7 @@ import Testing
         w.maxHobbies = 0
         var watered = false
         run(w, 600) {
-            for e in w.drainEvents() { if case .special(_, "rain") = e { watered = true } }
+            for e in w.drainMossEvents() { if case .watered(let p, _) = e, p.x == 450 { watered = true } }
         }
         #expect(watered)
         #expect(cs.allSatisfy { $0.tendX == nil || $0.activity == .walk || $0.activity == .work || $0.activity == .idle })
@@ -513,5 +514,40 @@ import Testing
         var sat = 0.0
         run(w, 40) { if w.iconUnder(c) == 3 { sat += 1.0 / 60; #expect(World.carrierID(c.groundOwner) == nil) } }
         #expect(sat > 6)                          // sat on the icon for a good while
+    }
+
+    /// The place it picked goes along with the window: dragged aside, it goes back to the same bit of it.
+    @Test func aWorkersSpotFollowsADraggedWindow() throws {
+        let w = World(seed: 77)
+        w.gardenInMoss = true; w.maxHobbies = 0
+        func put(_ x: Double) { w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1470, h: 918)], windowsFrontToBack: [WindowInfo(id: 1, frame: Rect(x: x, y: 100, w: 700, h: 500))]) }
+        put(100)
+        for i in 0..<2 { w.spawn(testSpecies(scale: 24), at: Vec2(200 + Double(i) * 90, 2)) }
+        settle(w, 1)
+        for _ in 0..<2 { w.startJob(windowID: 1, craft: .garden); settle(w, 0.3) }
+        settle(w, 40)
+        let c = try #require(w.creatures.first { $0.groundOwner == 1 && $0.job?.claim != nil })
+        let before = c.pos.x - 100
+        put(500)
+        c.job?.phase = .travel; c.job?.spot = nil
+        settle(w, 20)
+        #expect(c.job?.phase == .working && c.groundOwner == 1)
+        #expect(abs(c.pos.x - 500 - before) < 20, "\(c.pos.x - 500) not \(before)")
+    }
+
+    /// Several AI chats in one window: each Gremlet has a spot of its own on its top, however narrow.
+    @Test func workersOnOneWindowEachHaveASpot() {
+        for (width, n, apart) in [(900.0, 2, 118.0), (900, 3, 118), (900, 6, 118), (520, 6, 55), (400, 3, 55)] as [(Double, Int, Double)] {
+            let w = World(seed: 77)
+            w.gardenInMoss = true; w.maxHobbies = 0
+            w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1470, h: 918)], windowsFrontToBack: [WindowInfo(id: 1, frame: Rect(x: 300, y: 100, w: width, h: 500))])
+            for i in 0..<n { w.spawn(testSpecies(scale: 24), at: Vec2(200 + Double(i) * 90, 2)) }
+            settle(w, 1)
+            for i in 0..<n { w.startJob(windowID: 1, craft: .garden); settle(w, i == 2 ? 6 : 0.3) }
+            settle(w, 40)
+            let xs = w.creatures.filter { $0.job?.phase == .working && $0.groundOwner == 1 }.map(\.pos.x).sorted()
+            #expect(xs.count == n, "\(width) \(n): all at work up there")
+            for (a, b) in zip(xs, xs.dropFirst()) { #expect(b - a >= apart, "\(width) \(n): \(xs)") }
+        }
     }
 }

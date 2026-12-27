@@ -103,7 +103,7 @@ extension World {
     public func holdsLeaf(_ c: Creature) -> Bool {
         guard let w = weather, w.sky.isWet, c.isGrounded, c.sign == nil, c.blocksInHand == 0, c.job == nil,
               c.snowmanTask == nil, c.carrying == nil, [.walk, .idle, .run].contains(c.activity) else { return false }
-        return !World.isBonsaiOwner(c.groundOwner)
+        return true
     }
 
     // MARK: Snow-Gremlets
@@ -169,7 +169,7 @@ extension World {
         // Pat a bit more on.
         if c.activity == .work { snowmen[i].built = min(1, m.built + 0.2) }
         c.facing = m.x > c.pos.x ? 1 : -1
-        c.workPose = "crouch"
+        c.workPose = "tap"
         c.set(.work, duration: rng.range(1.8, 2.6))
     }
 }

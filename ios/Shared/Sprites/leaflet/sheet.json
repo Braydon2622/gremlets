@@ -1,0 +1,1616 @@
+{
+  "frames" : [
+    {
+      "duration" : 420,
+      "filename" : "leaflet 0.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 0,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 1.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 32,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 340,
+      "filename" : "leaflet 2.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 64,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 3.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 96,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 420,
+      "filename" : "leaflet 4.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 128,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 5.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 160,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "leaflet 6.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 192,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "leaflet 7.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 224,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 8.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 256,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "leaflet 9.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 288,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "leaflet 10.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 320,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 11.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 352,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 12.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 384,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 13.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 416,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 14.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 448,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 15.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 480,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 16.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 512,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 17.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 544,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 18.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 576,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 19.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 608,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "leaflet 20.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 640,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 21.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 672,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 22.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 704,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 23.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 736,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 24.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 768,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 25.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 800,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 26.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 832,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 27.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 864,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 28.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 896,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 29.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 928,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 30.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 960,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 31.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 992,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 180,
+      "filename" : "leaflet 32.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1024,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "leaflet 33.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1056,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "leaflet 34.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1088,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 280,
+      "filename" : "leaflet 35.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1120,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 320,
+      "filename" : "leaflet 36.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1152,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "leaflet 37.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1184,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "leaflet 38.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1216,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "leaflet 39.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1248,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "leaflet 40.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1280,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "leaflet 41.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1312,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "leaflet 42.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1344,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "leaflet 43.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1376,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 44.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1408,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 45.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1440,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "leaflet 46.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1472,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "leaflet 47.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1504,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 48.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1536,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "leaflet 49.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1568,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 280,
+      "filename" : "leaflet 50.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1600,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "leaflet 51.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1632,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "leaflet 52.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1664,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "leaflet 53.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1696,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "leaflet 54.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1728,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 55.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1760,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 56.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1792,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 57.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1824,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 58.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1856,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 59.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1888,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "leaflet 60.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1920,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 61.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1952,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 62.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1984,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 63.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2016,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 64.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2048,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 65.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2080,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 66.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2112,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 67.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2144,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "leaflet 68.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2176,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "leaflet 69.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2208,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 240,
+      "filename" : "leaflet 70.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2240,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 71.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2272,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 72.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2304,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 73.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2336,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 74.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2368,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 75.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2400,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 76.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2432,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 77.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2464,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 78.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2496,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 79.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2528,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 80.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2560,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 81.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2592,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 82.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2624,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 83.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2656,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 84.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2688,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 85.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2720,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "leaflet 86.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2752,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 87.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2784,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 88.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2816,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 89.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2848,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 90.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2880,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 91.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2912,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 92.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2944,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "leaflet 93.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2976,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 94.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3008,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "leaflet 95.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3040,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 96.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3072,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "leaflet 97.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3104,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "leaflet 98.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3136,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "leaflet 99.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3168,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 100.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3200,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "leaflet 101.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3232,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 520,
+      "filename" : "leaflet 102.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3264,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "leaflet 103.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3296,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "leaflet 104.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3328,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 105.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3360,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 106.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3392,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "leaflet 107.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3424,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 320,
+      "filename" : "leaflet 108.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3456,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "leaflet 109.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3488,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 110.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3520,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "leaflet 111.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3552,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "leaflet 112.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3584,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "leaflet 113.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3616,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "leaflet 114.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3648,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "leaflet 115.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3680,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "leaflet 116.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3712,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 117.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3744,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "leaflet 118.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3776,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "leaflet 119.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3808,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "leaflet 120.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3840,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 180,
+      "filename" : "leaflet 121.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3872,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 122.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3904,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "leaflet 123.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3936,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "leaflet 124.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3968,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "leaflet 125.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4000,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "leaflet 126.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4032,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "leaflet 127.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4064,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "leaflet 128.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4096,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "leaflet 129.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4128,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "leaflet 130.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4160,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "leaflet 131.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4192,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "leaflet 132.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4224,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "leaflet 133.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4256,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 134.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4288,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 135.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4320,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 136.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4352,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 137.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4384,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 138.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4416,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 139.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4448,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 140.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4480,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "leaflet 141.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4512,
+        "y" : 0
+      }
+    }
+  ],
+  "meta" : {
+    "app" : "gremlets-spritegen",
+    "format" : "RGBA8888",
+    "frameTags" : [
+      {
+        "direction" : "forward",
+        "from" : 0,
+        "name" : "idle",
+        "to" : 5
+      },
+      {
+        "direction" : "forward",
+        "from" : 6,
+        "name" : "look",
+        "to" : 11
+      },
+      {
+        "direction" : "forward",
+        "from" : 12,
+        "name" : "walk",
+        "to" : 19
+      },
+      {
+        "direction" : "forward",
+        "from" : 20,
+        "name" : "crouch",
+        "to" : 20
+      },
+      {
+        "direction" : "forward",
+        "from" : 21,
+        "name" : "jump",
+        "to" : 22
+      },
+      {
+        "direction" : "forward",
+        "from" : 23,
+        "name" : "fall",
+        "to" : 24
+      },
+      {
+        "direction" : "forward",
+        "from" : 25,
+        "name" : "land",
+        "to" : 26
+      },
+      {
+        "direction" : "forward",
+        "from" : 27,
+        "name" : "dizzy",
+        "to" : 30
+      },
+      {
+        "direction" : "forward",
+        "from" : 31,
+        "name" : "yawn",
+        "to" : 36
+      },
+      {
+        "direction" : "forward",
+        "from" : 37,
+        "name" : "sleep",
+        "to" : 40
+      },
+      {
+        "direction" : "forward",
+        "from" : 41,
+        "name" : "wake",
+        "to" : 44
+      },
+      {
+        "direction" : "forward",
+        "from" : 45,
+        "name" : "react",
+        "to" : 50
+      },
+      {
+        "direction" : "forward",
+        "from" : 51,
+        "name" : "pet",
+        "to" : 54
+      },
+      {
+        "direction" : "forward",
+        "from" : 55,
+        "name" : "drag",
+        "to" : 58
+      },
+      {
+        "direction" : "forward",
+        "from" : 59,
+        "name" : "alert",
+        "to" : 60
+      },
+      {
+        "direction" : "forward",
+        "from" : 61,
+        "name" : "fly",
+        "to" : 64
+      },
+      {
+        "direction" : "forward",
+        "from" : 65,
+        "name" : "special",
+        "to" : 70
+      },
+      {
+        "direction" : "forward",
+        "from" : 71,
+        "name" : "dance",
+        "to" : 76
+      },
+      {
+        "direction" : "forward",
+        "from" : 77,
+        "name" : "wave",
+        "to" : 80
+      },
+      {
+        "direction" : "forward",
+        "from" : 81,
+        "name" : "run",
+        "to" : 86
+      },
+      {
+        "direction" : "forward",
+        "from" : 87,
+        "name" : "hang",
+        "to" : 92
+      },
+      {
+        "direction" : "forward",
+        "from" : 93,
+        "name" : "sit",
+        "to" : 100
+      },
+      {
+        "direction" : "forward",
+        "from" : 101,
+        "name" : "think",
+        "to" : 104
+      },
+      {
+        "direction" : "forward",
+        "from" : 105,
+        "name" : "water",
+        "to" : 110
+      },
+      {
+        "direction" : "forward",
+        "from" : 111,
+        "name" : "dig",
+        "to" : 115
+      },
+      {
+        "direction" : "forward",
+        "from" : 116,
+        "name" : "snip",
+        "to" : 120
+      },
+      {
+        "direction" : "forward",
+        "from" : 121,
+        "name" : "tap",
+        "to" : 123
+      },
+      {
+        "direction" : "forward",
+        "from" : 124,
+        "name" : "clap",
+        "to" : 127
+      },
+      {
+        "direction" : "forward",
+        "from" : 128,
+        "name" : "cheer",
+        "to" : 133
+      },
+      {
+        "direction" : "forward",
+        "from" : 134,
+        "name" : "carry",
+        "to" : 141
+      }
+    ],
+    "image" : "sheet.png",
+    "scale" : "1",
+    "size" : {
+      "h" : 32,
+      "w" : 4544
+    }
+  }
+}

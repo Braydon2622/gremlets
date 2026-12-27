@@ -5,10 +5,10 @@
 /// |---|---|
 /// | edits or writes a file | places a block on its island (a building goes up, one block per edit) |
 /// | reads, searches, lists | looks around with a lantern |
-/// | runs a command | stirs a bubbling pot (steam) |
-/// | searches the web / fetches a page | sends a paper bird off and it comes back |
+/// | runs a command | hammers away, chips flying |
+/// | searches the web / fetches a page | sends a little bird off and it comes back |
 /// | starts a subagent | a tiny helper Gremlet pops out and works alongside until it's done |
-/// | updates its todo list | plants a little flag |
+/// | updates its todo list | writes it on a birch-bark list |
 public enum ClaudeTool: String, Sendable {
     case build, look, run, web, spawn, plan, other
 
@@ -20,7 +20,7 @@ public enum ClaudeTool: String, Sendable {
         case "Bash", "BashOutput", "KillShell": return .run
         case "WebFetch", "WebSearch": return .web
         case "Task", "Agent": return .spawn
-        case "TodoWrite": return .plan
+        case "TodoWrite", "TaskCreate", "TaskUpdate": return .plan
         default: return name.hasPrefix("mcp__") ? .web : .other
         }
     }
@@ -55,7 +55,9 @@ extension World {
             if let p = j.label { bonsaiGrow(project: p, .leaf) }
             rebuildAttached()   // a new ledge every few edits
             claudeEvents.append(.placedBlock(worker: c.id, count: j.blocks))
-            if c.isGrounded && !c.isDozingAtWork { c.set(.special, duration: min(0.7, c.animationLength(for: .special))) }
+            feedMeadow(c, j)
+            if isOnTextBox(c) { _ = doGardenChore(j) }   // it changes a line, the Gremlet plants a flower
+            if c.isGrounded && !c.isDozingAtWork && !isOnTextBox(c) { c.set(.special, duration: min(0.7, c.animationLength(for: .special))) }
         case .look: claudeEvents.append(.look(c.id))
         case .run:
             claudeEvents.append(.run(c.id))
@@ -67,6 +69,7 @@ extension World {
             claudeEvents.append(.helperJoined(worker: c.id, count: j.helpers))
         case .other: break
         }
+        if c.activity == .work, !c.isDozingAtWork, let pose = claudePose(j) { if isOnTextBox(c), j.lastTool != .build { scatter(j, 1) }; actOut(c, j, pose) }
     }
 
     /// A tool call went badly (PostToolUseFailure): rain, or a storm if it keeps happening.
@@ -77,7 +80,9 @@ extension World {
         setWeather(c, j, j.failStreak >= 3 || tests ? .storm : .rain, for: j.failStreak >= 3 ? 40 : 22)
         duckAfterFailure(c, j)
         if tests { nudgeTestMood(-0.25) }
-        if c.isGrounded && !c.isDozingAtWork { c.set(.dizzy, duration: 1.2) }
+        if c.isGrounded && !c.isDozingAtWork {
+            if isOnTextBox(c) { j.strollTo = nil; c.workPose = "oops"; c.set(.work, duration: 9999); c.animTime = 0; j.poseSince = clock; j.poseTimer = 1.5 } else { c.set(.dizzy, duration: 1.2) }
+        }
     }
 
     /// Tests passed: the clouds part, sunshine and a rainbow.
@@ -304,8 +309,10 @@ extension World {
         c.headingHome = false
         guard !compact, c.job == nil || c.job?.phase == .leaving else { return false }
         if notchHomeShowing, startExpedition(c, .notch) { return true }
-        if let nest = topStructures.first?.surface {
-            startFloat(c, to: Vec2((nest.minX + nest.maxX) / 2, nest.y), ride: .dandelion)
+        // Up to the first perch with room (they all used to land on one spot of the same one).
+        for (s, _) in topStructures {
+            guard let x = clearSpot(for: c, on: s, near: (s.minX + s.maxX) / 2) else { continue }
+            startFloat(c, to: Vec2(x, s.y), ride: .dandelion)
             return true
         }
         return false

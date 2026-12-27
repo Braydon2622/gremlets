@@ -16,3 +16,5 @@ notes/
 .build-macwidget/
 .build-previews/
 docs/appstore/
+.build-ai/
+windows/dist/

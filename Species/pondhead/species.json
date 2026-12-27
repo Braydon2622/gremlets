@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : false,
   "floats" : false,
+  "hands" : 16,
   "jumpPower" : 0.75,
   "name" : "Pondhead",
   "scale" : 3,

@@ -1,0 +1,1616 @@
+{
+  "frames" : [
+    {
+      "duration" : 420,
+      "filename" : "shibun 0.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 0,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 1.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 32,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 340,
+      "filename" : "shibun 2.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 64,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 3.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 96,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 420,
+      "filename" : "shibun 4.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 128,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 5.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 160,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "shibun 6.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 192,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "shibun 7.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 224,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 8.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 256,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "shibun 9.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 288,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "shibun 10.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 320,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 11.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 352,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 12.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 384,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 13.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 416,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 14.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 448,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 15.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 480,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 16.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 512,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 17.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 544,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 18.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 576,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 19.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 608,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "shibun 20.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 640,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 21.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 672,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 22.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 704,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 23.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 736,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 24.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 768,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 25.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 800,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 26.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 832,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 27.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 864,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 28.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 896,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 29.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 928,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 30.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 960,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 31.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 992,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 180,
+      "filename" : "shibun 32.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1024,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "shibun 33.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1056,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "shibun 34.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1088,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 280,
+      "filename" : "shibun 35.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1120,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 320,
+      "filename" : "shibun 36.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1152,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "shibun 37.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1184,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "shibun 38.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1216,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "shibun 39.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1248,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 650,
+      "filename" : "shibun 40.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1280,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "shibun 41.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1312,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "shibun 42.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1344,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "shibun 43.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1376,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 44.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1408,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 45.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1440,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "shibun 46.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1472,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "shibun 47.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1504,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 48.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1536,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "shibun 49.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1568,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 280,
+      "filename" : "shibun 50.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1600,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "shibun 51.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1632,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "shibun 52.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1664,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "shibun 53.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1696,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "shibun 54.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1728,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 55.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1760,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 56.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1792,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 57.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1824,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 58.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1856,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 59.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1888,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "shibun 60.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1920,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 61.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1952,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 62.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 1984,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 63.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2016,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 64.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2048,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 65.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2080,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 66.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2112,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 67.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2144,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "shibun 68.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2176,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "shibun 69.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2208,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 240,
+      "filename" : "shibun 70.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2240,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 71.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2272,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 72.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2304,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 73.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2336,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 74.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2368,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 75.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2400,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 76.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2432,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 77.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2464,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 78.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2496,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 79.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2528,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 80.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2560,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 81.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2592,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 82.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2624,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 83.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2656,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 84.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2688,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 85.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2720,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "shibun 86.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2752,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 87.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2784,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 88.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2816,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 89.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2848,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 90.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2880,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 91.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2912,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 92.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2944,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "shibun 93.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2976,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 94.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3008,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "shibun 95.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3040,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 96.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3072,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "shibun 97.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3104,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "shibun 98.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3136,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "shibun 99.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3168,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 100.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3200,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "shibun 101.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3232,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 520,
+      "filename" : "shibun 102.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3264,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "shibun 103.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3296,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "shibun 104.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3328,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 105.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3360,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 106.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3392,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "shibun 107.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3424,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 320,
+      "filename" : "shibun 108.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3456,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "shibun 109.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3488,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 110.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3520,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "shibun 111.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3552,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "shibun 112.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3584,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "shibun 113.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3616,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "shibun 114.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3648,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "shibun 115.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3680,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "shibun 116.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3712,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 117.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3744,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "shibun 118.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3776,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "shibun 119.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3808,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "shibun 120.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3840,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 180,
+      "filename" : "shibun 121.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3872,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 122.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3904,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "shibun 123.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3936,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "shibun 124.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3968,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "shibun 125.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4000,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "shibun 126.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4032,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "shibun 127.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4064,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "shibun 128.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4096,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "shibun 129.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4128,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "shibun 130.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4160,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "shibun 131.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4192,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "shibun 132.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4224,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "shibun 133.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4256,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 134.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4288,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 135.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4320,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 136.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4352,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 137.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4384,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 138.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4416,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 139.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4448,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 140.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4480,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "shibun 141.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4512,
+        "y" : 0
+      }
+    }
+  ],
+  "meta" : {
+    "app" : "gremlets-spritegen",
+    "format" : "RGBA8888",
+    "frameTags" : [
+      {
+        "direction" : "forward",
+        "from" : 0,
+        "name" : "idle",
+        "to" : 5
+      },
+      {
+        "direction" : "forward",
+        "from" : 6,
+        "name" : "look",
+        "to" : 11
+      },
+      {
+        "direction" : "forward",
+        "from" : 12,
+        "name" : "walk",
+        "to" : 19
+      },
+      {
+        "direction" : "forward",
+        "from" : 20,
+        "name" : "crouch",
+        "to" : 20
+      },
+      {
+        "direction" : "forward",
+        "from" : 21,
+        "name" : "jump",
+        "to" : 22
+      },
+      {
+        "direction" : "forward",
+        "from" : 23,
+        "name" : "fall",
+        "to" : 24
+      },
+      {
+        "direction" : "forward",
+        "from" : 25,
+        "name" : "land",
+        "to" : 26
+      },
+      {
+        "direction" : "forward",
+        "from" : 27,
+        "name" : "dizzy",
+        "to" : 30
+      },
+      {
+        "direction" : "forward",
+        "from" : 31,
+        "name" : "yawn",
+        "to" : 36
+      },
+      {
+        "direction" : "forward",
+        "from" : 37,
+        "name" : "sleep",
+        "to" : 40
+      },
+      {
+        "direction" : "forward",
+        "from" : 41,
+        "name" : "wake",
+        "to" : 44
+      },
+      {
+        "direction" : "forward",
+        "from" : 45,
+        "name" : "react",
+        "to" : 50
+      },
+      {
+        "direction" : "forward",
+        "from" : 51,
+        "name" : "pet",
+        "to" : 54
+      },
+      {
+        "direction" : "forward",
+        "from" : 55,
+        "name" : "drag",
+        "to" : 58
+      },
+      {
+        "direction" : "forward",
+        "from" : 59,
+        "name" : "alert",
+        "to" : 60
+      },
+      {
+        "direction" : "forward",
+        "from" : 61,
+        "name" : "fly",
+        "to" : 64
+      },
+      {
+        "direction" : "forward",
+        "from" : 65,
+        "name" : "special",
+        "to" : 70
+      },
+      {
+        "direction" : "forward",
+        "from" : 71,
+        "name" : "dance",
+        "to" : 76
+      },
+      {
+        "direction" : "forward",
+        "from" : 77,
+        "name" : "wave",
+        "to" : 80
+      },
+      {
+        "direction" : "forward",
+        "from" : 81,
+        "name" : "run",
+        "to" : 86
+      },
+      {
+        "direction" : "forward",
+        "from" : 87,
+        "name" : "hang",
+        "to" : 92
+      },
+      {
+        "direction" : "forward",
+        "from" : 93,
+        "name" : "sit",
+        "to" : 100
+      },
+      {
+        "direction" : "forward",
+        "from" : 101,
+        "name" : "think",
+        "to" : 104
+      },
+      {
+        "direction" : "forward",
+        "from" : 105,
+        "name" : "water",
+        "to" : 110
+      },
+      {
+        "direction" : "forward",
+        "from" : 111,
+        "name" : "dig",
+        "to" : 115
+      },
+      {
+        "direction" : "forward",
+        "from" : 116,
+        "name" : "snip",
+        "to" : 120
+      },
+      {
+        "direction" : "forward",
+        "from" : 121,
+        "name" : "tap",
+        "to" : 123
+      },
+      {
+        "direction" : "forward",
+        "from" : 124,
+        "name" : "clap",
+        "to" : 127
+      },
+      {
+        "direction" : "forward",
+        "from" : 128,
+        "name" : "cheer",
+        "to" : 133
+      },
+      {
+        "direction" : "forward",
+        "from" : 134,
+        "name" : "carry",
+        "to" : 141
+      }
+    ],
+    "image" : "sheet.png",
+    "scale" : "1",
+    "size" : {
+      "h" : 32,
+      "w" : 4544
+    }
+  }
+}

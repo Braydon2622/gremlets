@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : false,
   "floats" : false,
+  "hands" : 17.399999999999999,
   "jumpPower" : 1,
   "name" : "Bloomcore",
   "scale" : 3,

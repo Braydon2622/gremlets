@@ -151,7 +151,7 @@ extension World {
             case .bee:
                 // Drifting low over the moss, visiting the sprouts and the flowers, bobbing.
                 var target = Vec2(k.homeX, 30 + sin(clock * 0.7 + k.phase) * 12)
-                if let sp = sprouts.first(where: { $0.windowID == k.windowID && ($0.kind == .daisy || $0.kind == .dandelion || $0.kind == .friendBloom) }), let ww = windows[sp.windowID] {
+                if let sp = sprouts.first(where: { $0.windowID == k.windowID && ($0.kind == .daisy || $0.kind == .dandelion || $0.kind == .friendBloom || $0.kind == .dayFlower) }), let ww = windows[sp.windowID] {
                     _ = ww
                     if sin(clock * 0.21 + k.phase) > 0.3 { target = Vec2(sp.offset, 16) }
                 }
@@ -270,7 +270,8 @@ extension World {
                 }
             }
             if let trash = dockIcons.first(where: \.isTrash), floor.supports(x: trash.midX), c.energy < 0.5 || isNight,
-               !creatures.contains(where: { $0 !== c && abs($0.pos.x - trash.midX) < 20 && $0.isAsleep }) {
+               !creatures.contains(where: { $0 !== c && abs($0.pos.x - trash.midX) < 20 && $0.isAsleep }),
+               !choreTaken(c, { if case .dock(_, .nap) = $0 { return true }; return false }) {
                 add("dockNap", 1.2) { self.startMossTask(c, .dock(app: trash.app, why: .nap), walkTo: trash.midX) }
             }
         }
@@ -318,7 +319,7 @@ extension World {
         case .mail:
             if !t.acting {
                 t.acting = true; c.mossTask = t
-                c.workPose = "crouch"; c.set(.work, duration: 1.3)   // knock knock
+                c.workPose = "tap"; c.set(.work, duration: 1.3)   // knock knock
                 return
             }
             c.mossTask = nil

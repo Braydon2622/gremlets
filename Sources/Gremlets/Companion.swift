@@ -30,8 +30,7 @@ final class BondStore {
     private let key = "bonds.v1"
 
     init() {
-        if let data = UserDefaults.standard.data(forKey: key),
-           let r = try? JSONDecoder().decode([String: Record].self, from: data) { records = r }
+        if let r = UserDefaults.standard.savedMap(Record.self, key) { records = r }
     }
 
     func bond(_ id: String) -> Bond {
@@ -40,8 +39,12 @@ final class BondStore {
     }
 
     static func dayKey(_ d: Date = Date()) -> String {
-        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f.string(from: d)
+        dayFormat.string(from: d)
     }
+    // (Asked for on every frame: making a new formatter each time was a sixth of all the drawing.)
+    private static let dayFormat: DateFormatter = {
+        let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); f.timeZone = .autoupdatingCurrent; return f
+    }()
     private static var today: String { dayKey() }
 
     /// Counts today as a day together (once per calendar day).
@@ -78,7 +81,7 @@ final class FocusLogStore {
     private(set) var log = FocusLog()
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: key), let l = try? JSONDecoder().decode(FocusLog.self, from: d) { log = l }
+        if let l = UserDefaults.standard.saved(FocusLog.self, key) { log = l }
     }
 
     func record(minutes: Double) {
@@ -163,7 +166,8 @@ final class FocusTimer {
 final class ControlServer {
     /// Read-only HTML pages served on GET without the X-Gremlets header.
     var pages: [String: () -> String] = [:]
-    static let defaultPort: UInt16 = 47920
+    /// (GREMLETS_PORT, which the Claude hook reads too, moves a test copy off the real one's port.)
+    static let defaultPort: UInt16 = ProcessInfo.processInfo.environment["GREMLETS_PORT"].flatMap { UInt16($0) } ?? 47920
     private var listener: NWListener?
     private let handle: (_ method: String, _ path: String, _ query: [String: String]) -> (Int, String)
 

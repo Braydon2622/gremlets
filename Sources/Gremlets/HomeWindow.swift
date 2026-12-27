@@ -1,10 +1,37 @@
 import AppKit
+import GremletsCore
 
 /// Everything the app can do, as plain menu items, built fresh each time (App.swift `menuParts()`). The menu bar shows
 /// a few of them; the Home window shows all of them, in sections.
+/// The AI stats card's numbers (AIStatsFeed.swift).
+struct AIHomeStats {
+    var ready: Bool
+    var todayTokens: Int
+    var todayWorking: Double
+    var todayPrompts: Int
+    var lifetimeTokens: Int
+    var streak: Int
+    var skippedCompressed: Int
+
+    /// Plain lines, for the menu bar.
+    var lines: [String] {
+        guard ready else { return ["Reading your AI tools' logs for the first time…"] }
+        var out = ["Today: \(flexNumber(todayTokens)) tokens · \(todayPrompts) prompts · \(flexDuration(todayWorking)) working",
+                   "Lifetime: \(flexNumber(lifetimeTokens)) tokens" + (streak > 0 ? " · \(streak)-day streak" : "")]
+        if skippedCompressed > 0 { out.append(Self.zstdHint(skippedCompressed)) }
+        return out
+    }
+
+    static func zstdHint(_ n: Int) -> String {
+        "\(n) older Codex log\(n == 1 ? " is" : "s are") compressed: install zstd (brew install zstd) to count \(n == 1 ? "it" : "them")."
+    }
+}
+
 struct MenuParts {
     var header: NSMenuItem?
     var postcard: NSMenuItem?
+    /// Every AI conversation (AgentsWindow.swift).
+    var agents: NSMenuItem?
     var workshop: NSMenuItem?
     var rest: NSMenuItem?
     var made: NSMenuItem?
@@ -12,6 +39,8 @@ struct MenuParts {
     var sendOne: NSMenuItem?
     var sendAll: NSMenuItem?
     var roster: NSMenuItem?
+    /// The two Gremlets closest to each other.
+    var friends: String?
     var focus = NSMenu()
     var focusTitle = "Focus Timer"
     var grove: NSMenuItem?
@@ -19,9 +48,16 @@ struct MenuParts {
     var seedBook: NSMenuItem?
     var wish: NSMenuItem?
     var grownToday: NSMenuItem?
-    var journal: NSMenuItem?
-    var weather: NSMenuItem?
-    var backOffice: NSMenuItem?
+    /// What grows next, in plain words (World.comingUp).
+    var comingUp: [String] = []
+    var dayFlower = ""
+    /// Gremlets are on (not off, not hidden).
+    var isOn = true, isHidden = false
+    /// "Add iPhone Widget…", or (paired) the iPhone's settings as a submenu.
+    var iPhone: NSMenuItem?
+    /// AI usage on this Mac ("Strava for AI"), and the chat-export import.
+    var ai: AIHomeStats?
+    var importAI: NSMenuItem?
     var settings = NSMenu()
     var cli: NSMenuItem?
     var folder: NSMenuItem?
@@ -49,7 +85,9 @@ final class HomeWindow: NSObject, NSWindowDelegate {
 
     var isOpen: Bool { window?.isVisible == true }
 
-    func show() {
+    /// `beside`: next to the hanging house you clicked (global points). `settings`: straight to them.
+    func show(beside house: NSRect? = nil, settings: Bool = false) {
+        if settings { settingsOpen = true }
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 430, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Gremlets"
@@ -76,7 +114,14 @@ final class HomeWindow: NSObject, NSWindowDelegate {
             w.center()
             window = w; scroll = sc
         }
+        if let house, let w = window, !w.isVisible, let scr = NSScreen.screens.first(where: { $0.frame.intersects(house) }) {
+            // Next to the house, on whichever side there's room, its top level with the roof.
+            let v = scr.visibleFrame, s = w.frame.size
+            let x = house.maxX + 14 + s.width <= v.maxX ? house.maxX + 14 : max(v.minX + 8, house.minX - 14 - s.width)
+            w.setFrame(NSRect(x: x, y: max(v.minY + 8, min(house.maxY, v.maxY - 8) - min(s.height, v.height - 16)), width: s.width, height: min(s.height, v.height - 16)), display: false)
+        }
         reload(force: true)
+        if settings { scrollToSettings() }
         NSApp.activate(ignoringOtherApps: true)
         window?.makeKeyAndOrderFront(nil)
         timer?.invalidate()
@@ -132,20 +177,31 @@ final class HomeWindow: NSObject, NSWindowDelegate {
         top.orientation = .horizontal; top.spacing = 12; top.alignment = .centerY
         stack.addArrangedSubview(top)
         top.widthAnchor.constraint(equalToConstant: cardWidth).isActive = true
+        // On or off, hide, settings: what you came for, right at the top.
+        if let pw = p.pause {
+            let sw = LeafSwitch(); sw.state = p.isOn ? .on : .off
+            sw.target = action(pw); sw.action = #selector(ItemAction.fire)
+            sw.setAccessibilityLabel("Gremlets on or off")
+            let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+            let row = hstack([vstack([text(p.isHidden ? "Hidden" : p.isOn ? "Gremlets are on" : "Gremlets are off", size: 15, weight: .semibold, color: Leafy.ink),
+                                      text(p.isHidden ? "Houses and all. Show brings them back." : p.isOn ? "Click a hanging house any time to open this." : "Only the hanging houses stay, lights out.", size: 11, color: Leafy.soft)], spacing: 2), spacer, sw])
+            row.widthAnchor.constraint(equalToConstant: cardWidth - 32).isActive = true
+            let settings = PillButton(title: "Settings", primary: false); settings.target = self; settings.action = #selector(openSettings)
+            let buttons = hstack([p.hide.map { pill($0, title: p.isHidden ? "Show everything" : "Hide everything") }, settings].compactMap { $0 })
+            var views: [NSView] = [row, buttons]
+            if !p.isHidden { views.append(text("Hiding takes the houses too. Get it all back with ⌃⌥G or from the menu bar.", size: 11, color: Leafy.soft)) }
+            plainCard(views)
+        }
+        if let a = p.agents { card("Agents", Leafy.clover, [text("Every AI conversation on this Mac, each with its own Gremlet: who needs you, who's working, what's finished.", size: 12, color: Leafy.soft), pill(a, title: a.title.replacingOccurrences(of: "Agents…", with: "Open Agents"), primary: true)]) }
         if let pc = p.postcard { add(pill(pc, title: pc.title, primary: true)) }
 
         // Today: the work, and the weather.
         var today: [NSView] = []
         if let w = p.workshop {
-            today.append(text(w.title.replacingOccurrences(of: "Workshop · ", with: ""), size: 15, color: Leafy.ink))
-            today.append(hstack([pill(w, title: "Open Workshop", primary: true), p.rest.map { pill($0, title: "Take a rest") }].compactMap { $0 }))
+            today.append(text(w.title, size: 15, color: Leafy.ink))
+            today.append(text("They notice what you're up to (only which app is in front) and keep the plants and grass growing all day.", size: 12, color: Leafy.soft))
         }
         if let m = p.made { today.append(text(m.title, size: 12, color: Leafy.soft)) }
-        if let wx = p.weather {
-            let city = wx.title.hasPrefix("Weather · ") ? String(wx.title.dropFirst(10)) : "Add your city for real rain and snow"
-            today.append(hstack([text(city, size: 12, color: Leafy.soft), link(wx, title: "Change", menu: true)]))
-        }
-        if let bo = p.backOffice { today.append(hstack([text("Back Office", size: 12, color: Leafy.soft), link(bo, title: "Open", menu: true)])) }
         card("Today", Leafy.sun, today)
 
         // Your Gremlets: a little row of friends.
@@ -169,15 +225,53 @@ final class HomeWindow: NSObject, NSWindowDelegate {
                 if row.count == 4 { mine.append(hstack(row, spacing: 6)); row = [] }
             }
             if !row.isEmpty { mine.append(hstack(row, spacing: 6)) }
+            if let best = p.friends { mine.append(text(best, size: 12, weight: .medium, color: Leafy.ink)) }
             mine.append(text("Rub your pointer over one to pet it.", size: 11, color: Leafy.soft))
+        }
+        if !friends.isEmpty, let snack = p.focus.items.first(where: { $0.title.hasPrefix("🍓") }) {
+            mine.append(snack.title == "🍓 Snack given today" ? chip(friendly(snack.title)) : pill(snack, title: friendly(snack.title)))
         }
         mine.append(hstack([p.add.map { pill($0, title: "Add a Gremlet", primary: true, menu: true) }, p.sendOne.map { pill($0, title: "Send one home", menu: true) }].compactMap { $0 }))
         card("Your Gremlets", Leafy.clover, mine)
 
+        // The garden: what grows next, and three numbers you can open.
+        var garden: [NSView] = []
+        for (i, line) in p.comingUp.enumerated() { garden.append(text(line, size: i == 0 ? 15 : 12, color: i == 0 ? Leafy.ink : Leafy.soft)) }
+        if p.comingUp.contains(where: { $0.contains(" task") }) { garden.append(text("15 minutes of your work counts as a task, and so does each one an AI finishes.", size: 11, color: Leafy.soft)) }
+        let tiles = [p.grove.map { (it: $0, value: number(in: $0.title), label: "corner plants") },
+                     p.bonsai.map { (it: $0, value: number(in: $0.title), label: "bonsai trees") },
+                     p.seedBook.map { (it: $0, value: fraction(in: $0.title), label: "seeds found") }].compactMap { $0 }
+        if !tiles.isEmpty { garden.append(hstack(tiles.map { tile($0.it, value: $0.value, label: $0.label) }, spacing: 8)) }
+        garden.append(text(p.dayFlower, size: 12, color: Leafy.soft))
+        for it in [p.wish, p.grownToday].compactMap({ $0 }) { garden.append(text(it.title, size: 12, color: Leafy.soft)) }
+        card("Garden", Leafy.tree, garden)
+
+        // AI stats: every AI on this Mac, today and all time.
+        if let a = p.ai {
+            var ai: [NSView] = []
+            if !a.ready {
+                ai.append(text("Counting what your AI tools did (Claude Code, Codex, Gemini CLI, Ollama, LM Studio). The first look takes about half a minute.", size: 12, color: Leafy.soft))
+            } else if a.lifetimeTokens == 0 && a.todayPrompts == 0 {
+                ai.append(text("No AI use found on this Mac yet. Claude Code, Codex, Gemini CLI, Ollama and LM Studio are counted as you use them. For ChatGPT, Claude.ai, Grok or Gemini, import your chat history below.", size: 12, color: Leafy.soft))
+            } else {
+                ai.append(hstack([stat(flexNumber(a.todayTokens), "tokens today"), stat(flexDuration(a.todayWorking), "working"),
+                                  stat("\(a.todayPrompts)", "prompts")], spacing: 8))
+                ai.append(hstack([stat(flexNumber(a.lifetimeTokens), "lifetime tokens"), stat(a.streak > 0 ? "\(a.streak) days" : "–", "streak")], spacing: 8))
+            }
+            if a.skippedCompressed > 0 { ai.append(text(AIHomeStats.zstdHint(a.skippedCompressed), size: 11, color: Leafy.berry)) }
+            if let imp = p.importAI { ai.append(link(imp, title: "Import a chat export (ChatGPT, Claude, Grok, Gemini)…")) }
+            // Not linked to a phone yet: the way in, right where the stats are.
+            if let ph = p.iPhone, ph.submenu == nil, ph.action != nil {
+                ai.append(text("See these on your iPhone: get Gremlets from the App Store, tap Copy Code, then:", size: 12, color: Leafy.soft))
+                ai.append(link(ph, title: "Connect iPhone…"))
+            }
+            card("AI stats", Leafy.sprout, ai)
+        }
+
         // Focus: two buttons, the garden it grows, and the daily care.
         var focus: [NSView] = [], main: [NSView] = [], care: [NSView] = [], info: [String] = []
-        for it in p.focus.items where !it.isSeparatorItem {
-            let isCare = it.title.hasPrefix("💧") || it.title.hasPrefix("🍓")
+        for it in p.focus.items where !it.isSeparatorItem && !it.title.hasPrefix("🍓") {   // (the snack's with your Gremlets)
+            let isCare = it.title.hasPrefix("💧")
             if it.action == nil || !it.isEnabled {
                 if isCare { care.append(chip(friendly(it.title))) } else { info.append(friendly(it.title)) }
             } else if isCare { care.append(pill(it, title: friendly(it.title))) }
@@ -190,19 +284,18 @@ final class HomeWindow: NSObject, NSWindowDelegate {
         if !care.isEmpty { focus.append(hstack(care)) }
         card("Focus", Leafy.pot, focus)
 
-        // The garden: three numbers you can open, and the journal.
-        var garden: [NSView] = []
-        let tiles = [p.grove.map { (it: $0, value: number(in: $0.title), label: "grove feedings") },
-                     p.bonsai.map { (it: $0, value: number(in: $0.title), label: "bonsai trees") },
-                     p.seedBook.map { (it: $0, value: fraction(in: $0.title), label: "seeds found") }].compactMap { $0 }
-        if !tiles.isEmpty { garden.append(hstack(tiles.map { tile($0.it, value: $0.value, label: $0.label) }, spacing: 8)) }
-        for it in [p.wish, p.grownToday].compactMap({ $0 }) { garden.append(text(it.title, size: 12, color: Leafy.soft)) }
-        if let j = p.journal { garden.append(pill(j, title: "Open the Journal")) }
-        card("Garden", Leafy.tree, garden)
-
         // Settings, folded away until you want them.
         var set: [NSView] = []
         if settingsOpen {
+            if let ph = p.iPhone {
+                let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+                let row = ph.submenu == nil
+                    ? hstack([text("iPhone", size: 13, color: Leafy.ink), spacer, link(ph, title: ph.title)])
+                    : hstack([text("iPhone · paired", size: 13, color: Leafy.ink), spacer, link(ph, title: "Alerts and remote", menu: true)])
+                row.toolTip = ph.toolTip
+                row.widthAnchor.constraint(equalToConstant: cardWidth - 32).isActive = true
+                set.append(row)
+            }
             for it in p.settings.items where !it.isSeparatorItem {
                 if !it.isEnabled || it.action == nil {
                     let t = it.title.trimmingCharacters(in: .whitespaces)
@@ -215,9 +308,16 @@ final class HomeWindow: NSObject, NSWindowDelegate {
         }
         card("Settings", Leafy.can, set, fold: true)
 
-        // Pause, hide, quit: quiet links at the bottom.
-        let foot = hstack([p.pause, p.hide, p.quit].compactMap { $0 }.map { link($0, title: $0.title) }, spacing: 18)
+        // Quit: a quiet link at the bottom.
+        let foot = hstack([p.quit].compactMap { $0 }.map { link($0, title: $0.title) }, spacing: 18)
         stack.addArrangedSubview(foot)
+    }
+
+    /// A big number over a small label (the AI stats card).
+    private func stat(_ value: String, _ label: String) -> NSView {
+        let v = vstack([text(value, size: 18, weight: .semibold, color: Leafy.moss), text(label, size: 10, color: Leafy.soft)], spacing: 1)
+        v.widthAnchor.constraint(equalToConstant: (cardWidth - 48) / 3).isActive = true
+        return v
     }
 
     /// Shorter words for the buttons.
@@ -251,7 +351,12 @@ final class HomeWindow: NSObject, NSWindowDelegate {
         } else {
             titleRow = hstack([pixel(icon, 2), text(title, size: 15, weight: .semibold, color: Leafy.moss)])
         }
-        let inner = vstack([titleRow] + views, spacing: 10)
+        plainCard([titleRow] + views)
+        if fold { settingsCard = stack.arrangedSubviews.last }
+    }
+
+    private func plainCard(_ views: [NSView]) {
+        let inner = vstack(views, spacing: 10)
         inner.edgeInsets = NSEdgeInsets(top: 14, left: 16, bottom: 16, right: 16)
         let box = CardView()
         inner.translatesAutoresizingMaskIntoConstraints = false
@@ -263,6 +368,14 @@ final class HomeWindow: NSObject, NSWindowDelegate {
         add(box)
     }
 
+    private weak var settingsCard: NSView?
+    @objc private func openSettings() { settingsOpen = true; reload(force: true); scrollToSettings() }
+    private func scrollToSettings() {
+        guard let c = settingsCard, let sc = scroll else { return }
+        stack.superview?.layoutSubtreeIfNeeded()
+        let y = min(max(0, c.frame.minY - 12), max(0, (sc.documentView?.frame.height ?? 0) - sc.contentView.bounds.height))
+        sc.contentView.scroll(to: NSPoint(x: 0, y: y)); sc.reflectScrolledClipView(sc.contentView)
+    }
     @objc private func toggleSettings() { settingsOpen.toggle(); reload(force: true) }
 
     private func add(_ v: NSView) {
@@ -360,9 +473,9 @@ final class HomeWindow: NSObject, NSWindowDelegate {
 
     private func signature(_ p: MenuParts) -> String {
         func walk(_ items: [NSMenuItem]) -> String { items.map { "\($0.title)|\($0.state.rawValue)|\($0.isEnabled)|" + ($0.submenu.map { walk($0.items) } ?? "") }.joined(separator: ";") }
-        let tops = [p.header, p.postcard, p.workshop, p.rest, p.made, p.add, p.sendOne, p.sendAll, p.roster, p.grove, p.bonsai, p.seedBook,
-                    p.wish, p.grownToday, p.journal, p.weather, p.backOffice, p.cli, p.folder, p.pause, p.hide].compactMap { $0 }
-        return walk(tops) + p.focusTitle + walk(p.focus.items) + walk(p.settings.items)
+        let tops = [p.header, p.agents, p.postcard, p.workshop, p.rest, p.made, p.add, p.sendOne, p.sendAll, p.roster, p.grove, p.bonsai, p.seedBook,
+                    p.wish, p.grownToday, p.iPhone, p.importAI, p.cli, p.folder, p.pause, p.hide].compactMap { $0 }
+        return walk(tops) + p.comingUp.joined() + p.dayFlower + (p.friends ?? "") + (p.ai?.lines.joined() ?? "") + p.focusTitle + walk(p.focus.items) + walk(p.settings.items)
     }
 }
 

@@ -32,14 +32,18 @@ final class OverlayView: NSView {
     override var isFlipped: Bool { false }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
     override func mouseDown(with e: NSEvent) {
-        if e.clickCount == 2, let c = controller, let id = c.creatureID(at: NSEvent.mouseLocation) { c.onDoubleClick(id); return }
-        controller?.mouseDown(at: NSEvent.mouseLocation, time: e.timestamp)
+        if e.clickCount == 2, let c = controller, !c.paused, let id = c.creatureID(at: place(e)) { c.onDoubleClick(id); return }
+        controller?.mouseDown(at: place(e), time: e.timestamp)
     }
     override func rightMouseDown(with e: NSEvent) {
-        if let c = controller, let id = c.creatureID(at: NSEvent.mouseLocation) { c.onRightClick(id) }
+        guard let c = controller else { return }
+        if !c.paused, let id = c.creatureID(at: NSEvent.mouseLocation) { c.onRightClick(id) }
+        else if c.fx.hangingHouse(at: NSEvent.mouseLocation) != nil { c.onHouseMenu(NSEvent.mouseLocation) }
     }
-    override func mouseDragged(with e: NSEvent) { controller?.mouseDragged(to: NSEvent.mouseLocation, time: e.timestamp) }
-    override func mouseUp(with e: NSEvent) { controller?.mouseUp(at: NSEvent.mouseLocation, time: e.timestamp) }
+    override func mouseDragged(with e: NSEvent) { controller?.mouseDragged(to: place(e), time: e.timestamp) }
+    override func mouseUp(with e: NSEvent) { controller?.mouseUp(at: place(e), time: e.timestamp) }
+    /// Where the pointer was when this happened. (Not where it has got to since: a throw's speed comes from the two.)
+    private func place(_ e: NSEvent) -> CGPoint { window?.convertPoint(toScreen: e.locationInWindow) ?? NSEvent.mouseLocation }
 }
 
 /// Owns one panel per screen, mirrors world state into CALayers, and handles mouse input.
@@ -53,6 +57,19 @@ final class OverlayController {
     let world: World
     let species: [String: LoadedSpecies]
     private var screens: [Screen] = []
+    let seeThrough = SeeThrough()
+    var pretendMouse: CGPoint?   // test builds only
+    /// The trees holding up branch shelves (see SeeThrough.swift).
+    var shelfTrees: [CALayer] { props.values.filter { $0.extraKey.hasPrefix("tree") }.compactMap(\.extra) }
+    /// The platforms Gremlets put up beside windows and on the side trees, with all that's on them.
+    var platformThings: [SeeThrough.Thing] {
+        props.compactMap { id, st in
+            guard let shelf = st.shelf else { return nil }
+            let tree = st.extraKey.hasPrefix("tree")
+            return .init(id: "shelf\(id)", body: [shelf, st.extra2].compactMap { $0 },
+                         with: [st.moss, st.decor, st.lantern, st.item.superlayer == nil ? nil : st.item, tree ? nil : st.extra].compactMap { $0 })
+        }
+    }
     /// The grove and the little events (meteors, festivals) are drawn by their own renderer.
     private(set) var fx: SpectacleRenderer!
     /// The project bonsai, the ivy and ledges on Claude's windows, and the nursery.
@@ -61,26 +78,14 @@ final class OverlayController {
     private(set) var gardenFX: FocusGardenRenderer!
     /// The calendar event the meeting sign is about (shown in its bubble).
     var meetingTitle: String?
-#if !PUBLIC_BUILD
-    /// The Back Office building (OfficeController sets itself here).
-    weak var office: OfficeController?
-#endif
-    /// Up inside the Back Office building's rect (always false in a public build).
-    private func overOfficeBuilding(_ pos: Vec2) -> Bool {
-        #if PUBLIC_BUILD
-        return false
-        #else
-        return office?.renderer.rect.map { r in r.contains(pos) && pos.y > r.y + 30 } ?? false
-        #endif
-    }
-    /// A clickable spot on the Back Office building (always false in a public build).
-    private func officeSpotHit(_ p: Vec2) -> Bool {
-        #if PUBLIC_BUILD
-        return false
-        #else
-        return office?.renderer.spot(at: p) != nil
-        #endif
-    }
+    /// A click on a hanging house (its picture, in global points): the way in to the app. Right click: the quick menu.
+    var onHouseClicked: (CGRect) -> Void = { _ in }
+    var onHouseMenu: (CGPoint) -> Void = { _ in }
+    /// When and where the see-through was last worked out (SeeThrough.swift).
+    var seenThroughAt = CGPoint(x: -1, y: -1), seenThroughTime = 0.0, clearedBox: CGRect?, clearedTime = 0.0
+    private var pressedHouse: CGRect?, hoveredHouse: CGRect?, houseHint: CALayer?, houseHints = 0
+    /// Put out of sight while Gremlets is off (the hanging houses stay, with their lights out).
+    private var offHidden: [CALayer] = []
     /// Whether the linked screen is open right now (the log's hollow glows).
     var peerOnline = false
     struct ScreenRef { let frame: CGRect; let root: CALayer; let scale: CGFloat }
@@ -92,13 +97,16 @@ final class OverlayController {
     private var layerScreen: [Int: Int] = [:]
     private var sleepBubbleTimer: [Int: Double] = [:]
     /// Speech bubbles: creature id → bubble layer, the screen it's on, and when it goes away.
-    private var bubbles: [Int: (layer: CALayer, screen: Int, until: CFTimeInterval)] = [:]
+    private var asking: Set<Int> = []
+    private var bubbles: [Int: (layer: CALayer, screen: Int, until: CFTimeInterval, named: Bool)] = [:]
     /// Hobby / Claude-buddy props per worker (creature id): the creation and the ladder.
     private var props: [Int: PropState] = [:]
     private var balloons: [Int: CALayer] = [:]
     /// Double-clicking a Gremlet (the app opens a chat with it).
     var onDoubleClick: (Int) -> Void = { _ in }
     /// Right-click on a Gremlet: the menu of things to ask it.
+    /// A plain click on a Gremlet (and whether it was asleep): it says something.
+    var onClicked: (Creature, Bool) -> Void = { _, _ in }
     var onRightClick: (Int) -> Void = { _ in }
     func creatureID(at p: CGPoint) -> Int? { world.creature(at: Vec2(Double(p.x), Double(p.y)))?.id }
     /// Desktop icon play (set by the app; nil or disabled = off).
@@ -169,6 +177,14 @@ final class OverlayController {
         var beat = 0
         var celebrated = false
         var lingerUntil: CFTimeInterval?
+
+        /// Off the screen, ready to be drawn afresh. (What's been counted stays: a harvest goes in the seed book once.)
+        mutating func takeDown() {
+            for l in [shelf, moss, decor, build, flag, weatherLayer, lantern, extra, extra2, item] + helpers { l?.removeFromSuperlayer() }
+            shelf = nil; moss = nil; decor = nil; build = nil; flag = nil; weatherLayer = nil; lantern = nil; extra = nil; extra2 = nil
+            helpers.removeAll()
+            shelfPx = 0; mossKey = ""; decorKey = ""; buildKey = ""; weatherKind = ""; extraKey = ""
+        }
     }
 
     // Input state.
@@ -184,7 +200,58 @@ final class OverlayController {
     private var lastMouse: Vec2?
     private var monitors: [Any] = []
 
-    var paused = false { didSet { if paused { setClickThrough(nil) } } }
+    /// Off: everything goes but the hanging houses.
+    var paused = false {
+        didSet {
+            guard paused != oldValue else { return }
+            if paused {
+                letGo()
+                for id in bubbles.keys { clearBubble(on: id) }
+                renderOff()
+            } else {
+                for l in offHidden { l.isHidden = false }
+                offHidden.removeAll()
+            }
+        }
+    }
+
+    /// Lets go of whatever you were pressing or dragging. The mouse button coming up may never reach us once the
+    /// panels go (hidden, off, or the screens changed), and until it's forgotten nothing else can be clicked.
+    private func letGo() {
+        if dragging, let c = pressed { world.endDrag(c, time: CACurrentMediaTime()); NSCursor.pop() }
+        pressed = nil; dragging = false
+        pressedHouse = nil; pressedProp = nil; pressedPlatform = nil
+        setClickThrough(nil)
+    }
+
+    /// While it's off: keep everything but the houses out of sight.
+    func renderOff() {
+        CATransaction.begin(); CATransaction.setDisableActions(true)
+        fx.housesOnly()
+        let keep = Set(fx.houseLayers.map { ObjectIdentifier($0) } + [houseHint].compactMap { $0.map { ObjectIdentifier($0) } })
+        for s in screens { for l in s.root.sublayers ?? [] where !l.isHidden && !keep.contains(ObjectIdentifier(l)) { l.isHidden = true; offHidden.append(l) } }
+        CATransaction.commit()
+    }
+
+    /// The pointer's come onto a house (or left it): the house gives a little nod, and the first few times it says what it's for.
+    private func hoverHouse(_ h: CGRect?) {
+        guard h != hoveredHouse else { return }
+        hoveredHouse = h
+        houseHint?.removeFromSuperlayer(); houseHint = nil
+        guard let h, let si = screens.firstIndex(where: { $0.frame.intersects(h) }) else { return }
+        fx.nodHouse(at: h)
+        guard houseHints < 3 else { return }
+        houseHints += 1
+        let scale = screens[si].panel.backingScaleFactor
+        guard let c = SpeechBubble.card(.init(paused ? "Gremlets are off. Click to open." : "Click to open Gremlets"), tint: SpeechBubble.tints[0], scale: scale, tail: false) else { return }
+        let l = CALayer(); l.contents = c.image; l.contentsScale = scale; l.zPosition = 1.7; l.anchorPoint = .zero
+        l.bounds = CGRect(origin: .zero, size: c.size)
+        let f = screens[si].frame
+        l.position = CGPoint(x: min(max(h.midX - f.minX - c.size.width / 2, 6), f.width - c.size.width - 6).rounded(), y: max(6, h.minY - f.minY - c.size.height - 8).rounded())
+        screens[si].root.addSublayer(l); houseHint = l
+        let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.18
+        l.play(a, forKey: "in")
+    }
 
     /// Hidden (boss key / on a call): panels leave the screen entirely, so nothing can show up in a screen share.
     var hidden = false {
@@ -199,8 +266,7 @@ final class OverlayController {
             }
             if hidden {
                 // Let go of anything mid-drag so it drops normally when they come back.
-                if dragging, let c = pressed { world.endDrag(c, time: CACurrentMediaTime()); NSCursor.pop() }
-                pressed = nil; dragging = false; setClickThrough(nil)
+                letGo()
             }
         }
     }
@@ -219,6 +285,7 @@ final class OverlayController {
     }
 
     func rebuildScreens() {
+        letGo()
         for s in screens { s.panel.orderOut(nil) }
         screens = NSScreen.screens.map { ns in
             let panel = OverlayPanel(screen: ns)
@@ -236,6 +303,14 @@ final class OverlayController {
         for (_, l) in layers { l.removeFromSuperlayer() }
         for (_, l) in shadows { l.removeFromSuperlayer() }
         shadows.removeAll()
+        // Everything else drawn on the old screens: taken down here, and put up again on the new ones as it's needed.
+        for id in props.keys { props[id]?.takeDown() }
+        for l in Array(balloons.values) + Array(leafFronts.values) { l.removeFromSuperlayer() }
+        balloons.removeAll(); leafFronts.removeAll()
+        houseHint?.removeFromSuperlayer(); houseHint = nil; hoveredHouse = nil
+        for (id, b) in bubbles {
+            if b.screen < screens.count { screens[b.screen].root.addSublayer(b.layer) } else { clearBubble(on: id) }
+        }
         fx?.rebuild()
         bonsaiFX?.rebuild()
         ecoFX?.rebuild()
@@ -276,26 +351,59 @@ final class OverlayController {
             if layer.isHidden != inside { layer.isHidden = inside }
             if inside { shadows[c.id]?.isHidden = true; continue }
             // Only touch layer properties that changed; every write dirties the layer tree for the next commit.
-            let pos = CGPoint(x: (c.pos.x - origin.x).rounded(), y: (c.pos.y - origin.y).rounded())
+            let rock = c.isLeafRiding ? LeafRides.rock(c) : nil   // rides the leaf's slide from side to side
+            let pos = CGPoint(x: (c.pos.x - origin.x + (rock?.dx ?? 0)).rounded(), y: (c.pos.y - origin.y + (rock?.dy ?? 0)).rounded())
             if layer.position != pos { layer.position = pos }
-            // Up on the Back Office's roof (or jumping onto it): in front of the building, not behind it.
-            let overOffice = c.groundOwner == World.officeRoofOwner || c.groundOwner == World.officeBoardOwner
-                || overOfficeBuilding(c.pos)
-            let z: CGFloat = overOffice ? 1.33 : 0
+            let sideTree = c.job?.isTreetop == true
+            let z: CGFloat = c.isHiding ? (sideTree ? -0.1 : 1.44) : c.isAtTree && !sideTree ? 1.46 : world.isOnTextBox(c) ? 0.02 : 0   // in front of its window box as it strolls past
             if layer.zPosition != z { layer.zPosition = z }
-            let flip: CGFloat = c.facing < 0 ? -1 : 1
-            // Squash and stretch: stretch when launching or falling fast, squash on landing; spin when tossed.
+            let (flip, turnFrame) = turning(c)
+            // In front of what you're typing: see-through until you're done (and clicks go through it, see `creature(at:)`).
+            let clear: Float = world.isOverTyping(c) ? 0.12 : isInTheWay(c, pos) ? 0.25 : 1
+            if layer.opacity != clear { fade(layer, to: clear) }
+            // Squash and stretch: stretch when launching or falling fast, a springy squash on landing that settles
+            // over a few tenths of a second, a deepening crouch before a jump; spin when tossed.
             var sy: CGFloat = 1
-            if c.activity == .airborne { sy = 1 + CGFloat(min(0.16, abs(c.vel.y) / 7000)) }
-            else if c.activity == .land { sy = 0.84 }
-            else if c.activity == .crouch { sy = 0.9 }
+            let sinceLanding = world.time - c.landedAt
+            let held = world.time - c.pickedUpAt
+            if c.activity == .airborne { sy = c.isTumbling ? 1 : 1 + CGFloat(min(0.16, abs(c.vel.y) / 7000)) }
+            // Picked up: it stretches from your fingers, then hangs a touch long.
+            else if c.activity == .dragged { sy = Motion.reduced ? 1 : 1 + CGFloat(held < 0.12 ? 0.06 * held / 0.12 : 0.02 + 0.04 * exp(-(held - 0.12) * 9)) }
+            else if c.isGrounded, sinceLanding < 0.42 {
+                let depth = min(0.2, 0.08 + c.landedHard / 6000)
+                sy = 1 - CGFloat(depth * exp(-sinceLanding * 9) * cos(sinceLanding * 26))
+            }
+            else if c.activity == .crouch { sy = 1 - 0.13 * CGFloat(min(1, c.animTime / 0.1)) }
+            else if let age = c.perkAge, age < 0.3, !Motion.reduced { sy = 1 + 0.09 * CGFloat(sin(.pi * pow(age / 0.3, 0.6))) }   // up on its toes: oh, hello
             var t = CGAffineTransform(scaleX: flip / sqrt(sy), y: sy)
+            if c.lean != 0 || c.activity == .dragged {
+                // About your hand while you hold it (that point stays under the pointer), its middle in the air, its feet on the ground.
+                let pivot = c.activity == .dragged ? c.grip : c.isGrounded ? .zero : Vec2(0, c.size.y * 0.19)
+                let at = CGPoint(x: pivot.x, y: pivot.y).applying(CGAffineTransform(scaleX: c.activity == .dragged ? 1 / sqrt(sy) : 1, y: sy))
+                t = t.concatenating(CGAffineTransform(translationX: -at.x, y: -at.y)).concatenating(CGAffineTransform(rotationAngle: CGFloat(c.lean)))
+                    .concatenating(CGAffineTransform(translationX: pivot.x, y: pivot.y))
+            }
+            // Hanging from a dandelion or a leaf: it swings from its hands, trailing behind the way it's going.
+            if let rock {
+                t = t.concatenating(CGAffineTransform(rotationAngle: rock.angle))
+            } else if c.isSwinging {
+                t = t.concatenating(CGAffineTransform(rotationAngle: CGFloat(world.treeSwingAngle(c))))
+            } else if c.perchedAs == .dangle {   // swings from its hands
+                let hands = CGFloat(c.species.handTop)
+                t = t.concatenating(CGAffineTransform(translationX: 0, y: -hands)).concatenating(CGAffineTransform(rotationAngle: CGFloat(world.dangleAngle(c))))
+                    .concatenating(CGAffineTransform(translationX: 0, y: hands))
+            } else if c.activity == .float, !c.isClimbing, !c.inBasket {
+                let swing = max(-0.22, min(0.22, -c.vel.x / 900)) + Motion.wave(CACurrentMediaTime() * 2.4 + Double(c.id)) * 0.05
+                let hands = c.isZipping ? CGFloat(Zipline.hang) : holdY(c)
+                t = t.concatenating(CGAffineTransform(translationX: 0, y: -hands)).concatenating(CGAffineTransform(rotationAngle: CGFloat(swing)))
+                    .concatenating(CGAffineTransform(translationX: 0, y: hands))
+            }
             if let since = fx.spinning[c.id] {
                 t = t.rotated(by: CGFloat((CACurrentMediaTime() - since) * 11) * flip)
             }
             if layer.affineTransform() != t { layer.setAffineTransform(t) }
             updateShadow(c, si: si, origin: origin)
-            let f = c.currentFrame
+            let f = turnFrame ?? c.currentFrame
             if shownFrame[c.id] != f, f < sp.frames.count {
                 layer.contents = sp.frames[f]
                 shownFrame[c.id] = f
@@ -308,6 +416,9 @@ final class OverlayController {
                 }
             }
         }
+        clearTheText()
+        clearMossOverChat()
+        updateSeeThrough()
         for id in shadows.keys where !alive.contains(id) { shadows[id]?.removeFromSuperlayer(); shadows[id] = nil }
         if world.compact != compactShown { compactShown = world.compact; applyCompact() }
         // Everything is drawn as usual; in full screen the full-screen screen's decorations are then kept hidden (only
@@ -316,18 +427,12 @@ final class OverlayController {
         if world.compact && screens.count == 1 {
             // Full screen with just the one screen: only what shows there (cheap).
             fx.renderCompact()
-#if !PUBLIC_BUILD
-            office?.render()   // (hides itself in full screen)
-#endif
             updateBubbles(alive: alive)
         } else {
             fx.render()
             bonsaiFX.render()
             ecoFX.render(peerOnline: peerOnline)
             gardenFX.render()
-#if !PUBLIC_BUILD
-            office?.render()
-#endif
             updateBubbles(alive: alive)
             updateProps()
             if compactShown, CACurrentMediaTime() - lastCompactSweep > 0.25 { lastCompactSweep = CACurrentMediaTime(); applyCompact() }
@@ -336,7 +441,7 @@ final class OverlayController {
         updateIconPlay()
         for id in layers.keys where !alive.contains(id) {
             layers[id]?.removeFromSuperlayer()
-            layers[id] = nil; shownFrame[id] = nil; layerScreen[id] = nil
+            layers[id] = nil; shownFrame[id] = nil; layerScreen[id] = nil; turns[id] = nil
         }
         CATransaction.commit()
     }
@@ -371,6 +476,52 @@ final class OverlayController {
         }
     }
 
+    /// How far above its feet it holds what it's floating with: the helicopter leaf's stem in its hands, the
+    /// dandelion's just behind its head. It swings from the same point, so the two stay together.
+    private func holdY(_ c: Creature) -> CGFloat {
+        c.ride == .seed ? LeafRides.handY(c) : max(LeafRides.handY(c), CGFloat(c.species.headTop + c.species.scale))
+    }
+
+    /// Turning round is drawn, not squeezed: it hops round facing you with the face leading the way, or now and then
+    /// twirls round the far way so you see its back. `at` nil: not turning.
+    private struct Turn { var to: Double; var from = 1.0; var at: Double?; var twirl = false }
+    private var turns: [Int: Turn] = [:]
+    /// Each step: which drawing, which side of the turn it belongs to (false: still facing the old way), and for how long.
+    private static let turnSteps: [(Int, Bool, Double)] = [(0, false, 0.055), (1, false, 0.075), (2, true, 0.065), (3, true, 0.075)]
+    private static let twirlSteps: [(Int, Bool, Double)] = [(0, false, 0.06), (1, false, 0.06), (2, false, 0.09), (1, true, 0.06), (0, true, 0.07)]
+
+    /// Which way it's drawn facing, and the drawing to show instead of its usual one while it turns.
+    private func turning(_ c: Creature) -> (flip: CGFloat, frame: Int?) {
+        let want: Double = c.facing < 0 ? -1 : 1, now = CACurrentMediaTime()
+        guard var t = turns[c.id] else { turns[c.id] = Turn(to: want); return (CGFloat(want), nil) }
+        let a = c.species.animations
+        if t.to != want {
+            // (Changed its mind mid-turn: from whichever way it's showing now.)
+            let strolling = [.walk, .idle].contains(c.activity) && c.carrying == nil && c.job?.phase != .working
+            t = Turn(to: want, from: -want, at: now, twirl: strolling && a["twirl"] != nil && Double.random(in: 0..<1) < 0.22)
+            turns[c.id] = t
+        }
+        guard let at = t.at else { return (CGFloat(want), nil) }
+        let name: String
+        switch c.activity {
+        case .fly: name = "turnfly"
+        case .float where c.isLeafRiding || c.isSwinging || c.perchedAs == .lounge: name = "turnsit"
+        case .float, .airborne: name = "turnhang"
+        case .sleep, .dragged: name = ""
+        case _ where c.animationName == "sit": name = "turnsit"
+        case _ where c.animationName == "carry": name = "turncarry"
+        default: name = t.twirl ? "twirl" : "turn"
+        }
+        guard let anim = a[name] else { turns[c.id]?.at = nil; return (CGFloat(want), nil) }
+        var left = now - at
+        for (i, turned, d) in name == "twirl" ? Self.twirlSteps : Self.turnSteps {
+            if left < d { return (CGFloat(turned ? t.to : t.from), i < anim.frames.count ? anim.frames[i] : nil) }
+            left -= d
+        }
+        turns[c.id]?.at = nil
+        return (CGFloat(want), nil)
+    }
+
     /// A soft shadow on whatever is below a Gremlet: grounds it on the desktop, and shows where it'll land.
     private func updateShadow(_ c: Creature, si: Int, origin: CGPoint) {
         let groundY: Double?
@@ -394,10 +545,49 @@ final class OverlayController {
         l.bounds = CGRect(x: 0, y: 0, width: w, height: 6 * k)
         l.cornerRadius = 3 * k
         l.position = CGPoint(x: (c.pos.x - origin.x).rounded(), y: (gy - origin.y + 1).rounded())
-        l.opacity = Float(0.2 * k)
+        l.opacity = Float((world.isOverTyping(c) ? 0.03 : 0.2) * k)
         l.isHidden = false
     }
 
+
+    /// Everything else that's in front of what you're typing (their little gardens, a picnic rug, bubbles) goes see-through
+    /// with them, and comes back when you're done. Things rooted elsewhere that only reach in stay.
+    private var cleared: [ObjectIdentifier: (layer: CALayer, was: Float)] = [:], lastClear = 0.0
+    private func clearTheText() {
+        let zone = world.typingZone, now = CACurrentMediaTime()
+        guard zone != nil || !cleared.isEmpty, zone == nil || now - lastClear > 0.12 else { return }
+        lastClear = now
+        guard let z = zone else {
+            for (_, c) in cleared where c.layer.opacity == 0.12 { fade(c.layer, to: c.was) }
+            cleared = [:]; return
+        }
+        // A card is all words: over your text by even a bit is in the way.
+        let cards = Set(bubbles.values.map { ObjectIdentifier($0.layer) })
+        func inZone(_ f: CGRect, _ r: CGRect, card: Bool) -> Bool { card ? f.insetBy(dx: 4, dy: 4).intersects(r) : f.intersects(r) && f.midX > r.minX && f.midX < r.maxX && f.width < r.width * 0.9 }
+        // (The Gremlets fade themselves; their shadows are faint and redrawn all the time.)
+        let own = Set((Array(layers.values) + Array(shadows.values)).map { ObjectIdentifier($0) } + fx.allMoss.map { ObjectIdentifier($0) })   // (and moss opens up just over the box: SeeThrough.swift)
+        cleared = cleared.filter { $0.value.layer.superlayer != nil }
+        for s in screens {
+            let r = CGRect(x: z.minX - s.frame.minX, y: z.minY - s.frame.minY, width: z.w, height: z.h)
+            // Flew or was carried out of the way: solid again.
+            for (k, c) in cleared where c.layer.superlayer === s.root && !inZone(c.layer.frame, r, card: cards.contains(k)) {
+                if c.layer.opacity == 0.12 { fade(c.layer, to: c.was) }
+                cleared[k] = nil
+            }
+            for l in s.root.sublayers ?? [] where !l.isHidden && l.opacity > 0.12 && !own.contains(ObjectIdentifier(l)) {
+                guard inZone(l.frame, r, card: cards.contains(ObjectIdentifier(l))) else { continue }
+                cleared[ObjectIdentifier(l)] = (l, l.opacity)
+                fade(l, to: 0.12)
+            }
+        }
+    }
+
+    private func fade(_ l: CALayer, to o: Float) {
+        let a = CABasicAnimation(keyPath: "opacity")
+        a.fromValue = l.presentation()?.opacity ?? l.opacity; a.toValue = o; a.duration = 0.18
+        l.opacity = o
+        l.play(a, forKey: "clear")
+    }
 
     private func makeLayer(for c: Creature) -> CALayer {
         let l = CALayer()
@@ -436,6 +626,9 @@ final class OverlayController {
                 if let ca = creature(a), let cb = creature(b), let (si, pa) = localPoint(ca, dy: ca.size.y * 0.8), let (_, pb) = localPoint(cb) {
                     burst([Effects.heart], si: si, at: CGPoint(x: (pa.x + pb.x) / 2, y: pa.y), count: 1, dx: 0...0, dy: 30...40, duration: 1.3)
                 }
+            case .soothed(let id):
+                if Motion.reduced, let c = creature(id) { spawnEffect(Effects.smallHeart, above: c, drift: 0) }
+                else if let c = creature(id), let (si, p) = localPoint(c, dy: c.headHeight + 6) { burst([Effects.smallHeart], si: si, at: p, count: 1, dx: 4...8, dy: 22...26, duration: 1.3) }
             case .tagged(let id), .startled(let id):
                 if let c = creature(id) { spawnPop(Effects.bang, above: c) }
             case .bump(let a, let b):
@@ -469,14 +662,15 @@ final class OverlayController {
         case "smoke":
             burst([Effects.smoke], si: si, at: mouth, count: 5, dx: f < 0 ? -50 ... -20 : 20...50, dy: 10...30, duration: 0.9, delay: d, stagger: 0.06)
         case "snow":
-            burst([Effects.snow], si: si, at: CGPoint(x: head.x, y: head.y + 30), count: 7, dx: -45...45, dy: -60 ... -30, duration: 1.4, delay: d, stagger: 0.07)
+            // (Up off its own coat: nothing falls from the sky here.)
+            burst([Effects.snow], si: si, at: mid, count: 7, dx: -45...45, dy: 15...45, duration: 1.4, delay: d, stagger: 0.07)
         case "rain":
-            burst([Effects.rain], si: si, at: CGPoint(x: head.x, y: head.y + 24), count: 8, dx: -22...22, dy: -70 ... -50, duration: 0.7, delay: d, stagger: 0.06)
+            burst([Effects.rain], si: si, at: head, count: 8, dx: -30...30, dy: 12...34, duration: 0.7, delay: d, stagger: 0.06)
         case "petals", "leaves", "seeds", "pollen":
             let img: [CGImage] = effect == "petals" ? [Effects.petal] : effect == "leaves" ? [Effects.leaf, Effects.leaf2] : effect == "seeds" ? [Effects.seed] : [Effects.pollen]
             burst(img, si: si, at: head, count: 7, dx: -40...40, dy: 20...50, duration: 1.2, delay: d, stagger: 0.04)
-        case "steam", "clouds":
-            burst([effect == "steam" ? Effects.steam : Effects.cloud], si: si, at: head, count: 4, dx: -18...18, dy: 30...55, duration: 1.4, delay: d, stagger: 0.18)
+        case "steam":
+            burst([Effects.steam], si: si, at: head, count: 4, dx: -18...18, dy: 30...55, duration: 1.4, delay: d, stagger: 0.18)
         case "bubbles":
             burst([Effects.bubble], si: si, at: mouth, count: 6, dx: -20...30, dy: 30...60, duration: 1.3, delay: d, stagger: 0.1)
         case "notes":
@@ -504,7 +698,7 @@ final class OverlayController {
     /// Fire-and-forget particles: each flies from `at` by a random offset in (dx, dy), fading out. Pure Core Animation.
     func burst(_ images: [CGImage], si: Int, at p: CGPoint, count: Int, dx: ClosedRange<Double>, dy: ClosedRange<Double>,
                duration: Double, delay: Double = 0, stagger: Double = 0) {
-        guard si < screens.count, !images.isEmpty else { return }
+        guard !Motion.reduced, si < screens.count, !images.isEmpty else { return }
         for i in 0..<count {
             let l = particle(images[i % images.count], si)
             l.position = p
@@ -571,7 +765,7 @@ final class OverlayController {
         CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
         anim.isRemovedOnCompletion = false
         anim.fillMode = .forwards
-        l.add(anim, forKey: "fx")
+        l.play(anim, forKey: "fx")
         CATransaction.commit()
     }
 
@@ -594,7 +788,7 @@ final class OverlayController {
 
     /// Three stars orbiting above the head (dizzy).
     private func spawnStars(around c: Creature) {
-        guard let (si, p) = localPoint(c, dy: c.size.y * 0.72) else { return }
+        guard !Motion.reduced, let (si, p) = localPoint(c, dy: c.size.y * 0.72) else { return }
         for i in 0..<3 {
             let l = particle(i == 1 ? Effects.smallStar : Effects.star, si)
             let path = CGMutablePath()
@@ -617,7 +811,7 @@ final class OverlayController {
 
     /// Dust puffs kicked out sideways from the feet on a hard landing.
     private func spawnDust(at c: Creature, strength: Double) {
-        guard let (si, p) = localPoint(c, dy: 4) else { return }
+        guard !Motion.reduced, let (si, p) = localPoint(c, dy: 4) else { return }
         for side in [-1.0, 1.0] {
             let l = particle(Effects.dust, si, scale: 2.5)
             l.position = p
@@ -667,7 +861,7 @@ final class OverlayController {
         group.timingFunction = CAMediaTimingFunction(name: .easeOut)
         CATransaction.begin()
         CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-        l.add(group, forKey: "float")
+        l.play(group, forKey: "float")
         CATransaction.commit()
     }
 
@@ -689,7 +883,8 @@ final class OverlayController {
     }
 
     /// The little effect for each chore, right where it happens.
-    private func gardenEffect(_ action: GardenAction, _ st: PropState, _ j: Job) {
+    /// `byHand`: you did it, so there's a watering can to show (a Gremlet holds its own).
+    private func gardenEffect(_ action: GardenAction, _ st: PropState, _ j: Job, byHand: Bool = false) {
         let si = st.screen
         switch action {
         case .plant(let i):
@@ -698,14 +893,16 @@ final class OverlayController {
             burst([Effects.seed], si: si, at: CGPoint(x: p.x, y: p.soil + 26), count: 1, dx: -2...2, dy: -24 ... -20, duration: 0.5)
         case .water(let i):
             let p = slotPoint(st, i, j)
-            let can = particle(PropArt.wateringCan, si, scale: 3)
-            can.position = CGPoint(x: p.x - 20, y: p.top + 26)
-            let tilt = CABasicAnimation(keyPath: "transform.rotation")
-            tilt.fromValue = 0; tilt.toValue = -0.5
-            let fade = CAKeyframeAnimation(keyPath: "opacity")
-            fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.15, 0.8, 1]
-            let g = CAAnimationGroup(); g.animations = [tilt, fade]; g.duration = 1.3
-            run(can, g)
+            if byHand {
+                let can = particle(PropArt.wateringCan, si, scale: 3)
+                can.position = CGPoint(x: p.x - 20, y: p.top + 26)
+                let tilt = CABasicAnimation(keyPath: "transform.rotation")
+                tilt.fromValue = 0; tilt.toValue = -0.5
+                let fade = CAKeyframeAnimation(keyPath: "opacity")
+                fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.15, 0.8, 1]
+                let g = CAAnimationGroup(); g.animations = [tilt, fade]; g.duration = 1.3
+                run(can, g)
+            }
             burst([Effects.rain], si: si, at: CGPoint(x: p.x + 4, y: p.top + 18), count: 7, dx: -10...10, dy: -30 ... -16, duration: 0.6, delay: 0.25, stagger: 0.07)
         case .shoo(let i):
             let p = slotPoint(st, i, j)
@@ -717,8 +914,8 @@ final class OverlayController {
         case .bloom(let i):
             let p = slotPoint(st, i, j)
             burst([Effects.sparkle, Effects.petal, Effects.smallStar], si: si, at: CGPoint(x: p.x, y: p.top - 6), count: 7, dx: -24...24, dy: 0...30, duration: 1.0, stagger: 0.04)
-        case .rain:
-            rainShower(st)
+        case .dew:
+            dewSparkle(st, j)
         case .ladybug(let i):
             let p = slotPoint(st, i, j)
             let l = particle(PropArt.ladybug, si, scale: 3)
@@ -804,7 +1001,7 @@ final class OverlayController {
             }
             // Rock gently.
             let t = CACurrentMediaTime()
-            st.extra?.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(sin(t * 1.2) * 0.02)))
+            st.extra?.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(Motion.wave(t * 1.2) * 0.02)))
             st.extra?.position = CGPoint(x: (s.minX + s.width / 2 - o.x).rounded(), y: (s.y - o.y).rounded())
         case .basket:
             // The envelope floats above the basket; the burner flickers now and then.
@@ -851,7 +1048,7 @@ final class OverlayController {
                     trail.name = "trail"
                     let shimmer = CABasicAnimation(keyPath: "opacity"); shimmer.fromValue = 0.6; shimmer.toValue = 1
                     shimmer.duration = 1.8; shimmer.autoreverses = true; shimmer.repeatCount = .infinity
-                    trail.add(shimmer, forKey: "shimmer")
+                    trail.play(shimmer, forKey: "shimmer")
                     l.addSublayer(trail)
                     st.extra = l
                 }
@@ -870,7 +1067,8 @@ final class OverlayController {
     private func platformOwner(at p: Vec2) -> Int? {
         for (id, st) in props where st.lingerUntil == nil && st.screen < screens.count {
             let o = screens[st.screen].frame.origin
-            for l in [st.shelf, st.extra2, st.extra].compactMap({ $0 }) where l.superlayer != nil {
+            // (Clear round your mouse: a click there is for what's behind. Hold ⌥ to poke the platform.)
+            for l in [st.shelf, st.extra2, st.extra].compactMap({ $0 }) where l.superlayer != nil && !seeThrough.isClear(l) {
                 if l.frame.insetBy(dx: -2, dy: -2).offsetBy(dx: o.x, dy: o.y).contains(CGPoint(x: p.x, y: p.y)) { return id }
             }
         }
@@ -888,7 +1086,7 @@ final class OverlayController {
             w.values = [0, amount, -amount * 0.7, amount * 0.4, 0]
             w.duration = 0.6
             w.isAdditive = true
-            l.add(w, forKey: "wobble")
+            l.play(w, forKey: "wobble")
         }
         switch j.shelfStyle {
         case .plank, .stone, .branch, .treehouse:
@@ -960,7 +1158,7 @@ final class OverlayController {
                     setImage(fl, ClaudeIcons.flag)
                     let wave = CABasicAnimation(keyPath: "transform.rotation.z")
                     wave.fromValue = -0.08; wave.toValue = 0.08; wave.duration = 0.5; wave.autoreverses = true; wave.repeatCount = .infinity
-                    fl.add(wave, forKey: "wave")
+                    fl.play(wave, forKey: "wave")
                     screens[si].root.addSublayer(fl)
                     popIn(fl)
                     return fl
@@ -985,7 +1183,7 @@ final class OverlayController {
                     if j.weather != .sunny {
                         let drift = CABasicAnimation(keyPath: "transform.translation.x")
                         drift.fromValue = -8; drift.toValue = 8; drift.duration = 2.2; drift.autoreverses = true; drift.repeatCount = .infinity
-                        wl.add(drift, forKey: "drift")
+                        wl.play(drift, forKey: "drift")
                     }
                     st.weatherLayer = wl
                 }
@@ -1020,7 +1218,7 @@ final class OverlayController {
             hop.fromValue = 0; hop.toValue = 9; hop.duration = 0.28 + Double(st.helpers.count) * 0.04
             hop.autoreverses = true; hop.repeatCount = .infinity
             hop.timingFunction = CAMediaTimingFunction(name: .easeOut)
-            h.add(hop, forKey: "hop")
+            h.play(hop, forKey: "hop")
             screens[si].root.addSublayer(h)
             popIn(h)
             burst([Effects.sparkle, Effects.smallStar], si: si, at: CGPoint(x: x - o.x, y: ground - o.y + 20), count: 5, dx: -30...30, dy: 0...40, duration: 0.7)
@@ -1080,16 +1278,23 @@ final class OverlayController {
                     }
                 }
                 let a = CAKeyframeAnimation(keyPath: "transform.scale.y"); a.values = [1, 1.06, 0.98, 1]; a.duration = 0.25
-                l.add(a, forKey: "thunk")
+                l.play(a, forKey: "thunk")
             case .look:
                 break   // it holds up a book or a magnifier instead (see heldProp)
             case .run(let id):
-                if let c = creature(id) { spawnEffect(Effects.steam, above: c, drift: 6); spawnEffect(Effects.steam, above: c, drift: -8, delay: 0.2) }
+                // Chips and a spark off whatever it's hammering.
+                if let c = creature(id), let (si, p) = localPoint(c, dy: 10) {
+                    let at = CGPoint(x: p.x + c.facing * c.size.x * 0.42, y: p.y)
+                    for k in 0..<2 { burst([Self.chip, Effects.sparkle, Self.chip], si: si, at: at, count: 3, dx: -22...22, dy: 10...30, duration: 0.6, delay: 0.15 + Double(k) * 0.36) }
+                }
             case .web(let id):
                 if let c = creature(id), let (si, p) = localPoint(c, dy: c.size.y * 0.8) {
-                    // A paper bird flies off to fetch the page and comes back.
-                    let l = particle(ClaudeIcons.paperBird, si)
+                    // A little bird flies off to fetch the page and comes back.
+                    let l = particle(ChatMeadowArt.bird[0], si)
                     l.position = p
+                    if c.facing < 0 { l.setAffineTransform(CGAffineTransform(scaleX: -1, y: 1)) }
+                    let flap = CAKeyframeAnimation(keyPath: "contents"); flap.values = ChatMeadowArt.bird; flap.calculationMode = .discrete
+                    flap.duration = 0.24; flap.repeatCount = 12; l.play(flap, forKey: "flap")
                     let fly = CAKeyframeAnimation(keyPath: "position")
                     let out = CGPoint(x: p.x + c.facing * 220, y: p.y + 160)
                     fly.values = [p, out, CGPoint(x: out.x + c.facing * 40, y: out.y + 30), p].map { NSValue(point: $0) }
@@ -1098,8 +1303,8 @@ final class OverlayController {
                     fly.duration = 2.4
                     run(l, fly)
                 }
-            case .plan(let id):
-                if let c = creature(id) { spawnEffect(ClaudeIcons.flag, above: c, drift: 0) }
+            case .plan:
+                break   // it's writing the list itself (see the note pose)
             case .helperLeft(let id, _):
                 // A seedling helper comes back with its leaf: its part is done.
                 if let c = creature(id), let (si, p) = localPoint(c, dy: c.size.y * 0.5) {
@@ -1150,7 +1355,7 @@ final class OverlayController {
         anim.duration = 0.36; anim.repeatCount = .infinity
         let fade = CAKeyframeAnimation(keyPath: "opacity"); fade.values = [0, 1, 1, 0]; fade.keyTimes = [0, 0.08, 0.85, 1]
         let g = CAAnimationGroup(); g.animations = [move, fade]; g.duration = Double(hops) * 0.55
-        l.add(anim, forKey: "hop")
+        l.play(anim, forKey: "hop")
         run(l, g)
     }
 
@@ -1245,7 +1450,7 @@ final class OverlayController {
             if now >= carry.until { endCarry(cid, animated: true); continue }
             let o = screens[csi].frame.origin
             if carry.copy.superlayer !== screens[csi].root { carry.copy.removeFromSuperlayer(); screens[csi].root.addSublayer(carry.copy) }
-            carry.copy.position = CGPoint(x: (c.pos.x - o.x).rounded(), y: (c.pos.y - o.y + c.size.y * 0.82 + sin(now * 6) * 2).rounded())
+            carry.copy.position = CGPoint(x: (c.pos.x - o.x).rounded(), y: (c.pos.y - o.y + c.size.y * 0.82 + Motion.wave(now * 6) * 2).rounded())
         }
     }
 
@@ -1336,31 +1541,12 @@ final class OverlayController {
         burst([Effects.dust], si: si, at: p, count: 3, dx: -26...26, dy: 0...8, duration: 0.45)
     }
 
-    /// A little rain cloud drifts over the box, rains for a few seconds, and leaves a rainbow behind.
-    private func rainShower(_ st: PropState) {
-        let si = st.screen, f = st.item.frame
-        let top = f.minY + CGFloat(PropArt.boxRows) * 3 + 70
-        let cloud = particle(Effects.cloud, si, scale: 5)
-        let move = CABasicAnimation(keyPath: "position")
-        move.fromValue = NSValue(point: CGPoint(x: f.minX - 60, y: top + 20))
-        move.toValue = NSValue(point: CGPoint(x: f.maxX + 40, y: top + 20))
-        let fade = CAKeyframeAnimation(keyPath: "opacity")
-        fade.values = [0, 0.95, 0.95, 0]; fade.keyTimes = [0, 0.15, 0.85, 1]
-        let g = CAAnimationGroup(); g.animations = [move, fade]; g.duration = 4.5
-        run(cloud, g)
-        for k in 0..<8 {
-            let x = f.minX - 20 + (f.width + 40) * CGFloat(k) / 7
-            burst([Effects.rain], si: si, at: CGPoint(x: x, y: top + 8), count: 4, dx: -6...6, dy: -70 ... -50, duration: 0.6, delay: 0.5 + Double(k) * 0.4, stagger: 0.08)
+    /// Dew settles on the box: a glint on each plant, one after another.
+    private func dewSparkle(_ st: PropState, _ j: Job) {
+        for i in j.garden.plants.indices where j.garden.plants[i] != nil {
+            let p = slotPoint(st, i, j)
+            burst([Effects.sparkle, Effects.smallStar], si: st.screen, at: CGPoint(x: p.x, y: p.top - 4), count: 3, dx: -14...14, dy: -8...10, duration: 0.9, delay: Double(i) * 0.25, stagger: 0.15)
         }
-        let bow = particle(PropArt.rainbow, si, scale: 4)
-        bow.position = CGPoint(x: f.midX, y: top + 10)
-        keepBelowMenuBar(bow, si)
-        bow.opacity = 0
-        let bf = CAKeyframeAnimation(keyPath: "opacity")
-        bf.values = [0, 0.85, 0.85, 0]; bf.keyTimes = [0, 0.2, 0.75, 1]
-        bf.duration = 4; bf.beginTime = CACurrentMediaTime() + 3.8
-        bf.fillMode = .both
-        run(bow, bf)
     }
 
     /// Fireflies drift around a garden after dark.
@@ -1437,12 +1623,13 @@ final class OverlayController {
         pop.values = [0.2, 1.12, 1.0]
         pop.keyTimes = [0, 0.6, 1]
         pop.duration = 0.35
-        l.add(pop, forKey: "pop")
+        l.play(pop, forKey: "pop")
     }
 
     /// Shelves, creations and balloons: kept in place every frame (they ride along with their window), creations grow,
     /// a little effect plays for each bit of work, and a finished creation lingers for a minute after the job ends.
     private func updateProps() {
+        guard !screens.isEmpty else { return }
         let now = CACurrentMediaTime()
         var busy = Set<Int>()
         for c in world.creatures {
@@ -1533,7 +1720,7 @@ final class OverlayController {
                     st.shelf?.position.y += 6
                 }
                 if j.shelfStyle == .swing, let ex = st.extra, CACurrentMediaTime() < st.swingBoostUntil {
-                    ex.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(sin(CACurrentMediaTime() * 4) * 0.08)))
+                    ex.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(Motion.wave(CACurrentMediaTime() * 4) * 0.08)))
                 }
                 if j.phase == .working, now >= st.nextBird {
                     if st.nextBird > 0 && j.shelfStyle != .snail { spawnBird(st, side: j.shelfSide ?? 1) }
@@ -1634,7 +1821,7 @@ final class OverlayController {
                     st.celebrated = true
                     // Something special in this harvest? The gardener offers it to you.
                     if let best = st.harvest.max(by: { ($0.golden ? 10 : 0) + $0.kind.rarity < ($1.golden ? 10 : 0) + $1.kind.rarity }),
-                       best.isSpecial || best.kind.rarity >= 2 {
+                       best.isSpecial || best.kind.rarity >= 2, j.kind != .claude || bubbles[c.id] == nil {
                         let what = (best.golden ? "a golden " + best.kind.name.lowercased() : (best.kind.isGiant ? "a " : "a ") + best.kind.name.lowercased())
                         showBubble("For you! \(what.prefix(1).uppercased() + what.dropFirst()) \(best.golden || best.kind.rarity >= 3 ? "✨" : "")", on: c.id, seconds: 5)
                         burst([Effects.heart, Effects.smallHeart, Effects.sparkle], si: si, at: CGPoint(x: c.pos.x - o.x, y: c.pos.y - o.y + c.size.y), count: 9, dx: -40...40, dy: 20...70, duration: 1.4, stagger: 0.05)
@@ -1699,7 +1886,7 @@ final class OverlayController {
     private func tend(_ workerID: Int) {
         guard let c = world.creatures.first(where: { $0.id == workerID }), let j = c.job, var st = props[workerID],
               let did = world.helpGarden(workerID: workerID) else { return }
-        gardenEffect(did, st, j)
+        gardenEffect(did, st, j, byHand: true)
         st.beat = j.beat
         props[workerID] = st
         let si = st.screen
@@ -1716,171 +1903,158 @@ final class OverlayController {
         guard now - hoverSince > 0.6, now - (hoverShown[id] ?? 0) > 8,
               let c = world.creatures.first(where: { $0.id == id }), let j = c.job else { return }
         hoverShown[id] = now
-        showBubble(PropArt.describe(j, dozing: c.isDozingAtWork), on: id, seconds: 3.5)
+        let w = PropArt.words(j, dozing: c.isDozingAtWork)
+        showBubble(w.text, on: id, seconds: 3.5, name: w.name, note: w.note)
     }
 
     private func fadeOut(_ l: CALayer, _ d: Double) {
         CATransaction.begin()
         CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
         let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = 1; fade.toValue = 0; fade.duration = d
+        fade.fromValue = l.opacity; fade.toValue = 0; fade.duration = d
         fade.isRemovedOnCompletion = false; fade.fillMode = .forwards
-        l.add(fade, forKey: "fade")
+        l.play(fade, forKey: "fade")
         CATransaction.commit()
     }
 
-    /// What a floating Gremlet rides: a balloon, soap bubble, dandelion puff, umbrella or big leaf. When it lands,
-    /// the balloon drifts away, the bubble pops, and the rest float off and fade.
+    /// The near edge of the curled leaf, over whoever sits in it.
+    private var leafFronts: [Int: CALayer] = [:]
+
+    /// What a floating Gremlet rides: a dandelion clock, a curled leaf to sit in or a helicopter leaf to hang from.
+    /// When it lands, the ride drifts off and fades.
     private func updateBalloon(_ c: Creature) {
         let floating = c.activity == .float && !c.isZipping && !c.isClimbing && !c.inBasket   // zipline riders hang from a pulley, climbers from the vine; basket riders stand in it
-        if !floating {
-            if let b = balloons.removeValue(forKey: c.id) {
-                let start = b.position
-                let g = CAAnimationGroup()
-                if b.name == "bubble" {
-                    let grow = CABasicAnimation(keyPath: "transform.scale"); grow.fromValue = 1; grow.toValue = 1.4
-                    let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
-                    g.animations = [grow, fade]; g.duration = 0.25
-                    if let si = layerScreen[c.id] { burst([Effects.sparkle], si: si, at: start, count: 5, dx: -40...40, dy: -20...40, duration: 0.5) }
-                } else {
-                    let drift = CABasicAnimation(keyPath: "position")
-                    drift.fromValue = NSValue(point: start)
-                    drift.toValue = NSValue(point: CGPoint(x: start.x + 30, y: start.y + (b.name == "balloon" ? 260 : 60)))
-                    let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
-                    g.animations = [drift, fade]; g.duration = b.name == "balloon" ? 2.2 : 1.2
-                    g.timingFunction = CAMediaTimingFunction(name: .easeIn)
-                }
-                run(b, g)
+        // (Anything else from an older save becomes a dandelion.)
+        let style: Ride = c.ride == .leaf || c.ride == .seed ? c.ride : .dandelion
+        if let b = balloons[c.id], !floating || b.name != style.rawValue {
+            balloons[c.id] = nil
+            for l in [b, leafFronts.removeValue(forKey: c.id)].compactMap({ $0 }) {
+                let start = l.position, g = CAAnimationGroup()
+                let drift = CABasicAnimation(keyPath: "position")
+                drift.fromValue = NSValue(point: start)
+                drift.toValue = NSValue(point: CGPoint(x: start.x + 30, y: start.y + (b.name == Ride.leaf.rawValue ? 8 : 60)))
+                let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 1; fade.toValue = 0
+                g.animations = [drift, fade]; g.duration = b.name == Ride.leaf.rawValue ? 0.8 : 1.2
+                g.timingFunction = CAMediaTimingFunction(name: .easeIn)
+                run(l, g)
             }
-            return
         }
-        guard let si = layerScreen[c.id] else { return }
-        // Only the dandelion and the leaf are ever drawn (anything else from an older save becomes a dandelion).
-        let style: Ride = c.ride == .leaf || c.ride == .umbrella ? .leaf : .dandelion
-        if let existing = balloons[c.id], existing.name != style.rawValue {
-            existing.removeFromSuperlayer(); balloons[c.id] = nil
-        }
-        let b: CALayer
-        if let existing = balloons[c.id] { b = existing } else {
-            if style == .bubble {
-                // A soap bubble around the whole Gremlet.
-                let r = c.size.x * 0.62
-                let shape = CAShapeLayer()
-                shape.bounds = CGRect(x: 0, y: 0, width: r * 2, height: r * 2)
-                shape.anchorPoint = CGPoint(x: 0.5, y: 0.5)
-                shape.path = CGPath(ellipseIn: shape.bounds.insetBy(dx: 2, dy: 2), transform: nil)
-                shape.fillColor = NSColor(red: 0.75, green: 0.9, blue: 1, alpha: 0.18).cgColor
-                shape.strokeColor = NSColor(red: 0.7, green: 0.85, blue: 1, alpha: 0.9).cgColor
-                shape.lineWidth = 2
-                let shine = CAShapeLayer()
-                shine.path = CGPath(ellipseIn: CGRect(x: r * 0.45, y: r * 1.35, width: r * 0.35, height: r * 0.22), transform: nil)
-                shine.fillColor = NSColor(white: 1, alpha: 0.8).cgColor
-                shape.addSublayer(shine)
-                b = shape
-            } else {
+        guard floating, let si = layerScreen[c.id] else { return }
+        let root = screens[si].root, scale = screens[si].panel.backingScaleFactor
+        let b = balloons[c.id] ?? {
+            let b: CALayer
+            switch style {
+            case .leaf:
+                let pair = LeafRides.boatLayers(id: c.id, contentsScale: scale)
+                b = pair.back
+                leafFronts[c.id] = pair.front
+                root.addSublayer(pair.front)
+            case .seed:
+                b = LeafRides.helicopter(species: c.species, contentsScale: scale)
+            default:
                 b = pixelLayer(si, anchor: CGPoint(x: 0.5, y: 0))
-                let img = PropArt.ride(style, c.id)
-                if style == .balloon {
-                    b.bounds = CGRect(x: 0, y: 0, width: img.width * 3, height: img.height * 3 + 30)
-                    let face = CALayer()
-                    face.contents = img
-                    face.magnificationFilter = .nearest
-                    face.frame = CGRect(x: 0, y: 30, width: img.width * 3, height: img.height * 3)
-                    let string = CALayer()
-                    string.backgroundColor = NSColor(white: 0.25, alpha: 0.9).cgColor
-                    string.frame = CGRect(x: Double(img.width) * 1.5 - 1, y: 0, width: 1.5, height: 32)
-                    b.addSublayer(string); b.addSublayer(face)
-                } else {
-                    setImage(b, img)
-                }
+                setImage(b, PropArt.ride(style, c.id))
             }
             b.name = style.rawValue
-            screens[si].root.addSublayer(b)
+            if let body = layers[c.id], body.superlayer === root { root.insertSublayer(b, below: body) }
+            else { root.addSublayer(b) }
             popIn(b)
+            if let f = leafFronts[c.id] { popIn(f) }
             balloons[c.id] = b
-        }
+            return b
+        }()
         let o = screens[si].frame.origin
-        let p: CGPoint
-        if style == .bubble {
-            p = CGPoint(x: (c.pos.x - o.x).rounded(), y: (c.pos.y - o.y + c.size.y * 0.42).rounded())
-        } else {
-            p = CGPoint(x: (c.pos.x - o.x + c.facing * c.size.x * 0.06).rounded(), y: (c.pos.y - o.y + c.size.y * 0.72).rounded())
-            // Umbrellas and leaves sway a little on the way down; the maple seed's wings whirl round.
-            if style == .umbrella || style == .leaf {
-                b.setAffineTransform(CGAffineTransform(rotationAngle: CGFloat(sin(CACurrentMediaTime() * 2.4) * 0.12)))
-            } else if style == .seed {
-                let spin = cos(CACurrentMediaTime() * 15 + Double(c.id))
-                b.setAffineTransform(CGAffineTransform(scaleX: CGFloat(abs(spin) < 0.18 ? (spin < 0 ? -0.18 : 0.18) : spin), y: 1))
+        var p = CGPoint(x: (c.pos.x - o.x).rounded(), y: (c.pos.y - o.y + holdY(c)).rounded())
+        // Same depth as its Gremlet, so a ride isn't hidden behind anything it passes over (stems come up from
+        // behind its head).
+        let depth = layers[c.id]?.zPosition ?? 0
+        if style == .leaf {
+            let rock = LeafRides.rock(c)
+            p = CGPoint(x: (c.pos.x - o.x + rock.dx).rounded(), y: (c.pos.y - o.y + rock.dy).rounded())
+            let t = CGAffineTransform(rotationAngle: rock.angle)
+            b.setAffineTransform(t)
+            if let f = leafFronts[c.id] {
+                if f.superlayer !== root { f.removeFromSuperlayer(); root.addSublayer(f) }
+                f.setAffineTransform(t); f.position = p
+                if f.zPosition != depth + 0.001 { f.zPosition = depth + 0.001 }
             }
+        } else if style == .seed {
+            LeafRides.spin(b, id: c.id)
         }
-        if b.superlayer !== screens[si].root { b.removeFromSuperlayer(); screens[si].root.addSublayer(b) }
+        if b.superlayer !== root { b.removeFromSuperlayer(); root.addSublayer(b) }
         if b.position != p { b.position = p }
+        let bz = depth - 0.001
+        if b.zPosition != bz { b.zPosition = bz }
     }
+
+    private static let chip = Effects.pixels(["bB", "Bk"], ["b": 0xD9A066, "B": 0xB57A42, "k": 0x6E4A2C])
+
+    func screenFrame(root: CALayer) -> CGRect? { screens.first { $0.root === root }?.frame }
 
     // MARK: Speech bubbles
 
-    /// Shows `text` in a speech bubble over a Gremlet's head for `seconds`. The text is drawn as plain text (never
-    /// interpreted), and the bubble is click-through like everything else that isn't a creature.
-    func showBubble(_ text: String, on id: Int, seconds: Double) {
-        guard let c = creature(id), let si = layerScreen[c.id] else { return }
-        bubbles[id]?.layer.removeFromSuperlayer()
-        let font = NSFont.systemFont(ofSize: 13, weight: .semibold)
-        let attrs: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor(white: 0.12, alpha: 1)]
-        let str = NSAttributedString(string: text, attributes: attrs)
-        let maxW: CGFloat = 240, pad: CGFloat = 9
-        let size = str.boundingRect(with: CGSize(width: maxW, height: 200), options: [.usesLineFragmentOrigin, .usesFontLeading]).size
-        let w = ceil(size.width) + pad * 2 + 8, h = ceil(size.height) + pad * 2 - 4
+    /// Shows `text` on a little card over a Gremlet's head for `seconds` (with who's talking on a tab, and small print
+    /// under it). The text is drawn as plain text (never interpreted), and the card is click-through.
+    func showBubble(_ text: String, on id: Int, seconds: Double, name: String? = nil, note: String? = nil) {
+        guard !paused, let c = creature(id), let si = layerScreen[c.id] else { return }
+        // Small talk doesn't talk over something it's telling you.
+        if name == nil, let b = bubbles[id], b.named, CACurrentMediaTime() < b.until { return }
+        bubbles[id]?.layer.removeFromSuperlayer(); bubbles[id] = nil
         let scale = screens[si].panel.backingScaleFactor
-
+        guard let card = SpeechBubble.card(.init(SpeechBubble.plain(text), name: name, note: note), tint: SpeechBubble.tint(for: id), scale: scale) else { return }
         let bubble = CALayer()
-        bubble.bounds = CGRect(x: 0, y: 0, width: w, height: h + 7)
-        bubble.anchorPoint = CGPoint(x: 0.5, y: 0)
+        bubble.bounds = CGRect(origin: .zero, size: card.size)
+        bubble.anchorPoint = CGPoint(x: card.tail / card.size.width, y: 0)
+        bubble.contents = card.image
         bubble.contentsScale = scale
-        let bg = CAShapeLayer()
-        let path = CGMutablePath()
-        path.addRoundedRect(in: CGRect(x: 1, y: 8, width: w - 2, height: h - 2), cornerWidth: 9, cornerHeight: 9)
-        // Little tail pointing down at the Gremlet.
-        path.move(to: CGPoint(x: w / 2 - 6, y: 9)); path.addLine(to: CGPoint(x: w / 2, y: 1)); path.addLine(to: CGPoint(x: w / 2 + 6, y: 9))
-        bg.path = path
-        bg.fillColor = NSColor(white: 1, alpha: 0.97).cgColor
-        bg.strokeColor = NSColor(white: 0.15, alpha: 1).cgColor
-        bg.lineWidth = 2
-        bg.contentsScale = scale
-        bubble.addSublayer(bg)
-        // Cover the stroke where the tail joins the box so it reads as one shape.
-        let seam = CALayer()
-        seam.backgroundColor = bg.fillColor
-        seam.frame = CGRect(x: w / 2 - 5, y: 8, width: 10, height: 3)
-        bubble.addSublayer(seam)
-        let label = CATextLayer()
-        label.string = str
-        label.isWrapped = true
-        label.contentsScale = scale
-        label.frame = CGRect(x: pad, y: 8 + pad - 4, width: w - pad * 2, height: ceil(size.height) + 2)
-        bubble.addSublayer(label)
-
+        bubble.zPosition = 1.6
         screens[si].root.addSublayer(bubble)
-        bubbles[id] = (bubble, si, CACurrentMediaTime() + seconds)
+        bubbles[id] = (bubble, si, CACurrentMediaTime() + max(seconds, 1.2 + Double(card.words.count) * 0.28), name != nil)
         positionBubble(id)
-        let pop = CAKeyframeAnimation(keyPath: "transform.scale")
-        pop.values = [0.3, 1.08, 1.0]
-        pop.keyTimes = [0, 0.6, 1]
-        pop.duration = 0.25
-        bubble.add(pop, forKey: "pop")
+        // Unfolds from its tail, then the words turn up one at a time, as they're said.
+        let now = CACurrentMediaTime()
+        let up = CAKeyframeAnimation(keyPath: "transform.scale.y"); up.values = [0.1, 1.12, 0.96, 1]; up.keyTimes = [0, 0.55, 0.8, 1]; up.duration = 0.24
+        let wide = CAKeyframeAnimation(keyPath: "transform.scale.x"); wide.values = [0.5, 0.96, 1.02, 1]; wide.keyTimes = [0, 0.55, 0.8, 1]; wide.duration = 0.24
+        bubble.play(up, forKey: "up"); bubble.play(wide, forKey: "wide")
+        let pace = min(0.07, 0.9 / Double(max(1, card.words.count)))
+        let paper = CGColor(srgbRed: 1, green: CGFloat(0xF9) / 255, blue: CGFloat(0xEA) / 255, alpha: 1)
+        for (i, r) in card.words.enumerated() {
+            let cover = CALayer(); cover.frame = r; cover.backgroundColor = paper; cover.opacity = 0
+            let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 1; a.toValue = 1
+            a.beginTime = now; a.duration = 0.16 + Double(i) * pace
+            cover.play(a, forKey: "wait")
+            bubble.addSublayer(cover)
+        }
+    }
+
+    /// Puts away what it was saying ("Claude is done" is wrong once Claude's off again).
+    func clearBubble(on id: Int) {
+        bubbles[id]?.layer.removeFromSuperlayer()
+        bubbles[id] = nil
     }
 
     private func positionBubble(_ id: Int) {
         guard let b = bubbles[id], let c = creature(id) else { return }
         let frame = screens[b.screen].frame
-        let half = b.layer.bounds.width / 2
-        let x = min(max(c.pos.x - frame.minX, half + 4), frame.width - half - 4)
-        let y = min(c.pos.y - frame.minY + c.size.y * 0.95 + 26, frame.height - b.layer.bounds.height - 4)
+        let left = b.layer.bounds.width * b.layer.anchorPoint.x, right = b.layer.bounds.width - left
+        let x = min(max(c.pos.x - frame.minX, left + 4), frame.width - right - 4)
+        // (Above the helicopter leaf when it's hanging from one, not across it.)
+        let hanging = c.activity == .float && c.ride == .seed && !c.isZipping && !c.isClimbing && !c.inBasket
+        let top = hanging ? Double(LeafRides.helicopterTop(c.species)) : c.species.headTop
+        var y = min(c.pos.y - frame.minY + top + 5 + (fx.signHeight(id) ?? 0), frame.height - b.layer.bounds.height - 4)
+        // Slides rather than jumps when that changes.
+        if b.layer.position.y > 0, abs(y - b.layer.position.y) > 30 { y = b.layer.position.y + (y - b.layer.position.y) * 0.25 }
         let p = CGPoint(x: x.rounded(), y: y.rounded())
         if b.layer.position != p { b.layer.position = p }
     }
 
     private func updateBubbles(alive: Set<Int>) {
         let now = CACurrentMediaTime()
+        // Answered: the card asking you goes.
+        for c in world.creatures {
+            guard let j = c.job, j.phase == .working else { asking.remove(c.id); continue }
+            if j.needsYou { asking.insert(c.id) } else if asking.remove(c.id) != nil, var b = bubbles[c.id] { b.until = now; bubbles[c.id] = b }
+        }
         for (id, b) in bubbles {
             if !alive.contains(id) || now >= b.until || layerScreen[id] != b.screen {
                 let l = b.layer
@@ -1890,7 +2064,7 @@ final class OverlayController {
                 let fade = CABasicAnimation(keyPath: "opacity")
                 fade.fromValue = 1; fade.toValue = 0; fade.duration = 0.3
                 fade.isRemovedOnCompletion = false; fade.fillMode = .forwards
-                l.add(fade, forKey: "fade")
+                l.play(fade, forKey: "fade")
                 CATransaction.commit()
             } else {
                 positionBubble(id)
@@ -1904,16 +2078,22 @@ final class OverlayController {
 
     /// Lets the panel under the cursor receive clicks only while the cursor is over a creature's opaque pixels.
     func updateClickThrough() {
-        if paused { return }
-        let p = vec(NSEvent.mouseLocation)
-        if dragging || pressed != nil { return }
+        if hidden { return }
+        let p = vec(pointer)
+        if dragging || pressed != nil || pressedHouse != nil { return }
+        // The hanging houses are always there to click: that's the way in to the app, on or off.
+        let house = fx.hangingHouse(at: CGPoint(x: p.x, y: p.y))
+        hoverHouse(house)
+        if paused { setClickThrough(house != nil ? screenIndex(for: p) : nil); return }
         // Full screen: clicks always go through to the app (they keep out of the pointer's way instead).
-        if world.compact { setClickThrough(nil); return }
+        if world.compact { setClickThrough(house != nil ? screenIndex(for: p) : nil); return }
+        // Over what you're typing: everything there is see-through, and clicks belong to the text.
+        if let z = world.typingZone, p.x >= z.minX, p.x < z.maxX, p.y >= z.minY, p.y < z.maxY { setClickThrough(nil); return }
         // Up in the top corners or at the hanging house they sit over toolbar buttons: clicks go through them there
         // (and they hop out of the pointer's way).
         let hot = (world.creature(at: p).map { !World.isNotchOwner($0.groundOwner) && $0.activity != .airborne } ?? false) || propOwner(at: p) != nil || platformOwner(at: p) != nil
-            || fx.plant(at: p) != nil || fx.house(at: p) != nil || bonsaiFX.hit(at: p) != nil
-            || (world.creature(at: p) == nil && officeSpotHit(p))
+            || fx.house(at: p) != nil || !seeThrough.overTree && (fx.plant(at: p) != nil || bonsaiFX.hit(at: p) != nil)
+            || house != nil
         setClickThrough(hot ? screenIndex(for: p) : nil)
     }
 
@@ -1924,16 +2104,32 @@ final class OverlayController {
         }
     }
 
-    private func mouseMoved() {
-        let p = vec(NSEvent.mouseLocation)
+    func speciesName(_ id: String) -> String? { world.creatures.first { $0.species.id == id }?.species.name ?? species[id]?.info.name }
+
+    private var pointer: CGPoint { pretendMouse ?? NSEvent.mouseLocation }
+
+    /// The pointer went somewhere. Told by the system when it says so, and asked once a frame, because movement over a
+    /// window that's never the active one isn't always reported. Each bit of rubbing counts once either way.
+    func mouseMoved() {
+        let p = vec(pointer)
+        if let last = lastMouse, last == p { return }
         defer { lastMouse = p }
         world.cursor = p
+        if !hidden { updateSeeThrough() }
         updateClickThrough()
         if paused { return }
-        if let last = lastMouse, let c = world.creature(at: p) { world.pet(c, distance: (p - last).length) }
+        // (Rubbing is moving about on it: getting to it, or whisking across it, isn't.)
+        if let last = lastMouse, let c = world.creature(at: p), world.creature(at: last) === c { world.pet(c, distance: min(30, (p - last).length)) }
+    }
+
+    /// Test only: what a click at `p` would hit first.
+    func whatsAt(_ p: CGPoint) -> String {
+        let v = vec(p)
+        return "paused=\(paused) creature=\(world.creature(at: v) != nil) prop=\(propOwner(at: v) != nil) platform=\(platformOwner(at: v) != nil) bonsai=\(bonsaiFX.hit(at: v) != nil) plant=\(fx.plant(at: v) != nil) house=\(fx.house(at: v) != nil)"
     }
 
     func mouseDown(at p: CGPoint, time: Double) {
+        if paused || world.creature(at: vec(p)) == nil, let h = fx.hangingHouse(at: p) { pressedHouse = h; return }
         guard !paused else { return }
         if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let b = bonsaiFX.hit(at: vec(p)) {
             bonsaiFX.describe(b); return
@@ -1944,17 +2140,9 @@ final class OverlayController {
         if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let n = fx.house(at: vec(p)) {
             fx.describeHouse(n); return
         }
-#if !PUBLIC_BUILD
-        if world.creature(at: vec(p)) == nil, propOwner(at: vec(p)) == nil, platformOwner(at: vec(p)) == nil, let spot = office?.renderer.spot(at: vec(p)) {
-            office?.click(spot); return
-        }
-#endif
         if world.creature(at: vec(p)) == nil, let owner = propOwner(at: vec(p)) { pressedProp = owner; return }
         if world.creature(at: vec(p)) == nil, let owner = platformOwner(at: vec(p)) { pressedPlatform = owner; return }
         guard let c = world.creature(at: vec(p)) else { return }
-#if !PUBLIC_BUILD
-        if office?.carrierClicked(c.id) == true { return }   // the mail carrier: open its letter
-#endif
         pressed = c
         pressStart = vec(p)
         dragging = false
@@ -1972,6 +2160,13 @@ final class OverlayController {
     }
 
     func mouseUp(at p: CGPoint, time: Double) {
+        if let h = pressedHouse {
+            pressedHouse = nil
+            houseHint?.removeFromSuperlayer(); houseHint = nil
+            if fx.hangingHouse(at: p) != nil { fx.nodHouse(at: h); onHouseClicked(h) }
+            updateClickThrough()
+            return
+        }
         if let owner = pressedPlatform {
             pressedPlatform = nil
             if platformOwner(at: vec(p)) == owner { pokePlatform(owner) }
@@ -1990,7 +2185,9 @@ final class OverlayController {
             world.endDrag(c, time: time)
             NSCursor.pop()
         } else {
+            let asleep = c.isAsleep
             world.poke(c)
+            onClicked(c, asleep)
             if c.job?.kind == .claude { onWorkerClicked(c) }
         }
         pressed = nil
@@ -2193,12 +2390,6 @@ enum ClaudeIcons {
         "kyyk",
         ".kk.",
     ], ["k": 0x5E3B22, "y": 0xFFC845, "Y": 0xFFF3A0])
-    static let paperBird = Effects.pixels([
-        "w....",
-        "ww..w",
-        ".wwww",
-        "..ww.",
-    ], ["w": 0xF4F6FA])
     static let flag = Effects.pixels([
         "krr.",
         "krrr",

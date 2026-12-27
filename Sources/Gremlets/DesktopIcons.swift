@@ -21,17 +21,19 @@ final class DesktopIcons {
     private(set) var visible: [Icon] = []
     private(set) var lastError: String?
     var onChange: () -> Void = {}
-    private var fetching = false
+    private var fetching = false, quietUntil = 0.0
 
     var enabled: Bool {
         get { UserDefaults.standard.bool(forKey: "icons.enabled") }
         set { UserDefaults.standard.set(newValue, forKey: "icons.enabled"); if !newValue { icons = []; visible = []; onChange() } }
     }
 
-    /// Asks Finder where the desktop icons are (in the background; a few times a minute at most).
+    /// Asks Finder where the desktop icons are (in the background; about once a minute).
     func refresh() {
-        guard enabled, !fetching else { return }
+        guard enabled, !fetching, CACurrentMediaTime() >= quietUntil else { return }
         fetching = true
+        // All of them in one question. (Asking item by item kept Finder at half a core, all day.) Only when something
+        // on the desktop has no position (Stacks, a disk) is it asked one at a time, and then rarely.
         let script = """
         tell application "Finder"
             set out to ""
@@ -40,17 +42,28 @@ final class DesktopIcons {
                 set sz to icon size of icon view options of window of desktop
             end try
             set out to out & "size" & tab & sz & linefeed
-            repeat with i in (items of desktop)
-                -- One item without a position (Stacks, a disk) shouldn't stop the rest.
-                try
-                    set p to desktop position of i
-                    set out to out & (name of i) & tab & (item 1 of p) & tab & (item 2 of p) & linefeed
-                on error
-                    set out to out & "nopos" & linefeed
-                end try
-            end repeat
-            return out
+            try
+                set ps to desktop position of items of desktop
+                set ns to name of items of desktop
+                if (count of ps) is not (count of ns) then error "changed"
+            on error
+                set out to out & "slow" & linefeed
+                repeat with i in (items of desktop)
+                    try
+                        set p to desktop position of i
+                        set out to out & (name of i) & tab & (item 1 of p) & tab & (item 2 of p) & linefeed
+                    on error
+                        set out to out & "nopos" & linefeed
+                    end try
+                end repeat
+                return out
+            end try
         end tell
+        repeat with k from 1 to count of ns
+            set p to item k of ps
+            set out to out & (item k of ns) & tab & (item 1 of p) & tab & (item 2 of p) & linefeed
+        end repeat
+        return out
         """
         DispatchQueue.global(qos: .utility).async { [weak self] in
             let p = Process()
@@ -80,6 +93,7 @@ final class DesktopIcons {
         for (n, line) in text.split(separator: "\n").enumerated() {
             let f = line.split(separator: "\t", omittingEmptySubsequences: false).map(String.init)
             if f.first == "size", f.count >= 2 { size = Double(f[1]) ?? 64; continue }
+            if f.first == "slow" { quietUntil = CACurrentMediaTime() + 300; continue }
             if f.first == "nopos" { unplaced += 1; continue }
             guard f.count >= 3, let x = Double(f[1]), let y = Double(f[2]) else { continue }
             // Finder reports each icon's centre, top-left based; flip to Cocoa coordinates.

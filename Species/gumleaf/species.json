@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : false,
   "floats" : false,
+  "hands" : 17.699999999999999,
   "jumpPower" : 1,
   "name" : "Gumleaf",
   "scale" : 3,

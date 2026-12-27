@@ -4,6 +4,7 @@
   "family" : "dragon",
   "flies" : false,
   "floats" : false,
+  "hands" : 15.699999999999999,
   "jumpPower" : 0.90000000000000002,
   "name" : "Mintwyrm",
   "scale" : 3,

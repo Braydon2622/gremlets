@@ -220,7 +220,7 @@ enum ArtPreview {
         }
         write(ctxZ.makeImage()!, dir.appendingPathComponent("house_zoom.png"))
         // Sprouts: each kind at each stage, day then night.
-        let ctxP = CGContext(data: nil, width: 4 * 3 * 9 * 6 + 40, height: 2 * 11 * 6 + 40, bitsPerComponent: 8, bytesPerRow: 0,
+        let ctxP = CGContext(data: nil, width: (MossSprout.Kind.allCases.count * 3 + 7) * 9 * 6 + 40, height: 2 * 11 * 6 + 40, bitsPerComponent: 8, bytesPerRow: 0,
                              space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
         ctxP.setFillColor(CGColor(red: 0.16, green: 0.18, blue: 0.24, alpha: 1)); ctxP.fill(CGRect(x: 0, y: 0, width: ctxP.width, height: ctxP.height))
         ctxP.interpolationQuality = .none
@@ -229,6 +229,11 @@ enum ArtPreview {
                 for (r, night) in [false, true].enumerated() {
                     ctxP.draw(SproutArt.image(kind, stage: stage, night: night), in: CGRect(x: 20 + (k * 3 + stage) * 54, y: 20 + (1 - r) * 66, width: 54, height: 66))
                 }
+            }
+        }
+        for i in World.dayFlowers.indices {
+            for (r, night) in [false, true].enumerated() {
+                ctxP.draw(SproutArt.image(.dayFlower, stage: 2, night: night, tint: UInt32(i)), in: CGRect(x: 20 + (MossSprout.Kind.allCases.count * 3 + i) * 54, y: 20 + (1 - r) * 66, width: 54, height: 66))
             }
         }
         write(ctxP.makeImage()!, dir.appendingPathComponent("sprouts.png"))
@@ -367,22 +372,69 @@ enum ArtPreview {
             ctx2.draw(img, in: CGRect(x: Double(col * pw + 5), y: Double((GroveKind.allCases.count - 1 - row) * ph + 5), width: size.x * k, height: size.y * k))
         }
         write(ctx2.makeImage()!, dir.appendingPathComponent("grove.png"))
-#if !PUBLIC_BUILD
-        // The Back Office: day at level 3 with a trade in progress, night at level 5 on a green farm day.
-        var day = OfficeScene(rooms: Set(OfficeRoom.allCases), t: 1.3, night: false)
-        day.level = 3; day.workers = 1; day.racer = (0.3, true); day.cargo = 4; day.letters = 3; day.unread = 1
-        var night = day; night.night = true; night.level = 5; night.farmGreen = true; night.racer = (0.7, false)
-        var quiet = day; quiet.racer = nil; quiet.farmHealthy = false; quiet.level = 1
-        let ok = 5
-        let ctxO = CGContext(data: nil, width: OfficeArt.width * ok * 3 + 80, height: OfficeArt.height * ok + 40, bitsPerComponent: 8, bytesPerRow: 0,
-                             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
-        ctxO.setFillColor(CGColor(red: 0.86, green: 0.9, blue: 0.95, alpha: 1)); ctxO.fill(CGRect(x: 0, y: 0, width: ctxO.width, height: ctxO.height))
-        ctxO.interpolationQuality = .none
-        for (i, s) in [day, quiet, night].enumerated() {
-            ctxO.draw(OfficeArt.building(s), in: CGRect(x: 20 + i * (OfficeArt.width * ok + 20), y: 20, width: OfficeArt.width * ok, height: OfficeArt.height * ok))
+        // The leaf rides, drawn by the same layers the desktop uses, a few moments apart: sitting in the curled leaf
+        // (top) and hanging from the helicopter leaf (bottom).
+        let lib = SpriteLibrary.loadAll()
+        let riders = ["mossfawn", "bouldergolem2", "kindlet", "loglet", "flurrie"].compactMap { lib[$0] }
+        if !riders.isEmpty {
+            let cell = 220, Hc = 460, steps = 36
+            for step in 0..<steps {
+                let now = Double(step) / Double(steps) * 2 * Double.pi / 2.7
+                let ctxC = CGContext(data: nil, width: cell * riders.count, height: Hc, bitsPerComponent: 8, bytesPerRow: 0,
+                                     space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                ctxC.setFillColor(CGColor(red: 0.87, green: 0.925, blue: 0.95, alpha: 1)); ctxC.fill(CGRect(x: 0, y: 0, width: cell * riders.count, height: Hc))
+                ctxC.interpolationQuality = .none
+                let host = CALayer(); host.frame = CGRect(x: 0, y: 0, width: cell * riders.count, height: Hc)
+                func body(_ sp: LoadedSpecies, _ tag: String, _ at: CGPoint, _ t: CGAffineTransform, anchor: CGFloat) -> CALayer {
+                    let l = CALayer(), size = sp.info.pointSize
+                    l.bounds = CGRect(x: 0, y: 0, width: size.x, height: size.y)
+                    l.anchorPoint = CGPoint(x: 0.5, y: anchor / CGFloat(size.y)); l.position = at
+                    l.contents = sp.frames[sp.info.frame(tag, at: now, loop: true)]; l.magnificationFilter = .nearest
+                    l.setAffineTransform(t); return l
+                }
+                for (i, sp) in riders.enumerated() {
+                    let x = CGFloat(i * cell + cell / 2)
+                    let r = LeafRides.rock(phase: now * 4.6 + Double(i) * 1.3)
+                    let at = CGPoint(x: x + r.dx, y: 300 + r.dy), t = CGAffineTransform(rotationAngle: r.angle)
+                    let pair = LeafRides.boatLayers(id: i, contentsScale: 1)
+                    for l in [pair.back, pair.front] { l.position = at; l.setAffineTransform(t) }
+                    host.addSublayer(pair.back); host.addSublayer(body(sp, "sit", at, t, anchor: 0)); host.addSublayer(pair.front)
+                    let hands = LeafRides.handY(sp.info), h = LeafRides.helicopter(species: sp.info, contentsScale: 1)
+                    h.position = CGPoint(x: x, y: 40 + hands); LeafRides.spin(h, id: i, now: now)
+                    host.addSublayer(h); host.addSublayer(body(sp, "hang", h.position, h.affineTransform(), anchor: hands))
+                }
+                host.render(in: ctxC)
+                write(ctxC.makeImage()!, dir.appendingPathComponent(String(format: "leafrides-%02d.png", step)))
+            }
         }
-        write(ctxO.makeImage()!, dir.appendingPathComponent("office.png"))
-#endif
+        // Speech: the sticker bubble over a few Gremlets, on a light and a dark backdrop.
+        if !riders.isEmpty {
+            let says: [SpeechBubble.Words] = [.init(Voice.own["kindlet"]![1], name: "Kindlet"), .init("Good one. My foot's going."), .init("We're stuck until you say so.", name: "my-website", note: "Waiting for your answer · 12 edits · 8 min"), .init("Peu à peu, it's 100% done; “ok”?")]
+            let cw = 240, Hs = 170
+            let ctxS = CGContext(data: nil, width: cw * says.count * 2, height: Hs * 2 * 2, bitsPerComponent: 8, bytesPerRow: 0,
+                                 space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+            ctxS.scaleBy(x: 2, y: 2); ctxS.interpolationQuality = .none
+            ctxS.setFillColor(CGColor(red: 0.62, green: 0.76, blue: 0.9, alpha: 1)); ctxS.fill(CGRect(x: 0, y: Hs, width: cw * says.count, height: Hs))
+            ctxS.setFillColor(CGColor(red: 0.13, green: 0.14, blue: 0.18, alpha: 1)); ctxS.fill(CGRect(x: 0, y: 0, width: cw * says.count, height: Hs))
+            for row in 0..<2 {
+                for (i, line) in says.enumerated() {
+                    let sp = riders[i % riders.count], x = CGFloat(i * cw + cw / 2), y0 = CGFloat(row * Hs + 12)
+                    if let f = sp.frames.first { ctxS.draw(f, in: CGRect(x: x - 48, y: y0, width: 96, height: 96)) }
+                    if let card = SpeechBubble.card(line, tint: SpeechBubble.tint(for: i), scale: 2) {
+                        let sz = card.size
+                        ctxS.draw(card.image, in: CGRect(x: x - sz.width / 2, y: y0 + CGFloat(sp.info.headTop) + 9, width: sz.width, height: sz.height))
+                    }
+                }
+            }
+            write(ctxS.makeImage()!, dir.appendingPathComponent("speech.png"))
+        }
+        // The style kit: the app's own art at one art pixel per pixel, for matching new art to it.
+        let kit = dir.appendingPathComponent("stylekit"); try? FileManager.default.createDirectory(at: kit, withIntermediateDirectories: true)
+        write(MossArt.carpet(lengthPx: 480, density: 0.55, seed: 9, night: false), kit.appendingPathComponent("moss.png"))
+        write(MossArt.carpet(lengthPx: 160, density: 0.6, seed: 60, night: false, taperRight: true), dir.appendingPathComponent("moss-taper.png"))
+        write(NotchArt.house(lit: true, month: 6, mail: true, stage: 2, daisies: 4), kit.appendingPathComponent("house.png"))
+        if let b = BuildArt.image(.meadow, blocks: 99, night: false, overgrowth: 2, seed: 3) { write(b, kit.appendingPathComponent("build.png")) }
+        for n in ["bouldergolem2", "emberglow", "loglet"] { if let f = lib[n]?.frames.first { write(f, kit.appendingPathComponent("gremlet-\(n).png")) } }
         exit(0)
     }
 
@@ -416,13 +468,6 @@ enum ArtPreview {
             var r = CGRect(x: 0, y: 0, width: 22, height: 18)
             if let cg = MenuLogo.image(st).cgImage(forProposedRect: &r, context: nil, hints: nil) { out(cg, "logo-\(k)") }
         }
-#if !PUBLIC_BUILD
-        var day = OfficeScene(rooms: Set(OfficeRoom.allCases), t: 1.3, night: false)
-        day.level = 3; day.workers = 1; day.cargo = 4; day.letters = 3
-        var night = day; night.night = true; night.level = 5; night.farmGreen = true
-        out(OfficeArt.building(day), "office")
-        out(OfficeArt.building(night), "office-night")
-#endif
         print("exported widget art to \(dir.path)")
         exit(0)
     }

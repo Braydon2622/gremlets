@@ -21,8 +21,8 @@ final class FocusGardenModel {
 
     init() {
         let d = UserDefaults.standard
-        if let data = d.data(forKey: gardenKey), let g = try? JSONDecoder().decode(FocusGarden.self, from: data) { garden = g }
-        if let data = d.data(forKey: careKey), let c = try? JSONDecoder().decode(DailyCare.self, from: data) { care = c }
+        if let g = d.saved(FocusGarden.self, gardenKey) { garden = g }
+        if let c = d.saved(DailyCare.self, careKey) { care = c }
     }
 
     private func save() {
@@ -71,6 +71,13 @@ final class FocusGardenModel {
 
     func water() { garden.lastWatered = FocusGardenModel.today; save() }
     var thirsty: Bool { garden.thirsty(today: FocusGardenModel.today, hour: FocusGardenModel.hour) }
+    /// The same, looked up every couple of seconds (for drawing: working out today's date every frame adds up).
+    var looksThirsty: Bool {
+        let now = CACurrentMediaTime()
+        if now - thirstAt > 2 { thirstAt = now; thirst = thirsty }
+        return thirst
+    }
+    private var thirstAt = -10.0, thirst = false
     var hungry: Bool { care.hungry(today: FocusGardenModel.today, hour: FocusGardenModel.hour) }
     var streak: Int { care.streak(today: FocusGardenModel.today, yesterday: FocusGardenModel.yesterday) }
 
@@ -204,13 +211,13 @@ final class FocusGardenRenderer {
             l.anchorPoint = CGPoint(x: 0.5, y: 0)
             l.zPosition = 1.35   // in front of the floor moss (1.3)
             let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.1, 1.1, 0.96, 1]; pop.duration = 0.6
-            l.add(pop, forKey: "pop")
+            l.play(pop, forKey: "pop")
             return l
         }()
         if l.superlayer !== screens[si].root { l.removeFromSuperlayer(); screens[si].root.addSublayer(l) }
         l.contentsScale = screens[si].scale
         layer = l
-        let thirsty = m.thirsty
+        let thirsty = m.looksThirsty
         let k = "\(m.version)-\(thirsty)"
         if k != key {
             let growing = m.run.map { (kind: $0.kind, stage: $0.stage, droop: m.waiting) }

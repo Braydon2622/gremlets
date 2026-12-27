@@ -76,6 +76,8 @@ func grounded(_ w: World, _ xs: [Double]) -> [Creature] {
         let c = w.spawn(flyer(), at: Vec2(150, 0))
         for _ in 0..<5 { w.step(1.0 / 60) }
         w.startFlight(c)
+        #expect(c.activity == .crouch)   // a wind-up first
+        for _ in 0..<10 { w.step(1.0 / 60) }
         #expect(c.activity == .fly)
         for _ in 0..<(60 * 10) {
             w.step(1.0 / 60)

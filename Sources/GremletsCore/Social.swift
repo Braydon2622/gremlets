@@ -14,6 +14,7 @@ extension World {
         c.friendID = nil
         c.animSpeed = 1
         c.peekX = nil
+        c.cornered = false
     }
 
     // MARK: Starters (called by Brain)
@@ -57,7 +58,7 @@ extension World {
         c.set(.dance, duration: d)
         guard invite else { return }
         // Dance parties: nearby friends who aren't busy join in.
-        for f in nearbyFriends(of: c, range: 420) where [.idle, .walk, .follow].contains(f.activity) && rng.chance(0.6) {
+        for f in nearbyFriends(of: c, range: 420) where isFree(f) && [.idle, .walk, .follow].contains(f.activity) && rng.chance(0.6) {
             endSocial(f)
             f.facing = c.pos.x > f.pos.x ? 1 : -1
             startDance(f, duration: d, invite: false)
@@ -108,6 +109,7 @@ extension World {
             endSocial(c)
         case .nap:
             endSocial(c)
+            befriend(c, f)
             c.set(.yawn, duration: c.animationLength(for: .yawn))
         default:
             break // follow: wait here, facing the friend, until they move on
@@ -118,22 +120,29 @@ extension World {
         guard let f = creature(id: c.friendID), abs(f.pos.y - c.pos.y) < 160, [.run, .airborne, .land].contains(f.activity) else {
             endTag(c); return
         }
+        if support.width < World.smallPerch { endTag(c); return }   // no room to run about up here
         let dx = f.pos.x - c.pos.x
         if c.social == .chaser {
-            c.facing = dx > 0 ? 1 : -1
+            if abs(dx) > 12 { c.facing = dx > 0 ? 1 : -1 }   // (right on top of each other: keep going, don't twitch)
             move(c, dt, speed: c.species.walkSpeed * 1.9 + 20, on: support, ledgeTurnChance: 0.3)
             if abs(dx) < (c.size.x + f.size.x) * 0.22 && f.tagImmunity <= 0 && f.isGrounded {
                 // Tagged! Swap roles.
                 emit(.tagged(f.id))
+                befriend(c, f)
                 c.social = .runner; f.social = .chaser
+                c.cornered = false; f.cornered = false
                 c.tagImmunity = 0.9
                 c.facing = -c.facing
             }
         } else {
-            if abs(dx) < 220 { c.facing = dx > 0 ? -1 : 1 }   // run away from the chaser
+            if abs(dx) > 12, abs(dx) < 220 { c.facing = dx > 0 ? -1 : 1 }   // run away from the chaser
+            // Cornered: its back to the wall, watching the chaser come (it used to flip to and fro).
+            if c.cornered, abs(dx) < 220 { c.facing = dx > 0 ? 1 : -1; return }
+            c.cornered = false
             if !move(c, dt, speed: c.species.walkSpeed * 1.7 + 15, on: support, ledgeTurnChance: 0.4) {
-                // Cornered at a wall: dodge with a hop over the chaser.
-                if abs(dx) < 120 { c.facing = -c.facing; c.groundOwner = nil; c.vel = Vec2(c.facing * 380, 680); c.set(.airborne, duration: 5) }   // leapfrog over the chaser
+                // With the chaser right there it may just make it: a leapfrog over its head.
+                c.cornered = abs(dx) >= 120 || rng.chance(0.5)
+                if !c.cornered { c.facing = dx > 0 ? 1 : -1; c.groundOwner = nil; c.vel = Vec2(c.facing * 380, 680); c.set(.airborne, duration: 5) }
             }
         }
     }
@@ -152,7 +161,7 @@ extension World {
         let dx = px - c.pos.x
         if abs(dx) > 3 {
             c.facing = dx > 0 ? 1 : -1
-            c.pos.x += c.facing * min(abs(dx), c.species.walkSpeed * 0.7 * dt)   // sneaky, slow
+            c.pos.x += c.facing * min(abs(dx), gait(c, toward: c.species.walkSpeed * 0.7, dt) * dt)   // sneaky, slow
             return
         }
         // At the edge, half off-screen: turn around and look back at the desktop.

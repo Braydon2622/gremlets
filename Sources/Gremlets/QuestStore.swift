@@ -23,7 +23,7 @@ final class QuestStore {
     ]
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: key), let s = try? JSONDecoder().decode([Step].self, from: d) {
+        if let s = UserDefaults.standard.savedList(Step.self, key) {
             steps = s
             lastProgress = UserDefaults.standard.object(forKey: key + ".progress") as? Date ?? Date()
         } else {

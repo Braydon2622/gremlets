@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-/// Seals small notes sent through a relay (the Back Office's feeds use it).
+/// Seals small notes sent through a relay (the iPhone link uses it).
 public enum NoteSeal {
     static let salt = Data("gremlets-terrarium-v1".utf8)
 

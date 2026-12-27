@@ -783,30 +783,39 @@ enum PropArt {
 
     // MARK: What it's growing (hover text)
 
-    static func describe(_ j: Job, dozing: Bool) -> String {
-        // Claude sessions: what Claude is up to, at a glance.
-        if j.kind == .claude {
-            var parts: [String] = [j.label ?? "Claude"]
-            if j.needsYou { parts.append("needs you") }
-            else if j.phase == .finished || j.phase == .leaving { parts.append("done ✓") }
-            else {
-                switch j.lastTool {
-                case .build?: parts.append("editing files")
-                case .look?: parts.append("reading")
-                case .run?: parts.append("running commands")
-                case .web?: parts.append("on the web")
-                case .spawn?: parts.append("sent out helpers")
-                case .plan?: parts.append("planning")
-                default: parts.append("thinking")
-                }
-            }
-            if j.blocks > 0 { parts.append("\(j.blocks) edit\(j.blocks == 1 ? "" : "s")") }
-            if j.helpers > 0 { parts.append("\(j.helpers) helper\(j.helpers == 1 ? "" : "s")") }
-            switch j.weather { case .storm: parts.append("stormy ⛈"); case .rain: parts.append("a failed command"); case .sunny: parts.append("tests passed ☀︎"); case .clear: break }
-            let mins = Int(j.workSeconds / 60)
-            if mins > 0 { parts.append("\(mins) min") }
-            return parts.joined(separator: " · ")
+    /// What it's up to, for its card: the project on the tab, what the AI's doing, and the numbers in small print.
+    static func words(_ j: Job, dozing: Bool) -> SpeechBubble.Words {
+        guard j.kind == .claude else { return .init(describe(j, dozing: dozing)) }
+        return .init(status(j), name: j.label ?? "Claude", note: numbers(j))
+    }
+
+    static func status(_ j: Job) -> String {
+        if j.needsYou { return "Waiting for your answer" }
+        if j.phase == .finished || j.phase == .leaving { return "All done" }
+        if j.weather == .storm || j.weather == .rain { return "Fixing something that failed" }
+        switch j.lastTool {
+        case .build?: return "Editing files"
+        case .look?: return ["Read", "NotebookRead"].contains(j.lastToolName) ? "Reading" : "Searching the project"
+        case .run?: return "Running a command"
+        case .web?: return "Looking on the web"
+        case .spawn?: return "Working with helpers"
+        case .plan?: return "Making a plan"
+        default: return "Thinking"
         }
+    }
+
+    static func numbers(_ j: Job) -> String? {
+        var parts: [String] = []
+        if j.blocks > 0 { parts.append("\(j.blocks) edit\(j.blocks == 1 ? "" : "s")") }
+        if j.helpers > 0 { parts.append("\(j.helpers) helper\(j.helpers == 1 ? "" : "s")") }
+        if j.weather == .sunny { parts.append("tests passed") }
+        let mins = Int(j.workSeconds / 60)
+        if mins > 0 { parts.append("\(mins) min") }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    static func describe(_ j: Job, dozing: Bool) -> String {
+        if j.isTreetop { return dozing ? "Zzz… best branch for a nap" : "Playing in the tree" }
         if dozing { return "Zzz… the garden waits for you" }
         let g = j.garden
         if j.phase == .finished || j.phase == .leaving {
@@ -850,15 +859,18 @@ final class SeedBook {
     private var days: [String: Int] = [:]
 
     init() {
-        counts = UserDefaults.standard.dictionary(forKey: key) as? [String: Int] ?? [:]
-        days = UserDefaults.standard.dictionary(forKey: dayKey) as? [String: Int] ?? [:]
+        counts = SeedBook.numbers(key)
+        days = SeedBook.numbers(dayKey)
     }
+
+    /// Saved counts; an entry that isn't a number costs only itself.
+    private static func numbers(_ key: String) -> [String: Int] { (UserDefaults.standard.dictionary(forKey: key) ?? [:]).compactMapValues { $0 as? Int } }
 
     var found: Int { PlantKind.allCases.filter { (counts[$0.rawValue] ?? 0) > 0 }.count }
     func count(_ k: PlantKind) -> Int { counts[k.rawValue] ?? 0 }
     var today: Int { days[BondStore.dayKey()] ?? 0 }
 
-    private(set) var goldens: [String: Int] = UserDefaults.standard.dictionary(forKey: "seedbook.golden.v1") as? [String: Int] ?? [:]
+    private(set) var goldens: [String: Int] = SeedBook.numbers("seedbook.golden.v1")
     func goldenCount(_ k: PlantKind) -> Int { goldens[k.rawValue] ?? 0 }
 
     /// Records a bloom. Returns true the first time this kind is ever grown.

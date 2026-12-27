@@ -15,8 +15,6 @@ final class SpectacleRenderer {
     private var liftLayer: CALayer?
     private var carryLayers: [Int: (layer: CALayer, what: String)] = [:]
     private var nextMowPuff: [Int: CFTimeInterval] = [:]
-    private var nextChimneyPuff: CFTimeInterval = 0
-    private var nextNestPuff: CFTimeInterval = 0
     private var swingLayer: CAShapeLayer?
     private var cornerBranchLayers: [CALayer] = []
     private var cornerStumpLayers: [CALayer] = []
@@ -35,6 +33,8 @@ final class SpectacleRenderer {
     private var notchLayers: (house: CALayer, hammock: CALayer, ropes: CAShapeLayer, key: String)?
     private var snapUntil: [Int: CFTimeInterval] = [:]
     private var squashUntil: [Int: CFTimeInterval] = [:]
+    /// Plants along the AIs' text boxes: their picture, age, and when they were last brushed past.
+    var meadowLayers: [String: (layer: CALayer, stage: Int, brushed: Double)] = [:]
     private var houses: [Int: (layer: CALayer, ground: CALayer, key: String)] = [:]
     private var bridgeLayers: [Int: (layer: CALayer, blocks: Int)] = [:]
     private var stairLayers: [Int: (layer: CALayer, key: Int)] = [:]
@@ -48,12 +48,21 @@ final class SpectacleRenderer {
     private var flagLayers: [Int: CALayer] = [:]
     private var stackLayers: [Int: (layer: CALayer, n: Int)] = [:]
     private var signLayers: [Int: (layer: CALayer, sign: HeldSign)] = [:]
+    var allMoss: [CALayer] { mossLayers.values.map(\.layer) }
+    var treeLayers: [CALayer] { plants.values.flatMap { [$0.layer, $0.glow].compactMap { $0 } } }
+    private static let mossBehind: CGFloat = -0.2
     private var mossLayers: [String: (layer: CALayer, key: String)] = [:]
+    /// Stretches of moss just watered or tended: a shade lighter for a while, with a new shoot, so it shows at once.
+    private struct Fresh { var window: Int, offset: Double, from: CFTimeInterval, id: Int, popped = false }
+    private var fresh: [Fresh] = [], nextFresh = 0
+    private var freshLights: [String: (layer: CALayer, key: String)] = [:]
+    static let freshFor = 20.0, freshHalf = 30.0
     private var planLayers: [Int: (layer: CALayer, key: String)] = [:]
     private var packLayers: [Int: (layer: CALayer, level: Int)] = [:]
     private var lastMoss: CFTimeInterval = 0
     private var windowPrev: [Int: Vec2] = [:]
     private var windowSway: [Int: Double] = [:]
+    private var mossWindows: [Int: Rect] = [:]
     private var nextShed: [Int: CFTimeInterval] = [:]
     private var snowLayers: [String: (layer: CALayer, key: String)] = [:]
     private var snowmanLayers: [Int: (layer: CALayer, key: String)] = [:]
@@ -75,20 +84,20 @@ final class SpectacleRenderer {
 
     private var screens: [OverlayController.ScreenRef] { overlay.screenRefs }
 
-    private func local(_ p: Vec2) -> (Int, CGPoint)? {
+    func local(_ p: Vec2) -> (Int, CGPoint)? {
         guard !screens.isEmpty else { return nil }
         let si = overlay.screenIndexFor(p)
         let o = screens[si].frame.origin
         return (si, CGPoint(x: p.x - o.x, y: p.y - o.y))
     }
 
-    private func attach(_ l: CALayer, _ si: Int) {
+    func attach(_ l: CALayer, _ si: Int) {
         guard si < screens.count else { return }
         if l.superlayer !== screens[si].root { l.removeFromSuperlayer(); screens[si].root.addSublayer(l) }
         l.contentsScale = screens[si].scale
     }
 
-    private func pixelLayer() -> CALayer {
+    func pixelLayer() -> CALayer {
         let l = CALayer()
         l.magnificationFilter = .nearest
         l.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull(), "transform": NSNull(), "opacity": NSNull(), "hidden": NSNull()]
@@ -98,6 +107,11 @@ final class SpectacleRenderer {
     func rebuild() {
         for p in plants.values { p.layer.removeFromSuperlayer(); p.glow?.removeFromSuperlayer() }
         plants.removeAll()
+        // Whatever sways, twinkles or pulses for ever is made again too: it's only set going when it's made.
+        for l in flagLayers.values { l.removeFromSuperlayer() }; flagLayers.removeAll()
+        for l in shards.values { l.removeFromSuperlayer() }; shards.removeAll()
+        for e in moodLayers.values { e.layer.removeFromSuperlayer() }; moodLayers.removeAll()
+        if let e = doorLayer { e.glow.removeFromSuperlayer(); e.line.removeFromSuperlayer(); doorLayer = nil }
     }
 
     // MARK: Frame
@@ -105,14 +119,12 @@ final class SpectacleRenderer {
     private var gliders: [Int: CALayer] = [:]
     private var spirits: [(layer: CALayer, home: CGPoint, si: Int, born: CFTimeInterval, phase: Double)] = []
     private var nextSpirit = 0.0
-    private var nextGust = CACurrentMediaTime() + Double.random(in: 120...240)
     private var pot: CALayer?
 
     func render() {
         renderGrove()
         renderGliders(); renderKite()
         renderSpirits()
-        renderWind()
         renderCampfire()
         renderFerry()
         renderMerchant()
@@ -124,6 +136,7 @@ final class SpectacleRenderer {
         renderFireflies()
         renderMoods()
         renderHeldProps()
+        renderMeadows()
         renderSeedlings()
         renderGarden2()
         renderSeason()
@@ -175,7 +188,7 @@ final class SpectacleRenderer {
                 sway.duration = 2.6 + Double(i) * 0.37
                 sway.autoreverses = true; sway.repeatCount = .infinity
                 sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                if ![.skyvine, .wishwillow].contains(p.kind) { l.add(sway, forKey: "sway") }
+                if ![.skyvine, .wishwillow].contains(p.kind) { l.play(sway, forKey: "sway") }
                 popIn(l)
                 return PlantLayer(layer: l, glow: nil, key: "", si: -1, size: .zero)
             }()
@@ -197,7 +210,7 @@ final class SpectacleRenderer {
                         let pulse = CABasicAnimation(keyPath: "opacity")
                         pulse.fromValue = 0.7; pulse.toValue = 1; pulse.duration = 1.8
                         pulse.autoreverses = true; pulse.repeatCount = .infinity
-                        g.add(pulse, forKey: "pulse")
+                        g.play(pulse, forKey: "pulse")
                         attach(g, si)
                         return g
                     }()
@@ -330,21 +343,21 @@ final class SpectacleRenderer {
         g.isRemovedOnCompletion = false; g.fillMode = .forwards
         CATransaction.begin()
         CATransaction.setCompletionBlock { t.removeFromSuperlayer() }
-        t.add(g, forKey: "float")
+        t.play(g, forKey: "float")
         CATransaction.commit()
     }
 
-    private func boing(_ l: CALayer, amount: Double) {
+    func boing(_ l: CALayer, amount: Double) {
         let a = CAKeyframeAnimation(keyPath: "transform.scale.y")
         a.values = [1, 1 - amount, 1 + amount * 0.6, 1 - amount * 0.25, 1]
         a.duration = 0.45
-        l.add(a, forKey: "boing")
+        l.play(a, forKey: "boing")
     }
 
-    private func popIn(_ l: CALayer) {
+    func popIn(_ l: CALayer) {
         let a = CAKeyframeAnimation(keyPath: "transform.scale")
         a.values = [0.1, 1.15, 0.95, 1]; a.duration = 0.6
-        l.add(a, forKey: "pop")
+        l.play(a, forKey: "pop")
     }
 
     // MARK: Storybook touches
@@ -384,12 +397,12 @@ final class SpectacleRenderer {
     private func renderGliders() {
         var alive = Set<Int>()
         for c in world.creatures where c.gliding {
-            guard let (si, pt) = local(c.pos + Vec2(0, c.size.y + 4)) else { continue }
+            guard let (si, pt) = local(c.pos + Vec2(0, Double(LeafRides.handY(c)))) else { continue }
             alive.insert(c.id)
-            let l = gliders[c.id] ?? { let l = pixelLayer(); l.contents = StoryArt.gliderLeaf; l.bounds = CGRect(x: 0, y: 0, width: 48, height: 21); l.zPosition = 25; popIn(l); return l }()
+            let l = gliders[c.id] ?? { let l = LeafRides.helicopter(species: c.species, contentsScale: NSScreen.main?.backingScaleFactor ?? 2); l.zPosition = -0.001; popIn(l); return l }()   // (the stem comes up from behind its head)
             attach(l, si)
             l.position = CGPoint(x: pt.x.rounded(), y: pt.y.rounded())
-            l.transform = CATransform3DMakeRotation(CGFloat(sin(CACurrentMediaTime() * 3 + Double(c.id)) * 0.12), 0, 0, 1)
+            LeafRides.spin(l, id: c.id)
             gliders[c.id] = l
         }
         for (id, l) in gliders where !alive.contains(id) { l.removeFromSuperlayer(); gliders[id] = nil }
@@ -430,48 +443,6 @@ final class SpectacleRenderer {
             if age < life && !(shy && age > 2) { keep.append(s) } else { s.layer.removeFromSuperlayer() }
         }
         spirits = keep
-    }
-
-    /// Every few minutes a gentle gust of wind sweeps along the bottom of the screen.
-    private func renderWind() {
-        let now = CACurrentMediaTime()
-        guard now >= nextGust, let floor = world.groveFloor, let (si, _) = local(Vec2(floor.minX + 10, floor.minY + 10)) else { return }
-        nextGust = now + (world.weather?.windy == true ? Double.random(in: 50...110) : Double.random(in: 180...420))
-        let dir: Double = Bool.random() ? 1 : -1
-        world.gust(direction: dir)
-        let size = screens[si].frame.size
-        let images = world.month >= 9 && world.month <= 11 ? [Effects.leaf, Effects.leaf2] : [Effects.leaf, Effects.petal, Effects.leaf2]
-        for i in 0..<22 {
-            let l = CALayer()
-            l.contents = images[i % images.count]
-            l.magnificationFilter = .nearest
-            l.bounds = CGRect(x: 0, y: 0, width: 15, height: 15)
-            l.zPosition = 24
-            attach(l, si)
-            let y = CGFloat.random(in: 20...260) + (floor.minY - screens[si].frame.minY)
-            let x0: CGFloat = dir > 0 ? -30 : size.width + 30, x1: CGFloat = dir > 0 ? size.width + 30 : -30
-            let move = CAKeyframeAnimation(keyPath: "position")
-            move.values = (0...6).map { k in
-                let t = CGFloat(k) / 6
-                let wob: CGFloat = CGFloat(sin(Double(t) * 9.0 + Double(i)) * 26.0)
-                return NSValue(point: CGPoint(x: x0 + (x1 - x0) * t, y: y + wob))
-            }
-            let spin = CABasicAnimation(keyPath: "transform.rotation.z"); spin.toValue = Double.random(in: 4...9) * dir
-            let g = CAAnimationGroup(); g.animations = [move, spin]
-            g.duration = Double.random(in: 3.2...4.6)
-            g.beginTime = CACurrentMediaTime() + Double(i) * 0.09
-            g.fillMode = .both; g.isRemovedOnCompletion = false
-            CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-            l.add(g, forKey: "gust")
-            CATransaction.commit()
-        }
-        // The plants lean into it.
-        for (_, p) in plants {
-            let lean = CAKeyframeAnimation(keyPath: "transform.rotation.z")
-            lean.values = [0, -0.12 * dir, -0.05 * dir, -0.1 * dir, 0]
-            lean.duration = 3
-            p.layer.add(lean, forKey: "lean")
-        }
     }
 
     /// A pot bubbling by the lanternbloom while Gremlets sit around the campfire.
@@ -727,7 +698,7 @@ final class SpectacleRenderer {
             g.beginTime = CACurrentMediaTime() + Double(i) * 0.6
             g.fillMode = .both; g.isRemovedOnCompletion = false
             CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-            l.add(g, forKey: "rise")
+            l.play(g, forKey: "rise")
             CATransaction.commit()
         }
     }
@@ -843,7 +814,7 @@ final class SpectacleRenderer {
                     let g = CAAnimationGroup(); g.animations = [fly, spin]; g.duration = 0.34
                     g.timingFunction = CAMediaTimingFunction(name: .easeOut)
                     l.position = head
-                    l.add(g, forKey: "fly")
+                    l.play(g, forKey: "fly")
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.34) { l.removeFromSuperlayer() }
                     overlay.burst([Effects.dust], si: si, at: pt, count: 2, dx: -8...8, dy: -4...8, duration: 0.3)
                 } else {
@@ -946,7 +917,7 @@ final class SpectacleRenderer {
             }()
             if e.sign != s { let img = SignArt.image(s); e.layer.contents = img; e.sign = s }
             attach(e.layer, si)
-            e.layer.position = CGPoint(x: pt.x.rounded(), y: (pt.y + sin(CACurrentMediaTime() * 3 + Double(c.id)) * 2).rounded())
+            e.layer.position = CGPoint(x: pt.x.rounded(), y: (pt.y + Motion.wave(CACurrentMediaTime() * 3 + Double(c.id)) * 2).rounded())
             signLayers[c.id] = e
         }
         for (id, e) in signLayers where !holders.contains(id) { fade(e.layer, to: 0, remove: true); signLayers[id] = nil }
@@ -972,7 +943,7 @@ final class SpectacleRenderer {
                 }
                 e.key = key
             }
-            let bob = ch.carriedBy == nil ? 0 : sin(now * 5) * 2
+            let bob = ch.carriedBy == nil ? 0 : Motion.wave(now * 5) * 2
             e.layer.position = CGPoint(x: pt.x.rounded(), y: (pt.y + bob).rounded())
             chestLayers[ch.id] = e
         }
@@ -988,7 +959,7 @@ final class SpectacleRenderer {
                 l.contents = img; l.bounds = CGRect(x: 0, y: 0, width: img.width * 3, height: img.height * 3)
                 let wave = CABasicAnimation(keyPath: "transform.rotation.z")
                 wave.fromValue = -0.05; wave.toValue = 0.05; wave.duration = 0.9; wave.autoreverses = true; wave.repeatCount = .infinity
-                l.add(wave, forKey: "wave")
+                l.play(wave, forKey: "wave")
                 popIn(l)
                 return l
             }()
@@ -1087,6 +1058,12 @@ final class SpectacleRenderer {
         }
     }
 
+    /// Water falling from the spout of the can a Gremlet is holding onto the ground at `pt` (it brings its own can, so
+    /// none is drawn here), once it has tipped it.
+    private func pour(_ si: Int, _ pt: CGPoint) {
+        overlay.burst([Effects.rain], si: si, at: CGPoint(x: pt.x, y: pt.y + 16), count: 8, dx: -5...5, dy: -16 ... -8, duration: 0.45, delay: 0.35, stagger: 0.17)
+    }
+
     func handle(_ events: [MossEvent]) {
         for e in events {
             switch e {
@@ -1096,10 +1073,7 @@ final class SpectacleRenderer {
                 }
                 overlay.showBubble(["A little moss here…", "Grow, little tuft!", "Planting!"].randomElement()!, on: by, seconds: 1.8)
             case .tended(let id, let by):
-                if let p = world.mossPatches.first(where: { $0.id == id }), let b = world.bed(p.windowID), let (si, pt) = local(Vec2(b.minX + p.offset, b.y + 30)) {
-                    overlay.burst([PropArt.wateringCan], si: si, at: CGPoint(x: pt.x + 10, y: pt.y + 10), count: 1, dx: 0...0, dy: 0...4, duration: 1.4)
-                    overlay.burst([Effects.rain], si: si, at: pt, count: 8, dx: -14...14, dy: -30 ... -10, duration: 0.6, stagger: 0.1)
-                }
+                if let p = world.mossPatches.first(where: { $0.id == id }), let b = world.bed(p.windowID), let (si, pt) = local(Vec2(b.minX + p.offset, b.y)) { pour(si, pt); freshen(p.windowID, p.offset) }
                 _ = by
             case .padBuilt(let id, let by):
                 if let p = world.mossPads.first(where: { $0.id == id }), let v = world.mossVines.first(where: { $0.key == p.vine }), let (si, pt) = local(Vec2(v.x, v.bottom + p.height)) {
@@ -1110,13 +1084,8 @@ final class SpectacleRenderer {
                 if let (si, pt) = local(p) { overlay.burst([Effects.leaf, Effects.dust], si: si, at: pt, count: 6, dx: -20...20, dy: -60 ... -10, duration: 0.8) }
             case .climbing:
                 break
-            case .treeTended(let p, let by):
-                if let (si, pt) = local(p + Vec2(0, 28)) {
-                    overlay.burst([PropArt.wateringCan], si: si, at: CGPoint(x: pt.x + 10, y: pt.y + 8), count: 1, dx: 0...0, dy: 0...4, duration: 1.4)
-                    overlay.burst([Effects.rain, Effects.sparkle], si: si, at: pt, count: 8, dx: -18...18, dy: -30 ... -6, duration: 0.7, stagger: 0.08)
-                    overlay.burst([Effects.leaf], si: si, at: pt, count: 2, dx: -20...20, dy: -60 ... -20, duration: 1.0)
-                }
-                if Int.random(in: 0..<3) == 0 { overlay.showBubble(["Looking good, tree.", "A little water…", "Snip, there."].randomElement()!, on: by, seconds: 1.6) }
+            case .tree(let chore, let project, let by):
+                if project.isEmpty { BonsaiRenderer.sayUp(chore, by, overlay) } else { overlay.bonsaiFX.play(chore, project: project, by: by) }
             case .pruned(let p, let by):
                 // Snip! A clump of moss tumbles off the end.
                 if let (si, pt) = local(p) {
@@ -1129,11 +1098,10 @@ final class SpectacleRenderer {
                 }
                 if Int.random(in: 0..<2) == 0 { overlay.showBubble(["Wheee!", "Weee!"].randomElement()!, on: by, seconds: 1.2) }
             case .watered(let p, let by):
-                // The watering can comes out; a little shower; the moss perks up.
-                if let (si, pt) = local(p + Vec2(0, 30)) {
-                    overlay.burst([PropArt.wateringCan], si: si, at: CGPoint(x: pt.x + 10, y: pt.y + 10), count: 1, dx: 0...0, dy: 0...4, duration: 1.4)
-                    overlay.burst([Effects.rain], si: si, at: pt, count: 8, dx: -14...14, dy: -30 ... -10, duration: 0.6, stagger: 0.1)
-                }
+                // A little shower from the can in its hand; the moss perks up.
+                if let (si, pt) = local(p) { pour(si, pt) }
+                if let top = world.topEdges.first(where: { abs($0.y - p.y) < 3 && $0.supports(x: p.x) }), let b = world.bed(top.ownerID) { freshen(top.ownerID, p.x - b.minX) }
+                else if let i = world.screens.firstIndex(where: { p.x >= $0.minX && p.x < $0.maxX && abs($0.minY - p.y) < 3 }) { freshen(-1 - i, p.x - world.screens[i].minX) }
                 if world.mossThirsty || Int.random(in: 0..<4) == 0 { overlay.showBubble(["There you go.", "Drink up, moss!", "So thirsty…"].randomElement()!, on: by, seconds: 1.6) }
             case .trimmed(let p, let by):
                 // Snip snip: clippings tumble off the edge.
@@ -1151,9 +1119,7 @@ final class SpectacleRenderer {
             case .sprouted(let p):
                 if let (si, pt) = local(p) { overlay.burst([Effects.leaf, Effects.sparkle], si: si, at: pt, count: 3, dx: -10...10, dy: 4...18, duration: 0.6) }
             case .watered(let p, _):
-                if let (si, pt) = local(p + Vec2(0, 26)) {
-                    overlay.burst([Effects.rain], si: si, at: pt, count: 6, dx: -8...8, dy: -26 ... -8, duration: 0.6, stagger: 0.1)
-                }
+                if let (si, pt) = local(p) { pour(si, pt) }
             case .picked(let kind, let p, let by):
                 if let (si, pt) = local(p) { overlay.burst([Effects.leaf, Effects.sparkle], si: si, at: pt, count: 4, dx: -14...14, dy: 4...24, duration: 0.7) }
                 if Int.random(in: 0..<2) == 0 {
@@ -1315,7 +1281,7 @@ final class SpectacleRenderer {
             line.lineWidth = 3; line.lineDashPattern = [8, 6]; line.fillColor = nil; line.zPosition = -5.9
             let p = CGMutablePath(); p.move(to: CGPoint(x: 0, y: 20)); p.addLine(to: CGPoint(x: 0, y: 150)); line.path = p
             let dash = CABasicAnimation(keyPath: "lineDashPhase"); dash.fromValue = 0; dash.toValue = -14; dash.duration = 0.5; dash.repeatCount = .infinity
-            line.add(dash, forKey: "dash")
+            line.play(dash, forKey: "dash")
             return (glow, line, d)
         }()
         attach(e.glow, si); attach(e.line, si)
@@ -1357,7 +1323,7 @@ final class SpectacleRenderer {
             l.lineDashPattern = [1, 9]; l.zPosition = 25
             l.actions = ["path": NSNull(), "opacity": NSNull()]
             let flow = CABasicAnimation(keyPath: "lineDashPhase"); flow.fromValue = 0; flow.toValue = -10; flow.duration = 0.6; flow.repeatCount = .infinity
-            l.add(flow, forKey: "flow")
+            l.play(flow, forKey: "flow")
             return l
         }()
         l.strokeColor = NSColor(red: 1, green: 0.93, blue: 0.6, alpha: 0.95).cgColor
@@ -1384,8 +1350,11 @@ final class SpectacleRenderer {
     /// and vines climb the screen's side edges; from 90, the carpets meet in the middle and flower; from 150, moss
     /// fringes the bottom of the menu bar and the floor; at 300 everything is covered.
     private func renderMoss() {
-        // Every frame, so moss stays glued to a window being dragged (images are only redrawn when they change).
+        // Every frame while anything moves, so moss stays glued to a window being dragged (images are only redrawn when
+        // they change); ten times a second when it's all standing still.
         let now = CACurrentMediaTime()
+        if now - lastMoss < 0.1, fresh.isEmpty, mossWindows == world.windows, windowSway.values.allSatisfy({ abs($0) < 0.002 }) { return }
+        mossWindows = world.windows
         let dt = min(0.1, max(0.001, now - lastMoss))
         lastMoss = now
         let m = world.mossMinutes
@@ -1404,12 +1373,12 @@ final class SpectacleRenderer {
         var alive = Set<String>()
         let night = world.isNight
         let winter = [12, 1, 2].contains(world.month)
-        func place(_ key: String, _ si: Int, at p: CGPoint, anchor: CGPoint, flip: Bool = false, rotate: Double = 0, imageKey: String, make: () -> CGImage) {
+        func place(_ key: String, _ si: Int, at p: CGPoint, anchor: CGPoint, flip: Bool = false, rotate: Double = 0, z: CGFloat = 1.3, lip: Int? = nil, imageKey: String, make: () -> CGImage) {
             alive.insert(key)
             var e = mossLayers[key] ?? {
-                let l = pixelLayer(); l.zPosition = 1.3
+                let l = pixelLayer(); l.zPosition = lip == nil ? z : Self.mossBehind
                 let grow = CABasicAnimation(keyPath: "opacity"); grow.fromValue = 0; grow.toValue = 1; grow.duration = 1.2
-                l.add(grow, forKey: "grow")
+                l.play(grow, forKey: "grow")
                 return (l, "")
             }()
             attach(e.layer, si)
@@ -1425,6 +1394,42 @@ final class SpectacleRenderer {
             e.layer.setAffineTransform(t)
             e.layer.position = CGPoint(x: p.x.rounded(), y: p.y.rounded())
             mossLayers[key] = e
+            // What they walk on grows behind them, so it never hides a face; just its bottom rows (`lip`) are drawn
+            // again in front, over their feet.
+            guard let lip else { return }
+            let front = key + "~"
+            alive.insert(front)
+            var f = mossLayers[front] ?? {
+                let l = pixelLayer(); l.zPosition = 1.3
+                let grow = CABasicAnimation(keyPath: "opacity"); grow.fromValue = 0; grow.toValue = 1; grow.duration = 1.2
+                l.play(grow, forKey: "grow")
+                return (l, "")
+            }()
+            attach(f.layer, si)
+            if f.key != imageKey {
+                let b = e.layer.bounds, rows = min(b.height, Double(lip) * artScale)
+                f.layer.contents = e.layer.contents
+                f.layer.contentsRect = CGRect(x: 0, y: 0, width: 1, height: rows / max(1, b.height))
+                f.layer.bounds = CGRect(x: 0, y: 0, width: b.width, height: rows)
+                f.key = imageKey
+            }
+            f.layer.anchorPoint = .zero
+            f.layer.setAffineTransform(t)
+            f.layer.position = e.layer.position
+            mossLayers[front] = f
+        }
+        // Desktop widgets have big rounded corners: what grows there follows the curve.
+        let round = WindowTracker.widgetCorner
+        func drop(_ id: Int, _ x: Double) -> Double {
+            guard world.widgetIDs.contains(id), let w = world.windows[id] else { return 0 }
+            return MossArt.cornerDrop(min(x - w.minX, w.maxX - x), round)
+        }
+        // Widgets sit in rows: just a low trim of moss where there's another right above, so it doesn't grow over it.
+        func tucked(_ id: Int, _ lo: Double, _ hi: Double, _ y: Double) -> Bool {
+            world.widgetIDs.contains(id) && world.widgetIDs.contains { o in
+                guard o != id, let w = world.windows[o] else { return false }
+                return w.minY >= y - 1 && w.minY < y + 45 && w.minX < hi && w.maxX > lo
+            }
         }
         if m >= 10 {
             // Window tops: carpets creeping in from both ends.
@@ -1442,26 +1447,34 @@ final class SpectacleRenderer {
                     let ex = d.x > 0 ? pt.x : pt.x + s.width - 20
                     overlay.burst([Effects.leaf, Effects.leaf2], si: si, at: CGPoint(x: ex, y: pt.y), count: 2, dx: -20...20, dy: -60 ... -20, duration: 0.9)
                 }
-                let px = max(4, Int(half / artScale / 4) * 4)
-                let dq = Int(density * 5)
+                // (Rounded up once the two halves are due to meet, or they'd leave a gap in the middle.)
+                let px = max(4, Int((half / artScale / 4).rounded(reach >= 1 ? .up : .down)) * 4)
+                let low = tucked(s.ownerID, s.minX, s.maxX, s.y), density = low ? min(density, 0.1) : density
+                let dq = Int(density * 5) + (low ? 100 : 0)
                 for (end, x, flip) in [("l", s.minX, false), ("r", s.maxX, true)] {
                     guard let (si, pt) = local(Vec2(x, s.y)) else { continue }
                     let seed = UInt64(abs(s.ownerID) &* 31 &+ (end == "l" ? 1 : 2))
-                    place("w\(s.ownerID)-\(seg)-\(end)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0), flip: flip,
-                          imageKey: "\(px)-\(dq)-\(night)-\(world.mossThirsty)-\(winter)") { MossArt.carpet(lengthPx: px, density: density, seed: seed, night: night, dry: world.mossThirsty, snow: winter) }
+                    // (Only at the widget's own corner, not where another window cuts its top short.)
+                    let corner = world.widgetIDs.contains(s.ownerID) && world.windows[s.ownerID].map { abs((flip ? $0.maxX : $0.minX) - x) < 1 } == true ? round / artScale : 0
+                    let below = corner > 0 ? Double(MossArt.cornerRows(corner)) : 0
+                    place("w\(s.ownerID)-\(seg)-\(end)", si, at: CGPoint(x: pt.x, y: pt.y - (3 + below) * artScale), anchor: CGPoint(x: 0, y: 0), flip: flip, lip: 5 + Int(below),
+                          imageKey: "\(px)-\(dq)-\(night)-\(world.mossThirsty)-\(winter)-\(corner > 0)") { MossArt.carpet(lengthPx: px, density: density, seed: seed, night: night, dry: world.mossThirsty, snow: winter, corner: corner) }
                 }
             }
         }
         // Vines (the engine's, so what you see is what they climb): window strands hang down, edge vines climb up.
         for v in world.mossVines {
-            let lpx = max(6, Int(v.length / artScale / 4) * 4)
+            var lpx = max(6, Int(v.length / artScale / 4) * 4)
             switch v.anchor {
-            case .windowSide:
-                guard let (si, pt) = local(Vec2(v.x, v.top)) else { continue }
+            case .windowSide(let wid, _):
+                // (From where a widget's side starts, under its rounded corner.)
+                let under = world.widgetIDs.contains(wid) ? round * 0.7 : 0
+                lpx = max(4, lpx - Int(under / artScale))
+                guard let (si, pt) = local(Vec2(v.x, v.top - under)) else { continue }
                 let seed = UInt64(v.key.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF })
                 let swing: Double = { if case .windowSide(let wid, _) = v.anchor { return windowSway[wid] ?? 0 }; return 0 }()
-                place("s\(v.key)", si, at: CGPoint(x: pt.x, y: pt.y + 4), anchor: CGPoint(x: 0.5, y: 1), rotate: swing,
-                      imageKey: "\(lpx)-\(m >= 90)") { MossArt.strand(lengthPx: lpx, seed: seed, bloom: m >= 90) }
+                place("s\(v.key)", si, at: CGPoint(x: pt.x, y: pt.y + 4), anchor: CGPoint(x: 0.5, y: 1), rotate: swing, z: Self.mossBehind,   // (it hangs past the houses: never over a face)
+                      imageKey: "\(lpx)-\(m >= 90)-\(under > 0)") { MossArt.strand(lengthPx: lpx, seed: seed, bloom: m >= 90, cap: under == 0) }
             case .screenEdge(let i, let side):
                 guard let (si, pt) = local(Vec2(v.x - side * 6, v.bottom)) else { continue }
                 place("v\(v.key)", si, at: pt, anchor: CGPoint(x: 0, y: 0.5), rotate: Double.pi / 2,
@@ -1472,7 +1485,7 @@ final class SpectacleRenderer {
         for b in world.mossBridges {
             guard let (si, pt) = local(Vec2(b.minX, b.y)) else { continue }
             let px = max(8, Int((b.maxX - b.minX) / artScale))
-            place("br\(b.key)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0),
+            place("br\(b.key)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0), lip: 5,
                   imageKey: "\(px)-\(night)") { MossArt.bridge(lengthPx: px, seed: UInt64(b.key.unicodeScalars.reduce(7) { ($0 &* 31 &+ Int($1.value)) & 0xFFFF }), night: night) }
         }
         // Platforms woven into the edge vines.
@@ -1485,19 +1498,22 @@ final class SpectacleRenderer {
         // Tufts the Gremlets planted along window tops.
         for p in world.mossPatches {
             guard let b = world.bed(p.windowID), let top = world.bedSurface(p.windowID, at: b.minX + p.offset) else { continue }
-            let x0 = (b.minX + p.offset - p.width / 2).clamped(top.minX, top.maxX - 10)
-            let px = max(6, Int(min(p.width, top.maxX - x0) / artScale / 3) * 3)
+            // On a widget it keeps to the flat part of the top.
+            let inset = world.widgetIDs.contains(p.windowID) ? round * 0.6 : 0
+            let x0 = (b.minX + p.offset - p.width / 2).clamped(top.minX + inset, max(top.minX + inset, top.maxX - 10 - inset))
+            let px = max(6, Int(min(p.width, top.maxX - inset - x0) / artScale / 3) * 3)
+            let low = tucked(p.windowID, x0, x0 + Double(px) * artScale, top.y)
             guard let (si, pt) = local(Vec2(x0, top.y)) else { continue }
             let dq = Int(p.size * 4)
-            place("p\(p.id)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0),
-                  imageKey: "\(px)-\(dq)-\(night)-\(world.mossThirsty)-\(winter)-\(world.testMood > 0.3)") { MossArt.carpet(lengthPx: px, density: min(1, 0.3 + p.size * 0.7 + max(0, world.testMood) * 0.3), seed: UInt64(p.id &* 977), night: night, dry: world.mossThirsty, snow: winter) }
+            place("p\(p.id)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0), lip: 5,
+                  imageKey: "\(px)-\(dq)-\(night)-\(world.mossThirsty)-\(winter)-\(world.testMood > 0.3)-\(low)") { MossArt.carpet(lengthPx: px, density: low ? 0.1 : min(1, 0.3 + p.size * 0.7 + max(0, world.testMood) * 0.3), seed: UInt64(p.id &* 977), night: night, dry: world.mossThirsty, snow: winter) }
         }
         // Little things growing in the moss: daisies, mushrooms, berries, dandelions.
         for sp in world.sprouts {
             guard let b = world.bed(sp.windowID), let top = world.bedSurface(sp.windowID, at: b.minX + sp.offset),
                   let (si, pt) = local(Vec2(b.minX + sp.offset, top.y)) else { continue }
-            place("s\(sp.id)", si, at: CGPoint(x: pt.x.rounded(), y: pt.y - 1 * artScale), anchor: CGPoint(x: 0.5, y: 0),
-                  rotate: (windowSway[sp.windowID] ?? 0) * 0.5, imageKey: "\(sp.stage)-\(night)-\(sp.tint ?? 0)") { SproutArt.image(sp.kind, stage: sp.stage, night: night, tint: sp.tint) }
+            place("s\(sp.id)", si, at: CGPoint(x: pt.x.rounded(), y: pt.y - 1 * artScale - drop(sp.windowID, b.minX + sp.offset)), anchor: CGPoint(x: 0.5, y: 0),
+                  rotate: (windowSway[sp.windowID] ?? 0) * 0.5, z: Self.mossBehind + 0.01, imageKey: "\(sp.stage)-\(night)-\(sp.tint ?? 0)") { SproutArt.image(sp.kind, stage: sp.stage, night: night, tint: sp.tint) }
         }
         // Screens: moss along the bottom of the screen (just above the Dock), creeping in from both corners as the
         // moss grows.
@@ -1507,12 +1523,94 @@ final class SpectacleRenderer {
                 let fpx = max(8, Int((span.hi - span.lo) / artScale / 4) * 4)
                 let density = ((m - 15) / 200).clamped(0.35, 1)
                 if let (si, pt) = local(Vec2(k == 0 ? span.lo : span.hi - Double(fpx) * artScale, scr.minY)) {
-                    place("floor\(i)-\(k)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0),
-                          imageKey: "\(fpx)-\(Int(density * 4))-\(night)-\(world.mossThirsty)-\(winter)") { MossArt.carpet(lengthPx: fpx, density: density, seed: UInt64(i * 2 + k + 60), night: night, dry: world.mossThirsty, snow: winter) }
+                    place("floor\(i)-\(k)", si, at: CGPoint(x: pt.x, y: pt.y - 3 * artScale), anchor: CGPoint(x: 0, y: 0), lip: 5,
+                          imageKey: "\(fpx)-\(Int(density * 4))-\(night)-\(world.mossThirsty)-\(winter)") { MossArt.carpet(lengthPx: fpx, density: density, seed: UInt64(i * 2 + k + 60), night: night, dry: world.mossThirsty, snow: winter, taperLeft: k == 1, taperRight: k == 0) }
                 }
             }
         }
+        // What's just been watered: a new shoot, and the moss round it a shade lighter.
+        fresh.removeAll { now - $0.from > Self.freshFor || world.bed($0.window) == nil }
+        for (i, f) in fresh.enumerated() where now >= f.from {
+            guard let b = world.bed(f.window), let top = world.bedSurface(f.window, at: b.minX + f.offset), let (si, pt) = local(Vec2(b.minX + f.offset, top.y)) else { continue }
+            place("f\(f.id)", si, at: CGPoint(x: pt.x, y: pt.y - 1 * artScale - drop(f.window, b.minX + f.offset)), anchor: CGPoint(x: 0.5, y: 0), z: Self.mossBehind + 0.01, imageKey: "shoot") { Self.shoot }
+            if !f.popped, let l = mossLayers["f\(f.id)"]?.layer {
+                fresh[i].popped = true
+                let pop = CAKeyframeAnimation(keyPath: "transform.scale"); pop.values = [0.1, 1.2, 1]; pop.keyTimes = [0, 0.65, 1]; pop.duration = 0.3
+                l.play(pop, forKey: "shoot")
+            }
+        }
+        lightFresh(now)
         for (k, e) in mossLayers where !alive.contains(k) { fade(e.layer, to: 0, remove: true); mossLayers[k] = nil }
+    }
+
+    private static let shoot = Effects.pixels([
+        ".kk...kk.",
+        "kllk.kllk",
+        "kgllklgmk",
+        ".kggdgmk.",
+        "..kkdkk..",
+        "...kdk...",
+        "...kdk...",
+        "...kdk...",
+        "...kdk...",
+        "...kdk...",
+        "...kdk...",
+    ], ["k": 0x2F6B2C, "g": 0x7FCB45, "m": 0x5FAE3A, "l": 0xC4EE70, "d": 0x6DB83F])
+
+    private func freshen(_ window: Int, _ offset: Double) {
+        let now = CACurrentMediaTime() + 0.6   // as the water lands
+        if let i = fresh.firstIndex(where: { $0.window == window && abs($0.offset - offset) < Self.freshHalf }) {
+            if now - fresh[i].from > 1 { fresh[i].from = now - 1.1 }   // (still fresh: it stays so for longer)
+            return
+        }
+        nextFresh += 1
+        fresh.append(Fresh(window: window, offset: offset, from: now, id: nextFresh))
+        if fresh.count > 6 { fresh.removeFirst() }
+    }
+
+    /// A little lighter picture of just that stretch, laid over the carpets and tufts there. Made once, when it's
+    /// watered (and again only if the moss itself changes), so the big moss pictures are never redrawn for it.
+    private func lightFresh(_ now: CFTimeInterval) {
+        var used = Set<String>()
+        for f in fresh where now >= f.from {
+            guard let b = world.bed(f.window), let top = world.bedSurface(f.window, at: b.minX + f.offset), let (_, pt) = local(Vec2(b.minX + f.offset, top.y)) else { continue }
+            let glow = Float(min(1, (now - f.from) / 0.5, (Self.freshFor - (now - f.from)) / 4))
+            for (k, e) in mossLayers where k.hasPrefix(f.window >= 0 ? "w\(f.window)-" : "floor\(-1 - f.window)-") || k.hasPrefix("p") && !k.hasPrefix("pad") {
+                let r = e.layer.frame, flip = e.layer.affineTransform().a < 0
+                guard r.minX < pt.x + Self.freshHalf, r.maxX > pt.x - Self.freshHalf, abs(r.minY - pt.y) < 40, let whole = e.layer.contents else { continue }
+                let img = whole as! CGImage, w = Int(2 * Self.freshHalf / artScale)
+                let mid = Int((flip ? r.maxX - pt.x : pt.x - r.minX) / artScale), x = mid - w / 2
+                let rows = Int((e.layer.bounds.height / artScale).rounded())
+                let name = "\(f.id) \(k)", key = "\(e.key) \(x) \(rows)"
+                used.insert(name)
+                var g = freshLights[name] ?? { let l = pixelLayer(); l.anchorPoint = .zero; return (l, "") }()
+                if g.key != key {
+                    guard let light = Self.lighter(img, x: x, width: w, rows: rows) else { continue }
+                    g.layer.contents = light
+                    g.layer.bounds = CGRect(x: 0, y: 0, width: Double(w) * artScale, height: Double(rows) * artScale)
+                    g.layer.position = CGPoint(x: Double(x) * artScale, y: 0)
+                    g.key = key
+                }
+                if g.layer.superlayer !== e.layer { e.layer.addSublayer(g.layer) }
+                if g.layer.opacity != glow { g.layer.opacity = glow }
+                freshLights[name] = g
+            }
+        }
+        for (k, g) in freshLights where !used.contains(k) { g.layer.removeFromSuperlayer(); freshLights[k] = nil }
+    }
+
+    /// The bottom `rows` of `width` columns of a moss picture as one light green, see-through towards the ends.
+    private static func lighter(_ img: CGImage, x: Int, width: Int, rows: Int) -> CGImage? {
+        guard width > 0, rows > 0, let ctx = CGContext(data: nil, width: width, height: rows, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .none
+        ctx.draw(img, in: CGRect(x: -x, y: 0, width: img.width, height: img.height))
+        ctx.setBlendMode(.sourceIn)
+        for c in 0..<width {
+            let edge = Double(min(c, width - 1 - c)) / Double(width) * 4
+            ctx.setFillColor(CGColor(red: 0.66, green: 0.96, blue: 0.40, alpha: edge > 1 ? 0.42 : edge > 0.5 ? 0.28 : 0.14))
+            ctx.fill(CGRect(x: c, y: 0, width: 1, height: rows))
+        }
+        return ctx.makeImage()
     }
 
     private func renderRopes() {
@@ -1592,7 +1690,7 @@ final class SpectacleRenderer {
                 l.shadowColor = NSColor.yellow.cgColor; l.shadowRadius = 6; l.shadowOpacity = 0.9; l.shadowOffset = .zero
                 let tw = CABasicAnimation(keyPath: "transform.scale")
                 tw.fromValue = 0.8; tw.toValue = 1.25; tw.duration = 0.5; tw.autoreverses = true; tw.repeatCount = .infinity
-                l.add(tw, forKey: "twinkle")
+                l.play(tw, forKey: "twinkle")
                 shards[sh.id] = l
                 return l
             }()
@@ -1676,7 +1774,7 @@ final class SpectacleRenderer {
         let g = CAAnimationGroup(); g.animations = [move, fade]; g.duration = Double.random(in: 0.6...1.0)
         g.isRemovedOnCompletion = false; g.fillMode = .forwards
         CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-        l.add(g, forKey: "meteor")
+        l.play(g, forKey: "meteor")
         CATransaction.commit()
     }
 
@@ -1715,7 +1813,7 @@ final class SpectacleRenderer {
         DispatchQueue.main.asyncAfter(deadline: .now() + 9) { e.removeFromSuperlayer() }
     }
 
-    private func fade(_ l: CALayer, to: Float, remove: Bool) {
+    func fade(_ l: CALayer, to: Float, remove: Bool) {
         CATransaction.begin()
         CATransaction.setDisableActions(false)
         CATransaction.setAnimationDuration(0.6)
@@ -1724,7 +1822,47 @@ final class SpectacleRenderer {
         CATransaction.commit()
     }
 
+    /// The hanging houses, and the branches and platforms at the sides: all faint while your mouse is near.
+    var seeThroughThings: [SeeThrough.Thing] {
+        var out: [SeeThrough.Thing] = []
+        if let n = notchLayers { out.append(.init(id: "houseHome", body: [n.house, n.hammock], with: [n.ropes] + [swingLayer].compactMap { $0 })) }
+        for (id, e) in topStructureLayers { out.append(.init(id: "house\(id)", body: [e.art], with: [e.ropes])) }
+        for (p, e) in podLayers { out.append(.init(id: "house-\(p)", body: [e.pod, e.branch], with: [e.rope])) }
+        for (i, l) in cornerBranchLayers.enumerated() { out.append(.init(id: "corner\(i)", body: [l])) }
+        for (i, l) in cornerStumpLayers.enumerated() { out.append(.init(id: "stump\(i)", body: [l])) }
+        for (k, e) in mossLayers where k.hasPrefix("pad") { out.append(.init(id: k, body: [e.layer])) }
+        return out
+    }
+
     // MARK: Hit testing (for click-through)
+
+    /// The hanging houses on screen right now, and what they hang by.
+    var houseLayers: [CALayer] {
+        var out: [CALayer] = notchLayers.map { [$0.house, $0.ropes] } ?? []
+        for e in topStructureLayers.values where e.art is HouseLayer { out += [e.art, e.ropes] }
+        return out
+    }
+    /// The hanging house under a point (its picture in global points), if any.
+    func hangingHouse(at p: CGPoint) -> CGRect? {
+        for l in houseLayers {
+            guard let h = l as? HouseLayer, !h.isHidden, let root = h.superlayer, let s = overlay.screenFrame(root: root) else { continue }
+            let f = h.frame.offsetBy(dx: s.minX, dy: s.minY)
+            if f.contains(p), h.covers(CGPoint(x: p.x - f.minX, y: p.y - f.minY)) { return f }
+        }
+        return nil
+    }
+    func nodHouse(at r: CGRect) {
+        for case let h as HouseLayer in houseLayers {
+            guard let root = h.superlayer, let s = overlay.screenFrame(root: root), h.frame.offsetBy(dx: s.minX, dy: s.minY) == r else { continue }
+            let a = CAKeyframeAnimation(keyPath: "transform.translation.y"); a.values = [0, -4, 2, -1, 0]; a.duration = 0.4
+            h.play(a, forKey: "nod")
+        }
+    }
+    /// While Gremlets is off: just the houses, where they belong, with their lights out.
+    func housesOnly() {
+        renderNotch(); renderTopStructures()
+        for case let h as HouseLayer in houseLayers { h.lightsOut() }
+    }
 
     /// The village house under a point, if any.
     func house(at p: Vec2) -> Int? {
@@ -1860,10 +1998,10 @@ extension SpectacleRenderer {
             let g = CAAnimationGroup(); g.animations = [grow, fade]; g.duration = 0.32
             g.fillMode = .both; g.isRemovedOnCompletion = false
             CATransaction.begin(); CATransaction.setCompletionBlock { sp.removeFromSuperlayer() }
-            sp.add(g, forKey: "splash")
+            sp.play(g, forKey: "splash")
             CATransaction.commit()
         }
-        streak.add(fall, forKey: "fall")
+        streak.play(fall, forKey: "fall")
         CATransaction.commit()
     }
 
@@ -1884,7 +2022,7 @@ extension SpectacleRenderer {
         g.fillMode = .both; g.isRemovedOnCompletion = false
         d.position = CGPoint(x: pt.x, y: pt.y - 2)
         CATransaction.begin(); CATransaction.setCompletionBlock { d.removeFromSuperlayer() }
-        d.add(g, forKey: "drip")
+        d.play(g, forKey: "drip")
         CATransaction.commit()
     }
 
@@ -1908,7 +2046,7 @@ extension SpectacleRenderer {
         let g = CAAnimationGroup(); g.animations = [fall, fade]; g.duration = Double.random(in: 2.8...4.2)
         g.fillMode = .both; g.isRemovedOnCompletion = false
         CATransaction.begin(); CATransaction.setCompletionBlock { f.removeFromSuperlayer() }
-        f.add(g, forKey: "flake")
+        f.play(g, forKey: "flake")
         CATransaction.commit()
     }
 
@@ -1930,7 +2068,7 @@ extension SpectacleRenderer {
                 var e = snowLayers[key] ?? {
                     let l = pixelLayer(); l.zPosition = 1.35; l.anchorPoint = .zero
                     let grow = CABasicAnimation(keyPath: "opacity"); grow.fromValue = 0; grow.toValue = 1; grow.duration = 1.5
-                    l.add(grow, forKey: "grow")
+                    l.play(grow, forKey: "grow")
                     return (l, "")
                 }()
                 attach(e.layer, si)
@@ -2008,66 +2146,80 @@ extension SpectacleRenderer {
             swingLayer?.removeFromSuperlayer(); swingLayer = nil
             return
         }
-        let lit = world.houseLightsOn
+        let lit = world.houseLightsOn, still = world.compact || Motion.reduced, t = CACurrentMediaTime()
         swingLayer.map { attach($0, si) }
         var l = notchLayers ?? {
-            let house = pixelLayer(); house.anchorPoint = .zero; house.zPosition = 1.15
+            let house = HouseLayer(); house.zPosition = -0.02   // whoever's on the porch stands in front
             let hammock = pixelLayer(); hammock.anchorPoint = CGPoint(x: 0.5, y: 0); hammock.zPosition = 1.15
-            let ropes = CAShapeLayer(); ropes.strokeColor = NSColor(red: 0.54, green: 0.42, blue: 0.29, alpha: 0.95).cgColor
-            ropes.lineWidth = 1.5; ropes.fillColor = nil; ropes.zPosition = 1.14
-            ropes.actions = ["path": NSNull()]
+            // Two-strand rope: a dark line with a lighter twist along it.
+            let ropes = CAShapeLayer(); ropes.strokeColor = NSColor(red: 0.42, green: 0.30, blue: 0.19, alpha: 1).cgColor
+            ropes.lineWidth = 2.5; ropes.fillColor = nil; ropes.zPosition = -0.015
+            let twist = CAShapeLayer(); twist.strokeColor = NSColor(red: 0.76, green: 0.61, blue: 0.40, alpha: 1).cgColor
+            twist.lineWidth = 1.5; twist.fillColor = nil; twist.lineDashPattern = [3, 2]
+            ropes.addSublayer(twist)
             popIn(house); popIn(hammock)
             return (house, hammock, ropes, "")
         }()
         for layer in [l.house, l.hammock, l.ropes] as [CALayer] { attach(layer, si) }
+        let house = l.house as! HouseLayer
         let stage = world.houseStage
-        let key = "\(lit)-\(Int(n.minX))-\(Int(n.maxX))-\(world.month)-\(world.mailWaiting)-\(world.isNight)-\(stage)-\(world.houseDaisies)"
+        let key = "\(Int(n.minX))-\(Int(n.maxX))-\(world.month)-\(world.mailWaiting)-\(world.isNight)-\(stage)-\(world.houseDaisies)"
         if l.key != key {
-            let img = NotchArt.house(lit: lit, month: world.month, mail: world.mailWaiting, stage: stage, daisies: world.houseDaisies)
-            l.house.contents = img
-            l.house.bounds = CGRect(x: 0, y: 0, width: img.width * 3, height: img.height * 3)
+            house.show(HangingHouseArt.picture(month: world.month, mail: world.mailWaiting, stage: stage, daisies: world.houseDaisies))
             let hm = NotchArt.hammock(widthPx: Int((n.hammock.maxX - n.hammock.minX) / 3), lights: world.isNight)
             l.hammock.contents = hm
             l.hammock.bounds = CGRect(x: 0, y: 0, width: hm.width * 3, height: hm.height * 3)
             l.key = key
         }
-        // Nudged by the pointer: it swings on its ropes for a moment.
-        let nudge = world.homeNudgeAge
-        let swayX: CGFloat = nudge < 3 ? CGFloat(4 * exp(-1.4 * nudge) * sin(nudge * 8)) : 0
-        l.house.position = CGPoint(x: (base.x + swayX).rounded(), y: base.y.rounded() - 3)
+        notchLayers = l
+        func standing(_ y: Double, _ x0: Double, _ x1: Double) -> Bool {
+            world.creatures.contains { $0.homeUntil == nil && $0.isGrounded && abs($0.pos.y - y) < 2 && $0.pos.x >= x0 && $0.pos.x <= x1 }
+        }
+        // Nudged by the pointer: it swings on its ropes, and what hangs from it follows.
+        let age = still ? HouseMotion.nudgeLasts : world.homeNudgeAge
+        let looked = house.tick(t, nudge: age, lit: lit, night: world.isNight, smoking: lit || !world.insideHangingHome.isEmpty,
+                                occupied: standing(n.porch.y, n.porch.minX, n.porch.maxX), still: still)
+        // (Between looks it holds still, unless the notch or the screen moved.)
+        let spot: [CGFloat] = [base.x, base.y, n.hammock.minX, n.hammock.maxX, n.menuBottom]
+        guard looked || house.place != spot || swingLayer == nil else { return }
+        house.place = spot
+        // Sideways only, by whole screen pixels: the porch stays exactly as high as the Gremlets standing on it.
+        let px = max(1, screens[si].scale)
+        let swayX = still ? 0 : (CGFloat(HouseMotion.sway(t, nudge: age, steady: house.steady)) * px).rounded() / px
         let o = screens[si].frame.origin
         let hx = (n.hammock.minX + n.hammock.maxX) / 2 - o.x, hy = n.hammock.y - o.y
-        l.hammock.position = CGPoint(x: hx.rounded(), y: (hy - 8).rounded())
-        // Ropes up to the bottom of the menu bar: two for the house, two for the hammock.
+        let sx0 = n.swing.minX - o.x, sx1 = n.swing.maxX - o.x, porchY = base.y - 3, seatY = n.swing.y - o.y
+        // The plank swing under the porch trails the house (and hangs quieter with somebody sitting on it).
+        let calmSeat: Double = standing(n.swing.y, n.swing.minX, n.swing.maxX) ? 0.25 : 1
+        let seat = still ? 0 : (CGFloat(HouseMotion.swing(t, nudge: age, lag: 0.7) * calmSeat) * (porchY - seatY) * px).rounded() / px
         let top = n.menuBottom - o.y + 2
+        // The net only covers whoever's lying in it; anyone just walking by is in front of it.
+        let net: CGFloat = standing(n.hammock.y, n.hammock.minX, n.hammock.maxX) ? 1.15 : -0.012
+        if l.hammock.zPosition != net { l.hammock.zPosition = net }
+        // Nothing moved since last time: nothing to draw.
+        let drawn: [CGFloat] = [base.x, base.y, swayX, seat, hx, hy, top, sx0, seatY]
+        guard house.ropeKey != drawn || swingLayer == nil else { return }
+        house.ropeKey = drawn
+        l.house.position = CGPoint(x: base.x.rounded() + swayX, y: base.y.rounded() - 3)
+        l.hammock.position = CGPoint(x: hx.rounded(), y: (hy - 8).rounded())
+        // Ropes up to the bottom of the menu bar: two from the ends of the eaves, two for the hammock.
         let path = CGMutablePath()
-        let roofY = base.y - 3 + l.house.bounds.height - 3
-        for x in [base.x + 6, base.x + 40] { path.move(to: CGPoint(x: x + swayX, y: roofY)); path.addLine(to: CGPoint(x: x, y: top)) }
-        for x in [n.hammock.minX - o.x + 1, n.hammock.maxX - o.x - 1] { path.move(to: CGPoint(x: x, y: hy - 2)); path.addLine(to: CGPoint(x: x + (x < hx ? -6 : 6), y: top)) }
-        // The swing under the porch, swaying.
+        let eavesY = base.y - 3 + 12 * 3
+        for (x, lean) in [(base.x + 2, 2), (base.x + 46, -2)] as [(CGFloat, CGFloat)] { path.move(to: CGPoint(x: x + swayX, y: eavesY)); path.addLine(to: CGPoint(x: x + lean, y: top)) }
+        for x in [n.hammock.minX - o.x + 1, n.hammock.maxX - o.x - 1] { path.move(to: CGPoint(x: x, y: hy + 6)); path.addLine(to: CGPoint(x: x + (x < hx ? -6 : 6), y: top)) }
+        l.ropes.path = path
+        (l.ropes.sublayers?.first as? CAShapeLayer)?.path = path
         let sw = swingLayer ?? {
-            let s = CAShapeLayer(); s.strokeColor = NSColor(red: 0.54, green: 0.42, blue: 0.29, alpha: 1).cgColor
-            s.lineWidth = 1.5; s.fillColor = NSColor(red: 0.79, green: 0.55, blue: 0.29, alpha: 1).cgColor; s.zPosition = 1.14
-            s.actions = ["path": NSNull()]
+            let s = CAShapeLayer(); s.strokeColor = NSColor(red: 0.42, green: 0.30, blue: 0.19, alpha: 1).cgColor
+            s.lineWidth = 1.5; s.fillColor = NSColor(red: 0.76, green: 0.54, blue: 0.32, alpha: 1).cgColor; s.zPosition = 1.14
             attach(s, si); popIn(s)
             return s
         }()
         swingLayer = sw
-        let sway = sin(CACurrentMediaTime() * 1.6) * 3 + swayX * 1.6
-        let porchY = base.y - 3, seatY = n.swing.y - o.y
-        let sx0 = n.swing.minX - o.x, sx1 = n.swing.maxX - o.x
         let swingPath = CGMutablePath()
-        swingPath.move(to: CGPoint(x: sx0 + 2, y: porchY)); swingPath.addLine(to: CGPoint(x: sx0 + 2 + sway, y: seatY))
-        swingPath.move(to: CGPoint(x: sx1 - 2, y: porchY)); swingPath.addLine(to: CGPoint(x: sx1 - 2 + sway, y: seatY))
-        swingPath.addRect(CGRect(x: sx0 + sway, y: seatY - 3, width: sx1 - sx0, height: 3))
+        for x in [sx0 + 3, sx1 - 3] { swingPath.move(to: CGPoint(x: x + swayX, y: porchY)); swingPath.addLine(to: CGPoint(x: x + seat, y: seatY)) }
+        swingPath.addRect(CGRect(x: sx0 + seat, y: seatY - 4, width: sx1 - sx0, height: 4))
         sw.path = swingPath
-        l.ropes.path = path
-        notchLayers = l
-        // Someone's inside: smoke curls from the chimney (and z's drift from the window at night).
-        if !world.insideHangingHome.isEmpty, CACurrentMediaTime() >= nextChimneyPuff {
-            nextChimneyPuff = CACurrentMediaTime() + 1.4
-            overlay.burst([Effects.dust], si: si, at: CGPoint(x: base.x + swayX + 36, y: base.y - 3 + 17 * 3 + 4), count: 1, dx: -4...8, dy: 26...40, duration: 2.2)
-        }
     }
 }
 
@@ -2081,7 +2233,7 @@ extension SpectacleRenderer {
         }
         let c = liftLayer ?? {
             let c = pixelLayer(); c.anchorPoint = CGPoint(x: 0, y: 1); c.zPosition = 1.05
-            c.contents = SkyArt.liftCloud
+            c.contents = SkyArt.liftLeaf
             c.bounds = CGRect(x: 0, y: 0, width: CursorLift.width, height: 15)
             popIn(c)
             return c
@@ -2125,18 +2277,20 @@ extension SpectacleRenderer {
             guard let (si, pt) = local(Vec2(s.minX, s.y)) else { continue }
             alive.insert(s.ownerID)
             var e = topStructureLayers[s.ownerID] ?? {
-                let art = pixelLayer(); art.anchorPoint = .zero; art.zPosition = 1.16
+                let art = kind == .leafSwing ? pixelLayer() : HouseLayer(); art.anchorPoint = .zero; art.zPosition = kind == .leafSwing ? 1.16 : -0.02
                 let ropes = CAShapeLayer(); ropes.strokeColor = NSColor(red: 0.33, green: 0.58, blue: 0.27, alpha: 1).cgColor
-                ropes.lineWidth = 2; ropes.fillColor = nil; ropes.zPosition = 1.15; ropes.actions = ["path": NSNull()]
+                ropes.lineWidth = 2; ropes.fillColor = ropes.strokeColor; ropes.zPosition = -0.015; ropes.actions = ["path": NSNull()]
                 popIn(art)
                 return (art, ropes, "")
             }()
             attach(e.art, si); attach(e.ropes, si)
             let stage = world.houseStage
-            let key = kind == .nestHut ? "nest\(lit)\(stage)" : kind == .gardenShed ? "shed\(lit)" : "leaf"
-            if e.key != key {
-                let img = kind == .nestHut ? TopStructureArt.nestHut(lit: lit, stage: stage)
-                    : kind == .gardenShed ? TopStructureArt.gardenShed(lit: lit) : TopStructureArt.leafSwing
+            let key = kind == .nestHut ? "nest\(stage)" : kind == .gardenShed ? "shed" : "leaf"
+            if e.key != key, let hut = e.art as? HouseLayer {
+                hut.show(kind == .gardenShed ? GardenShedArt.picture : NestHutArt.picture(stage: stage))
+                e.key = key
+            } else if e.key != key {
+                let img = TopStructureArt.leafSwing
                 e.art.contents = img
                 e.art.bounds = CGRect(x: 0, y: 0, width: Double(img.width) * artScale, height: Double(img.height) * artScale)
                 e.key = key
@@ -2145,31 +2299,54 @@ extension SpectacleRenderer {
             let own = world.screens.first { s.minX >= $0.minX - 1 && s.minX < $0.maxX }
             let top = CGFloat(own?.maxY ?? s.y + 200) - screens[si].frame.origin.y + 2
             let path = CGMutablePath()
-            // Nudged by the pointer: a little swing on the vines.
-            let age = kind == .nestHut ? world.homeNudgeAge : kind == .gardenShed ? 99 : world.leafNudgeAge
+            // Nudged by the pointer: a little swing on the vines. (Only while the hut is home: EcoRenderer.nestSway moves
+            // what sits on it by this same sum, and the two have to agree.)
+            let age = kind == .nestHut ? (world.notchHomeShowing ? 99 : world.homeNudgeAge) : kind == .gardenShed ? 99 : world.leafNudgeAge
             let sw: CGFloat = age < 3.5 ? CGFloat((kind == .nestHut ? 4 : 7) * exp(-1.2 * age) * sin(age * 7)) : 0
             switch kind {
             case .nestHut:
-                // The porch starts at the hut's left edge; the hut hangs from two vines tied to its roof.
+                // The porch starts at the hut's left edge; the hut hangs from two vines tied round its cap. It doesn't
+                // sway on its own (its props are drawn elsewhere, and would come loose): what's on it does.
                 let x0 = pt.x - 2 * k
-                e.art.position = CGPoint(x: (x0 + sw).rounded(), y: (pt.y - 2 * k).rounded())
-                let roofY = pt.y - 2 * k + 24 * k
-                for dx in [CGFloat(5), 17] { path.move(to: CGPoint(x: x0 + sw + dx * k, y: roofY)); path.addLine(to: CGPoint(x: x0 + dx * k + (dx < 10 ? -4 : 4), y: top)) }
-                // And a vine down to the porch's far end.
-                path.move(to: CGPoint(x: x0 + sw + 35 * k, y: pt.y + 6 * k)); path.addLine(to: CGPoint(x: x0 + 35 * k + 6, y: top))
-                // Someone's napping inside: smoke from the chimney.
-                if !world.insideNest.isEmpty, CACurrentMediaTime() >= nextNestPuff {
-                    nextNestPuff = CACurrentMediaTime() + 1.4
-                    overlay.burst([Effects.dust], si: si, at: CGPoint(x: x0 + sw + 17 * k, y: pt.y + 25 * k), count: 1, dx: -4...8, dy: 26...40, duration: 2.2)
+                let hut = e.art as! HouseLayer
+                _ = hut.tick(CACurrentMediaTime(), nudge: age, lit: lit, night: world.isNight, smoking: lit || !world.insideNest.isEmpty, occupied: false, still: Motion.reduced)
+                let at = CGPoint(x: (x0 + sw).rounded() - CGFloat(NestHutArt.padLeft) * k, y: (pt.y - 2 * k).rounded())
+                topStructureLayers[s.ownerID] = e
+                guard hut.ropeKey != [at.x, at.y, top] else { continue }
+                hut.ropeKey = [at.x, at.y, top]
+                hut.position = at
+                // The vines, with a leaf every so often; and one down to the lantern's post at the porch's far end.
+                for (dx, y, lean) in [(4, 16, -4), (13, 18, 3), (35, 6, 6)] as [(CGFloat, CGFloat, CGFloat)] {
+                    let a = CGPoint(x: x0 + sw + (dx + 0.5) * k, y: pt.y + y * k), b = CGPoint(x: x0 + (dx + 0.5) * k + lean, y: top)
+                    path.move(to: a); path.addLine(to: b)
+                    for (i, d) in stride(from: CGFloat(24), to: b.y - a.y - 4, by: 13).enumerated() {
+                        let x = a.x + (b.x - a.x) * d / (b.y - a.y)
+                        path.addEllipse(in: CGRect(x: i % 2 == 0 ? x + 1 : x - 5, y: a.y + d, width: 4, height: 2))
+                    }
                 }
             case .gardenShed:
                 // The porch starts at the surface's left edge; two vines to the roof's eaves, one to the porch's end.
-                let x0 = pt.x
-                e.art.position = CGPoint(x: x0.rounded(), y: (pt.y - 2 * k).rounded())
-                for dx in [CGFloat(3), 14] { path.move(to: CGPoint(x: x0 + dx * k, y: pt.y - 2 * k + 16 * k)); path.addLine(to: CGPoint(x: x0 + dx * k + (dx < 10 ? -4 : 4), y: top)) }
-                path.move(to: CGPoint(x: x0 + 43 * k, y: pt.y + 1 * k)); path.addLine(to: CGPoint(x: x0 + 43 * k + 6, y: top))
+                // It never sways (what's on its porch is drawn elsewhere): only its lights and leaves change.
+                let shed = e.art as! HouseLayer
+                _ = shed.tick(CACurrentMediaTime(), nudge: age, lit: lit, night: world.isNight, smoking: false, occupied: false, still: Motion.reduced)
+                let at = CGPoint(x: pt.x.rounded(), y: (pt.y - 2 * k).rounded())
+                topStructureLayers[s.ownerID] = e
+                guard shed.ropeKey != [at.x, at.y, top] else { continue }
+                shed.ropeKey = [at.x, at.y, top]
+                shed.position = at
+                for (dx, y, lean) in [(3, 13, -4), (12, 13, 4), (43, 0, 6)] as [(CGFloat, CGFloat, CGFloat)] {
+                    let a = CGPoint(x: pt.x + (dx + 0.5) * k, y: pt.y + y * k), b = CGPoint(x: pt.x + (dx + 0.5) * k + lean, y: top)
+                    path.move(to: a); path.addLine(to: b)
+                    for (i, d) in stride(from: CGFloat(24), to: b.y - a.y - 4, by: 13).enumerated() {
+                        let x = a.x + (b.x - a.x) * d / (b.y - a.y)
+                        path.addEllipse(in: CGRect(x: i % 2 == 0 ? x + 1 : x - 5, y: a.y + d, width: 4, height: 2))
+                    }
+                }
             case .leafSwing:
                 let x0 = pt.x - 4
+                // The leaf's edge covers the feet of whoever's on it; anyone just passing is in front of it.
+                let on = world.creatures.contains { $0.isGrounded && abs($0.pos.y - s.y) < 2 && $0.pos.x >= s.minX && $0.pos.x <= s.maxX }
+                if (e.art.zPosition > 0) != on { e.art.zPosition = on ? 1.16 : -0.012 }
                 e.art.position = CGPoint(x: (x0 + sw).rounded(), y: (pt.y - 3 * k).rounded())
                 for dx in [CGFloat(2), 31] { path.move(to: CGPoint(x: x0 + sw + dx * k, y: pt.y + 3 * k)); path.addLine(to: CGPoint(x: x0 + dx * k + (dx < 10 ? 8 : -8), y: top)) }
             }
@@ -2186,7 +2363,7 @@ extension SpectacleRenderer {
             let l = cornerStumpLayers.removeLast()
             CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
             let a = CABasicAnimation(keyPath: "transform.scale.y"); a.toValue = 0.01; a.duration = 0.35
-            a.fillMode = .forwards; a.isRemovedOnCompletion = false; l.add(a, forKey: "out")
+            a.fillMode = .forwards; a.isRemovedOnCompletion = false; l.play(a, forKey: "out")
             CATransaction.commit()
         }
         for (i, s) in stumps.enumerated() {
@@ -2214,7 +2391,9 @@ extension SpectacleRenderer {
         var alive = Set<Int>()
         for c in world.creatures where c.homeUntil == nil {
             let crown = world.crowned.contains(c.id)
-            let held = world.heldProp(c)
+            var held = world.heldProp(c)
+            if held != "clover", world.isOnTextBox(c) { held = nil }   // up there it acts it out with its whole self
+            if held != nil, ["dig", "snip", "read", "search", "scope", "note", "sow"].contains(c.workingPose ?? "") { held = nil }   // it's already in its hands
             guard held != nil || crown, let what = held ?? (crown ? "crown" : nil) else { continue }
             // A crown sits on its head; a prop is held up in front.
             guard let (si, pt) = local(c.pos + (what == "crown" ? Vec2(0, c.species.headTop - 3) : Vec2(c.facing * c.size.x * 0.32, c.species.headTop * 0.62))) else { continue }
@@ -2242,7 +2421,7 @@ extension SpectacleRenderer {
         let t = CACurrentMediaTime()
         for c in world.creatures {
             guard let j = c.job, j.kind == .claude, j.phase == .working, j.helpers > 0, let wid = j.windowID,
-                  let top = world.surfaces.filter({ $0.ownerID == wid && $0.kind == .windowTop && $0.supports(x: c.pos.x) }).first else { continue }
+                  let top = world.textBoxPerch(for: c) ?? world.surfaces.filter({ $0.ownerID == wid && $0.kind == .windowTop && $0.supports(x: c.pos.x) }).first else { continue }
             for k in 0..<j.helpers {
                 let key = "\(c.id)-\(k)"
                 alive.insert(key)
@@ -2267,6 +2446,10 @@ extension SpectacleRenderer {
         }
         for (k, l) in seedlingLayers where !alive.contains(k) { fade(l, to: 0, remove: true); seedlingLayers[k] = nil }
     }
+
+    /// How much room the sign over a Gremlet's head takes up, so its speech bubble can go above it.
+    /// (The waiting lantern and the thought cloud take the same place.)
+    func signHeight(_ id: Int) -> Double? { summaryLayers[id].map { $0.board.bounds.height + 22 } ?? moodLayers[id].map { $0.layer.bounds.height + 2 } }
 
     /// Win flags in the moss, the rubber duck, the picnic blanket, a blanket left for you, the summary signs, and the
     /// moss getting windswept after a bad run of tests.
@@ -2300,7 +2483,7 @@ extension SpectacleRenderer {
         // The summary sign, held up over its head.
         var signs = Set<Int>()
         for c in world.creatures {
-            guard let text = world.summarySign(c), let (si, pt) = local(c.pos + Vec2(0, c.species.headTop + 8)) else { continue }
+            guard let text = world.summarySign(c), let (si, pt) = local(c.pos + Vec2(0, c.species.headTop + 24)) else { continue }
             signs.insert(c.id)
             var e = summaryLayers[c.id] ?? {
                 let board = CALayer()
@@ -2331,7 +2514,7 @@ extension SpectacleRenderer {
         }
         for (id, e) in summaryLayers where !signs.contains(id) { fade(e.board, to: 0, remove: true); summaryLayers[id] = nil }
 
-        // A bad run of tests: gusts blow leaves off the moss now and then until things pass again.
+        // A bad run of tests: a few leaves drop off the moss now and then until things pass again.
         let now = CACurrentMediaTime()
         if world.testMood < -0.3, now >= nextMossGust, !world.compact {
             nextMossGust = now + Double.random(in: 2...4)
@@ -2448,7 +2631,7 @@ extension SpectacleRenderer {
                     e.layer.shadowOpacity = 0.95; e.layer.shadowRadius = 10; e.layer.shadowOffset = .zero
                     let pulse = CABasicAnimation(keyPath: "shadowRadius"); pulse.fromValue = 6; pulse.toValue = 16
                     pulse.duration = 1.0; pulse.autoreverses = true; pulse.repeatCount = .infinity
-                    e.layer.add(pulse, forKey: "pulse")
+                    e.layer.play(pulse, forKey: "pulse")
                 } else {
                     e.layer.anchorPoint = CGPoint(x: 0.15, y: 0)
                     e.layer.bounds = CGRect(x: 0, y: 0, width: 17 * 2.0, height: 12 * 2.0)
@@ -2457,10 +2640,10 @@ extension SpectacleRenderer {
             }
             if mood == .thinking {
                 e.layer.contents = MoodArt.thought(dots: Int(t * 2.2) % 4)
-                e.layer.position = CGPoint(x: (pt.x + c.facing * 4).rounded(), y: (pt.y + 4 + sin(t * 1.6) * 1.5).rounded())
+                e.layer.position = CGPoint(x: (pt.x + c.facing * 4).rounded(), y: (pt.y + 4 + Motion.wave(t * 1.6) * 1.5).rounded())
             } else {
                 // Held up high in both hands, bobbing a little.
-                e.layer.position = CGPoint(x: pt.x.rounded(), y: (pt.y - 2 + abs(sin(t * 2.4)) * 3).rounded())
+                e.layer.position = CGPoint(x: pt.x.rounded(), y: (pt.y - 2 + abs(Motion.wave(t * 2.4)) * 3).rounded())
             }
             moodLayers[c.id] = e
         }
@@ -2488,7 +2671,7 @@ extension SpectacleRenderer {
             }()
             attach(l, si)
             l.position = CGPoint(x: pt.x.rounded(), y: pt.y.rounded())
-            let blink = max(0, sin(t * 1.7 + f.phase))
+            let blink = Motion.reduced ? 0.8 : max(0, sin(t * 1.7 + f.phase))
             l.opacity = Float(0.15 + 0.85 * blink * blink)
         }
         for (id, l) in fireflyLayers where !alive.contains(id) { fade(l, to: 0, remove: true); fireflyLayers[id] = nil }
@@ -2542,7 +2725,7 @@ extension SpectacleRenderer {
             e.branch.setAffineTransform(CGAffineTransform(scaleX: p.side < 0 ? -1 : 1, y: 1))
             e.branch.position = CGPoint(x: edge.x.rounded(), y: (edge.y - 1).rounded())
             // A gentle swing, and a bigger one when the window is dragged.
-            let angle = sin(now * 1.3 + Double(n)) * 0.05 + (windowSway[p.windowID] ?? 0) * 0.9
+            let angle = Motion.wave(now * 1.3 + Double(n)) * 0.05 + (windowSway[p.windowID] ?? 0) * 0.9
             let L = PodPlacement.ropeLength
             let top = CGPoint(x: tie.x + CGFloat(sin(angle) * L), y: tie.y - CGFloat(cos(angle) * L))
             e.pod.position = CGPoint(x: top.x.rounded(), y: top.y.rounded())
@@ -2571,7 +2754,8 @@ extension SpectacleRenderer {
         }
         var alive = Set<Int>()
         for c in world.creatures {
-            guard let what = c.carrying, c.homeUntil == nil, let (si, pt) = local(c.pos + Vec2(c.facing * 2, c.species.headTop - 2)) else { continue }
+            // (Watering: the can is in its hand, not over its head.)
+            guard let what = c.carrying, c.homeUntil == nil, !(what == "can" && c.workingPose == "water"), let (si, pt) = local(c.pos + Vec2(c.facing * 2, c.species.headTop - 2)) else { continue }
             alive.insert(c.id)
             var e = carryLayers[c.id] ?? { let l = pixelLayer(); l.anchorPoint = CGPoint(x: 0.5, y: 0); l.zPosition = 1.1; popIn(l); return (l, "") }()
             attach(e.layer, si)

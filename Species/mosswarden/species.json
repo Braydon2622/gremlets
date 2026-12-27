@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : false,
   "floats" : false,
+  "hands" : 17.399999999999999,
   "jumpPower" : 0.80000000000000004,
   "name" : "Mosswarden",
   "scale" : 3,

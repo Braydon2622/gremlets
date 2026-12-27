@@ -119,7 +119,9 @@ extension World {
     /// A Gremlet comes over to tell you something (the platform layer shows `text` in a speech bubble).
     /// Returns the speaker's id, or nil if no Gremlet is out.
     public func say() -> Int? {
-        guard let c = getAttention() else { return nil }
+        // (One that's busy on an AI's text box stays on the job if anyone else can.)
+        let free = creatures.filter { $0.isGrounded && $0.job?.kind != .claude }
+        guard let c = getAttention(from: free.isEmpty ? nil : free) else { return nil }
         emit(.alert(c.id))
         return c.id
     }
@@ -174,7 +176,6 @@ extension World {
         if c.homeUntil != nil || World.isHouseOwner(c.groundOwner) { return "the hanging house" }
         guard c.isGrounded, let o = c.groundOwner else { return nil }
         if World.isCornerSpot(o) { return "the corner branches" }
-        if World.isBonsaiOwner(o) { return "up in the bonsai" }
         if World.isMossPadOwner(o) || o <= World.mossBridgeOwnerBase && o > World.mossBridgeOwnerBase - 100 { return "the moss bridges" }
         guard let s = supportingSurface(for: c) else { return nil }
         switch s.kind {

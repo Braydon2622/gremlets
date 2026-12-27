@@ -1,0 +1,51 @@
+#!/bin/bash
+# Turns on the iPhone remote for Claude Code: approve permission prompts, answer Claude's questions, give it the next
+# task and stop a runaway session, all from the phone while you're away from the Mac (scripts/gremlet-phone-gate).
+#
+# Run it yourself: it changes Claude Code's own settings (~/.claude/settings.json), which a Claude session is not
+# allowed to do for you. It keeps a backup next to the file, and running it again changes nothing.
+# Undo: scripts/install-phone-remote --remove
+set -euo pipefail
+HERE="$(cd "$(dirname "$0")" && pwd)"
+mkdir -p "$HOME/.local/bin"
+chmod +x "$HERE/gremlet-phone-gate"
+ln -sf "$HERE/gremlet-phone-gate" "$HOME/.local/bin/gremlet-phone-gate"
+REMOVE="${1:-}" /usr/bin/python3 - <<'PY'
+import json, os, shutil, time
+p = os.path.expanduser("~/.claude/settings.json")
+d = json.load(open(p)) if os.path.exists(p) else {}
+if os.path.exists(p):
+    shutil.copy(p, p + ".before-phone-remote")
+hooks = d.setdefault("hooks", {})
+GATE = "~/.local/bin/gremlet-phone-gate"
+
+# Take out any earlier copy of ours first.
+for event in list(hooks):
+    groups = []
+    for g in hooks[event]:
+        g = dict(g)
+        g["hooks"] = [h for h in g.get("hooks", []) if "gremlet-phone-gate" not in h.get("command", "")]
+        if g["hooks"]:
+            groups.append(g)
+    if groups:
+        hooks[event] = groups
+    else:
+        del hooks[event]
+
+if os.environ.get("REMOVE") != "--remove":
+    def add(event, hook, matcher=None):
+        g = {"hooks": [hook]}
+        if matcher:
+            g["matcher"] = matcher
+        hooks.setdefault(event, []).append(g)
+    # A prompt can wait for the phone up to an hour, a stop (to take your reply or a queued task) up to 12 hours.
+    # Either goes straight back to the terminal the moment you use the Mac.
+    add("PermissionRequest", {"type": "command", "command": GATE, "timeout": 3600})
+    add("Stop", {"type": "command", "command": GATE, "timeout": 43200})
+    add("PreToolUse", {"type": "command", "command": GATE, "timeout": 3600}, matcher="AskUserQuestion")
+    add("PreToolUse", {"type": "command", "command": GATE + " halt", "timeout": 5}, matcher="*")
+    print("✓ iPhone remote on. Restart any Claude Code sessions that are open so they pick it up.")
+else:
+    print("✓ iPhone remote off.")
+json.dump(d, open(p, "w"), indent=2)
+PY

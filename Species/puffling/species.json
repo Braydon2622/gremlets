@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : true,
   "floats" : false,
+  "hands" : 17.699999999999999,
   "jumpPower" : 1,
   "name" : "Puffling",
   "scale" : 3,

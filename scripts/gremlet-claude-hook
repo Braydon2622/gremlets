@@ -42,7 +42,7 @@ q = {
     "project": os.path.basename((d.get("cwd") or "").rstrip("/")) or "Claude",
     "pid": sys.argv[1],
 }
-if event in ("start", "done") and d.get("transcript_path"):
+if event in ("start", "done", "tool") and d.get("transcript_path"):
     # Where this session keeps its conversation, so the phone can ask to read it (the Mac reads it, seals it, sends it).
     q["transcript"] = str(d.get("transcript_path"))[:500]
 if event == "start":

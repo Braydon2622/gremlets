@@ -14,9 +14,20 @@ struct Brain {
         let e = c.energy
         func add(_ name: String, _ w: Double, _ f: @escaping () -> Void) { if w > 0 { choices.append(Choice(name: name, weight: w, start: f)) } }
 
+        // In front of what you're typing: out of the way first.
+        if !World.isNotchOwner(c.groundOwner), let x = world.wayOutOfTyping(c) {
+            c.targetX = nil; c.facing = x > c.pos.x ? 1 : -1; c.edgeDecisionMade = false
+            c.set(.walk, duration: abs(x - c.pos.x) / max(20, c.species.walkSpeed) + 2)
+            return
+        }
+
         // You're typing fast: they keep quiet (sitting, or a slow tiptoe) until you pause.
         if world.hushed && !world.calm && c.job == nil && !World.isNotchOwner(c.groundOwner) {
             add("hushSit", 2.5) { c.idleVariant = world.rng.chance(0.5) ? "look" : "idle"; c.set(.idle, duration: world.rng.range(4, 8)) }
+            // The garden's still theirs to look after: the quiet chores, on tiptoe.
+            func quietly(_ name: String, _ w: Double, _ f: @escaping () -> Void) { if quietChores.contains(name) { add(name, w, f) } }
+            world.mossChoices(for: c, add: quietly)
+            world.sproutChoices(for: c, add: quietly)
             add("tiptoe", 0.6) { c.facing = world.rng.chance(0.5) ? 1 : -1; c.set(.walk, duration: world.rng.range(1, 2)) }
             pickAndStart(choices, world)
             return
@@ -35,7 +46,7 @@ struct Brain {
 
         // Sitting on a desktop icon: stay a while (it's tiny, so no wandering), look around, show off, then hop off.
         if world.iconUnder(c) != nil {
-            add("sit", 3.0) { c.idleVariant = world.rng.chance(0.5) ? "look" : "idle"; c.set(.idle, duration: world.rng.range(2.5, 5)) }
+            add("sit", 3.0) { c.idleVariant = world.restPose(c); c.set(.idle, duration: world.rng.range(2.5, 5)) }
             add("special", 0.4) { world.startSpecial(c) }
             add("dance", 0.25) { world.startDance(c, invite: false) }
             add("hopOff", 0.35) { world.launch(c, velocity: Vec2(c.facing * 120, 420)) }
@@ -44,19 +55,9 @@ struct Brain {
         }
 
         c.campfire = false
-        // Up in a bonsai: sit and look around, nap in the foliage after dark or when sleepy, or hop down.
-        if World.isBonsaiOwner(c.groundOwner) {
-            add("sitInTree", 2.0) { c.idleVariant = world.rng.chance(0.5) ? "look" : "idle"; c.set(.idle, duration: world.rng.range(3, 7)) }
-            if c.energy < 0.75 || world.isNight {
-                add("napInTree", 3.0) { c.set(.sleep, duration: world.rng.range(40, 120)); world.emit(.fellAsleep(c.id)) }
-            }
-            add("hopDown", 0.4) { world.launch(c, velocity: Vec2(c.facing * 140, 380)) }
-            pickAndStart(choices, world)
-            return
-        }
         // In the middle of a game with a friend: wait for our turn.
         if c.play != nil { c.set(.idle, duration: 0.4); return }
-        pickAndStart(reweighted(general(c, world), world), world)
+        if let did = pickAndStart(fresher(reweighted(general(c, world), world), c), world) { c.lately = Array(([did] + c.lately).prefix(3)) }
     }
 
     /// Everything a free Gremlet might do next, here and now (also what the right-click menu offers: see Ask.swift).
@@ -64,7 +65,6 @@ struct Brain {
         var choices: [Choice] = []
         let e = c.energy
         func add(_ name: String, _ w: Double, _ f: @escaping () -> Void) { if w > 0 { choices.append(Choice(name: name, weight: w, start: f)) } }
-        world.bonsaiChoices(for: c, add: add)
         world.groveChoices(for: c, add: add)
         world.playChoices(for: c, add: add)
         world.kiteChoices(for: c, add: add)
@@ -97,8 +97,8 @@ struct Brain {
 
         // --- Solo
         add("idle", 1.0) {
-            c.idleVariant = world.rng.chance(0.35) ? "look" : "idle"
-            c.set(.idle, duration: world.rng.range(1.2, 3.5))
+            c.idleVariant = world.restPose(c)
+            c.set(.idle, duration: c.idleVariant == "sit" ? world.rng.range(3, 7) : world.rng.range(1.2, 3.5))
         }
         add("walk", 1.3 * (0.4 + e)) {
             c.facing = world.rng.chance(0.5) ? 1 : -1
@@ -117,9 +117,6 @@ struct Brain {
         if let target = world.jumpTarget(for: c) {
             add("jumpUp", 1.1 * (0.3 + e)) { world.launch(c, velocity: target) }
         }
-        if let up = world.officeVisit(c) { add("officeRoof", 0.8 * (0.3 + e)) { world.launch(c, velocity: up) } }
-        world.officeRoofChoices(c) { name, w, f in add(name, w, f) }
-        world.officeFloatChoice(c) { name, w, f in add(name, w, f) }
         if c.species.flies {
             add("fly", 0.8 * (0.3 + e)) { world.startFlight(c) }
         }
@@ -180,12 +177,12 @@ struct Brain {
             }
             if !awake.isEmpty {
                 add("tag", 0.55 * e) {
-                    let f = awake[Int.random(in: 0..<awake.count, using: &world.rng)]
-                    if [.idle, .walk, .follow, .wave].contains(f.activity) { world.startTag(c, f) } else { world.startFollow(c, f) }
+                    let f = world.pickFriend(of: c, awake)
+                    if world.isFree(f), [.idle, .walk, .follow, .wave].contains(f.activity) { world.startTag(c, f) } else { world.startFollow(c, f) }
                 }
-                add("follow", 0.4) { world.startFollow(c, awake[Int.random(in: 0..<awake.count, using: &world.rng)]) }
+                add("follow", 0.4) { world.startFollow(c, world.pickFriend(of: c, awake)) }
             }
-            if c.energy < 0.75, let sleeper = friends.first(where: { $0.activity == .sleep }) {
+            if c.energy < 0.75, let sleeper = friends.filter({ $0.activity == .sleep }).max(by: { world.friendship(c, $0) < world.friendship(c, $1) }) {
                 add("napTogether", 1.6) { world.startNap(c, sleeper) }
             }
             // Stand on a friend's head (only on someone who isn't already carrying or riding).
@@ -202,11 +199,11 @@ struct Brain {
             _ = pick
         }
 
-        // The rhythm of the day follows Claude: garden while it works, wind down once it's quiet.
+        // Once Claude's quiet they get on with their own things; after dark they settle down.
         if world.claudeResting {
             if let s = world.supportingSurface(for: c), s.kind != .floor {
                 // Up on a platform already: settle in and watch the screen for a good while.
-                add("chill", 3.0) { c.idleVariant = world.rng.chance(0.6) ? "look" : "idle"; c.set(.idle, duration: world.rng.range(10, 28)) }
+                add("chill", world.isNight ? 2.0 : 0.5) { c.idleVariant = world.restPose(c); c.set(.idle, duration: world.isNight ? world.rng.range(8, 20) : world.rng.range(6, 12)) }
             }
         }
         world.pantryChoices(for: c, add: add)
@@ -220,22 +217,60 @@ struct Brain {
     }
 
     static let popUps: Set<String> = ["diveInLeaves", "blowPuff"]
-    static let gardening: Set<String> = ["plantMoss", "tendMoss", "tend", "buildPad", "climbVine", "trimMoss", "waterMoss", "waterGrass", "mowGrass", "trimGrass", "pruneMoss", "mowMoss", "tendTree", "plantFar"]
+    static let quietChores: Set<String> = ["plantMoss", "tendMoss", "waterMoss", "waterGrass", "waterSprout", "trimMoss", "trimGrass"]
+    static let gardening: Set<String> = ["plantMoss", "tendMoss", "tend", "buildPad", "climbVine", "trimMoss", "waterMoss", "waterGrass", "mowGrass", "trimGrass", "pruneMoss", "mowMoss", "waterTree", "pruneTree", "shakeTree", "plantFar",
+                                         "waterSprout", "tendPatch", "fetchWater"]
     static let lively: Set<String> = ["walk", "hop", "chase", "tag", "follow", "stairs", "rail", "grapple", "glide", "bridge", "boost",
                                       "treasure", "summit", "kite", "zip", "dance", "joinDance", "fly", "special", "icon", "peek",
                                       "hobby", "visit", "toss", "catch", "highFive", "stack", "greet", "board", "bounce"]
     static let errands: Set<String> = ["dockHop", "dockVisit", "meetCritter", "widgetMoss", "chaseFirefly", "plantFar", "visitFriend"]
     static let restful: Set<String> = ["idle", "sleep", "napTogether", "goHome", "sitInTree", "climbTree", "jumpUp", "soak", "campfire",
-                                       "chill", "napInTree", "drink", "notchNap"]
+                                       "chill", "drink", "notchNap"]
+
+    static let leaping: Set<String> = ["jumpUp", "bounceOnWindow", "climbTree", "cornerPerch", "slideDown"]
+    static let dancing: Set<String> = ["dance", "joinDance", "bounce", "hop"]
 
     static func reweighted(_ choices: [Choice], _ world: World) -> [Choice] {
-        // No Claude on this Mac: their own busy day. Lots of gardening, errands and play; a nap now and then.
-        if world.ownDay && !world.claudeWorking {
+        paced(claudeRhythm(choices, world), world)
+    }
+
+    /// They match your pace on the Mac (on top of Claude's rhythm).
+    static func paced(_ choices: [Choice], _ world: World) -> [Choice] {
+        guard let pace = world.pace else { return choices }
+        return choices.map { ch in
+            let n = ch.name
+            let k: Double
+            // Always working (Braydon, Dec 15): whatever you're doing, tending the plants and grass stays their main
+            // job; what you're doing only changes the mood around it.
+            switch pace {
+            case .busy:
+                k = gardening.contains(n) ? 5.0 : errands.contains(n) ? 1.6 : (n == "idle" || n == "chill") ? 0.3
+                    : (n == "sleep" || n == "goHome" || n == "notchNap" || n == "napTogether") ? 0.15 : 1.0
+            case .music:
+                k = dancing.contains(n) ? 4.0 : gardening.contains(n) ? 3.0 : lively.contains(n) ? 1.5 : restful.contains(n) ? 0.4 : 1.0
+            case .watching:
+                k = gardening.contains(n) ? 3.0 : (n == "idle" || n == "chill" || n == "campfire") ? 1.5 : lively.contains(n) ? 0.5 : 1.0
+            case .play:
+                k = gardening.contains(n) ? 3.0 : lively.contains(n) ? 2.0 : errands.contains(n) ? 1.6 : 1.0
+            case .away:
+                k = gardening.contains(n) ? 4.0 : errands.contains(n) ? 1.5 : restful.contains(n) ? 0.6 : lively.contains(n) ? 0.4 : 1.0
+            }
+            return Choice(name: n, weight: ch.weight * k, start: ch.start)
+        }
+    }
+
+    static func claudeRhythm(_ choices: [Choice], _ world: World) -> [Choice] {
+        // Claude's quiet, or not on this Mac: their own busy day. Lots of gardening, errands and play; a nap now and then.
+        // (With you at work beside them the play is quieter: less leaping about, which also keeps the CPU down.)
+        if (world.ownDay || world.claudeResting) && !world.claudeWorking {
+            let own = world.ownDay
             return choices.map { ch in
                 let k: Double
-                if world.isNight { k = restful.contains(ch.name) ? 1.6 : lively.contains(ch.name) ? 0.6 : 1.0 }
-                else if gardening.contains(ch.name) || errands.contains(ch.name) { k = 3.2 }
-                else if lively.contains(ch.name) { k = 1.4 }
+                if world.isNight { k = restful.contains(ch.name) ? 1.6 : lively.contains(ch.name) ? (own ? 0.6 : 0.35) : 1.0 }
+                else if gardening.contains(ch.name) || (own && errands.contains(ch.name)) { k = 3.2 }
+                else if errands.contains(ch.name) { k = 0.9 }
+                else if lively.contains(ch.name) { k = own ? 1.4 : (ch.name == "fly" || ch.name == "glide") ? 0.1 : 0.2 }
+                else if !own, leaping.contains(ch.name) { k = 0.25 }
                 else if ch.name == "sleep" || ch.name == "goHome" || ch.name == "notchNap" { k = 0.35 }
                 else if ch.name == "idle" || ch.name == "chill" { k = 0.5 }
                 else { k = 1.0 }
@@ -249,22 +284,43 @@ struct Brain {
                 return Choice(name: ch.name, weight: ch.weight * k, start: ch.start)
             }
         }
-        if world.claudeResting {
-            return choices.map { ch in
-                let k = lively.contains(ch.name) ? 0.25 : restful.contains(ch.name) ? 2.5 : 1.0
-                return Choice(name: ch.name, weight: ch.weight * k, start: ch.start)
-            }
-        }
         return choices
     }
 
-    static func pickAndStart(_ choices: [Choice], _ world: World) {
+    /// What they leave out when motion's reduced.
+    static let wild: Set<String> = ["zip", "toss", "catch", "grapple", "glide", "rail", "bounce", "bounceOnWindow", "stack", "kite"]
+
+    /// What it's just done is less tempting for a while (the garden much less so: that stays their main job).
+    static func fresher(_ choices: [Choice], _ c: Creature) -> [Choice] {
+        choices.map { ch in
+            guard let i = c.lately.firstIndex(of: ch.name) else { return ch }
+            let k = [0.25, 0.5, 0.75][i]
+            return Choice(name: ch.name, weight: ch.weight * (gardening.contains(ch.name) ? max(0.7, k) : k), start: ch.start)
+        }
+    }
+
+    /// Returns the name of what it picked.
+    @discardableResult
+    static func pickAndStart(_ all: [Choice], _ world: World) -> String? {
+        let quiet = world.gentle ? all.filter { !wild.contains($0.name) } : all
+        let choices = quiet.isEmpty ? all : quiet
         let total = choices.reduce(0) { $0 + $1.weight }
         var roll = world.rng.range(0, total)
         for choice in choices {
             roll -= choice.weight
-            if roll <= 0 { choice.start(); return }
+            if roll <= 0 { choice.start(); return choice.name }
         }
         choices.last?.start()
+        return choices.last?.name
+    }
+}
+
+extension World {
+    /// How it rests: sitting on the edge with its feet kicking (mostly up on a window or a branch), looking about,
+    /// or just standing.
+    func restPose(_ c: Creature) -> String {
+        let up = supportingSurface(for: c).map { $0.kind != .floor && $0.kind != .creature } ?? false
+        let roll = rng.range(0, 1)
+        return roll < (up ? 0.5 : 0.2) ? "sit" : roll < 0.75 ? "look" : "idle"
     }
 }

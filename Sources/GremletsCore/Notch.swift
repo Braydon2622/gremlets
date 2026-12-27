@@ -138,7 +138,7 @@ extension World {
         if let o = c.groundOwner, World.isCornerSpot(o) {
             add("cornerRest", 2.0) { c.idleVariant = self.rng.chance(0.5) ? "look" : "idle"; c.set(.idle, duration: self.rng.range(4, 9)) }
             if c.energy < 0.6 { add("cornerNap", 1.0) { c.set(.yawn, duration: c.animationLength(for: .yawn)) } }
-            add("cornerDown", claudeResting ? 0.35 : 0.9) {
+            add("cornerDown", claudeResting && isNight ? 0.35 : 0.9) {
                 guard let f = self.floorBelow(c.pos.x) else { return }
                 let x = (c.pos.x + (c.pos.x < (f.minX + f.maxX) / 2 ? 1 : -1) * self.rng.range(60, 200)).clamped(f.minX + 30, f.maxX - 30)
                 self.startFloat(c, to: Vec2(x, f.y), ride: .leaf)
@@ -147,11 +147,12 @@ extension World {
         }
         guard clock >= nextCornerTripAt else { return }
         let main = screens.first
-        let free = topCornerSpots.filter { p in !(compact && main.map { p.minX >= $0.minX && p.minX < $0.maxX } == true) }.filter { p in creatures.filter { $0.groundOwner == p.ownerID || ($0.floatTarget.map { abs($0.y - p.y) < 4 && p.supports(x: $0.x) } ?? false) }.count < max(1, Int(p.width / 34)) }
+        let free = topCornerSpots.filter { p in !(compact && main.map { p.minX >= $0.minX && p.minX < $0.maxX } == true) }.filter { p in creatures.filter { $0.groundOwner == p.ownerID || ($0.floatTarget.map { abs($0.y - p.y) < 4 && p.supports(x: $0.x) } ?? false) }.count < max(1, Int(p.width / 34)) && (compact || clearSpot(for: c, on: p, near: (p.minX + p.maxX) / 2) != nil) }
         guard let p = free.min(by: { abs(($0.minX + $0.maxX) / 2 - c.pos.x) < abs(($1.minX + $1.maxX) / 2 - c.pos.x) }) else { return }
-        add("cornerPerch", claudeResting ? 1.0 : 0.3) {
+        add("cornerPerch", claudeResting && isNight ? 1.0 : 0.3) {
             self.nextCornerTripAt = self.clock + self.rng.range(20, 60)
-            self.startFloat(c, to: Vec2(self.rng.range(p.minX + 20, p.maxX - 20), p.y), ride: .dandelion)
+            let x = self.rng.range(p.minX + 20, p.maxX - 20)
+            self.startFloat(c, to: Vec2(self.compact ? x : self.clearSpot(for: c, on: p, near: x) ?? x, p.y), ride: .dandelion)
         }
     }
 

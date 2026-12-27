@@ -79,7 +79,7 @@ final class SessionLog {
     private(set) var recent: [SessionRecord] = []
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([SessionRecord].self, from: d) { recent = v }
+        if let v = UserDefaults.standard.savedList(SessionRecord.self, key) { recent = v }
     }
 
     func begin(_ session: String, project: String, before: Bonsai?) {

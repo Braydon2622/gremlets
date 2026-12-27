@@ -54,7 +54,7 @@ final class EcoRenderer {
     private func popIn(_ l: CALayer) {
         let a = CAKeyframeAnimation(keyPath: "transform.scale")
         a.values = [0.1, 1.12, 0.96, 1]; a.duration = 0.6
-        l.add(a, forKey: "pop")
+        l.play(a, forKey: "pop")
     }
 
     private func fadeOut(_ l: CALayer) {
@@ -63,7 +63,7 @@ final class EcoRenderer {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = l.opacity; fade.toValue = 0; fade.duration = 0.5
         fade.isRemovedOnCompletion = false; fade.fillMode = .forwards
-        l.add(fade, forKey: "fade")
+        l.play(fade, forKey: "fade")
         CATransaction.commit()
     }
 
@@ -107,6 +107,11 @@ final class EcoRenderer {
         renderVane()
         renderBirthday()
         renderShootingStars()
+    }
+
+    /// Everything small that sits on or hangs from the hanging houses (they fade together, see SeeThrough.swift).
+    var onTheHouses: [CALayer] {
+        [vaneLayer, cakeLayer, hiveLayer, seasonLayer?.layer, jarLayer?.layer, patchLayer?.layer, mailLayer?.layer, barrelLayer?.layer, basketLayer?.layer, pantryLayer?.layer].compactMap { $0 }
     }
 
     // MARK: The weather vane, birthdays and shooting stars
@@ -166,7 +171,7 @@ final class EcoRenderer {
         let end = CABasicAnimation(keyPath: "strokeEnd"); end.fromValue = 0; end.toValue = 1; end.duration = 0.7
         let startA = CABasicAnimation(keyPath: "strokeStart"); startA.fromValue = 0; startA.toValue = 1; startA.duration = 0.7; startA.beginTime = CACurrentMediaTime() + 0.25
         startA.fillMode = .backwards
-        line.add(end, forKey: "draw"); line.add(startA, forKey: "tail")
+        line.play(end, forKey: "draw"); line.play(startA, forKey: "tail")
         line.strokeEnd = 1; line.strokeStart = 1
         CATransaction.commit()
         // Whoever's watching notices.
@@ -264,9 +269,9 @@ final class EcoRenderer {
         }
         let t = CACurrentMediaTime()
         var e = jarLayer ?? {
-            let l = pixelLayer(); l.zPosition = 1.17; l.anchorPoint = CGPoint(x: 0.5, y: 0)
+            let l = pixelLayer(); l.zPosition = -0.005; l.anchorPoint = CGPoint(x: 0.5, y: 0)
             popIn(l)
-            let glow = CAGradientLayer(); glow.type = .radial; glow.zPosition = 1.11
+            let glow = CAGradientLayer(); glow.type = .radial; glow.zPosition = -0.015
             glow.colors = [NSColor(red: 0.85, green: 1, blue: 0.45, alpha: 0.4).cgColor, NSColor(red: 0.8, green: 1, blue: 0.4, alpha: 0).cgColor]
             glow.startPoint = CGPoint(x: 0.5, y: 0.5); glow.endPoint = CGPoint(x: 1, y: 1)
             glow.bounds = CGRect(x: 0, y: 0, width: 70, height: 70)
@@ -285,7 +290,7 @@ final class EcoRenderer {
         e.layer.position = CGPoint(x: pt.x.rounded(), y: pt.y.rounded())
         e.glow.isHidden = !world.isNight
         e.glow.position = CGPoint(x: pt.x, y: pt.y + 8)
-        e.glow.opacity = Float(0.55 + 0.1 * Double(world.fireflyJar) / 5 + 0.15 * sin(t * 2.2))
+        e.glow.opacity = Float(0.55 + 0.1 * Double(world.fireflyJar) / 5 + 0.15 * Motion.wave(t * 2.2))
         jarLayer = e
     }
 
@@ -344,7 +349,7 @@ final class EcoRenderer {
             e.key = key
         }
         let since = world.homeNudgeAge
-        let sway = sin(CACurrentMediaTime() * 1.1 + 1) * 1.0 + (since < 3 ? 4 * exp(-1.4 * since) * sin(since * 8 + 1) : 0)
+        let sway = Motion.reduced ? 0 : sin(CACurrentMediaTime() * 1.1 + 1) * 1.0 + (since < 3 ? 4 * exp(-1.4 * since) * sin(since * 8 + 1) : 0)
         let hangTop = pt.y - 3
         let top = CGPoint(x: pt.x.rounded() + sway, y: hangTop - 7)
         e.layer.position = top
@@ -369,7 +374,7 @@ final class EcoRenderer {
             l.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
             l.shadowColor = NSColor.black.cgColor; l.shadowOpacity = 0.18; l.shadowRadius = 5; l.shadowOffset = CGSize(width: 0, height: -2)
             let a = CABasicAnimation(keyPath: "opacity"); a.fromValue = 0; a.toValue = 1; a.duration = 0.2
-            l.add(a, forKey: "in")
+            l.play(a, forKey: "in")
             return (l, "")
         }()
         attach(e.layer, si)
@@ -417,7 +422,7 @@ final class EcoRenderer {
             e.layer.position = CGPoint(x: pt.x.rounded(), y: pt.y.rounded())
             e.glow.isHidden = !spot.visible || !l.lit
             e.glow.position = CGPoint(x: pt.x + 8, y: pt.y + 13)
-            e.glow.opacity = Float(0.8 + 0.12 * sin(t * 6.3 + Double(l.id) * 1.7) + 0.08 * sin(t * 17 + Double(l.id)))
+            e.glow.opacity = Float(0.8 + 0.12 * Motion.wave(t * 6.3 + Double(l.id) * 1.7) + 0.08 * Motion.wave(t * 17 + Double(l.id)))
             lanternLayers[l.id] = e
         }
         for (id, e) in lanternLayers where !alive.contains(id) { fadeOut(e.layer); fadeOut(e.glow); lanternLayers[id] = nil }
@@ -431,7 +436,7 @@ final class EcoRenderer {
             return
         }
         var e = barrelLayer ?? {
-            let l = pixelLayer(); l.zPosition = 1.16
+            let l = pixelLayer(); l.zPosition = -0.01   // on the porch, behind whoever's standing there
             l.anchorPoint = CGPoint(x: 0.5, y: 0)
             popIn(l)
             return (l, "")
@@ -456,7 +461,7 @@ final class EcoRenderer {
     }
 
     private func renderBasket() {
-        guard let p = world.basketPos, let porch = world.homePorch, let (si, pt) = local(p), let (_, top) = local(Vec2(p.x, porch.y)) else {
+        guard let p = world.basketPos, let porch = world.yardPorch, let (si, pt) = local(p), let (_, top) = local(Vec2(p.x, porch.y)) else {
             if let b = basketLayer { fadeOut(b.layer); b.rope.removeFromSuperlayer(); basketLayer = nil }
             return
         }
@@ -475,7 +480,7 @@ final class EcoRenderer {
         let t = CACurrentMediaTime()
         let since = world.homeNudgeAge
         let moving = world.basket.map { $0.phase != .waiting } ?? false
-        let sway = sin(t * 1.6) * (moving ? 1.6 : 0.6) + (since < 3 ? 4 * exp(-1.4 * since) * sin(since * 8) : 0)
+        let sway = Motion.reduced ? 0 : sin(t * 1.6) * (moving ? 1.6 : 0.6) + (since < 3 ? 4 * exp(-1.4 * since) * sin(since * 8) : 0)
         let base = CGPoint(x: pt.x.rounded() + sway, y: pt.y.rounded() - 4)
         e.layer.position = base
         let h = Double(EcoArt.basket.height) * artScale
@@ -522,7 +527,7 @@ final class EcoRenderer {
 
     /// The pantry: a woven acorn hanging off the end of the hanging home's porch, filling up with what they forage.
     private func renderPantry() {
-        guard let porch = world.homePorch, let (si, pt) = local(Vec2(porch.maxX - 10, porch.y)) else {
+        guard let porch = world.yardPorch, let (si, pt) = local(Vec2(porch.maxX - 10, porch.y)) else {
             if let p = pantryLayer { fadeOut(p.layer); p.rope.removeFromSuperlayer(); pantryLayer = nil }
             return
         }
@@ -544,7 +549,7 @@ final class EcoRenderer {
         }
         // Swinging a little on its rope, more so after a nudge.
         let since = world.homeNudgeAge
-        let sway = sin(CACurrentMediaTime() * 1.3) * 1.2 + (since < 3 ? 5 * exp(-1.4 * since) * sin(since * 8) : 0)
+        let sway = Motion.reduced ? 0 : sin(CACurrentMediaTime() * 1.3) * 1.2 + (since < 3 ? 5 * exp(-1.4 * since) * sin(since * 8) : 0)
         let hangTop = pt.y - 3
         let top = CGPoint(x: pt.x.rounded() + sway, y: hangTop - 10)
         e.layer.position = top
@@ -663,7 +668,7 @@ final class EcoRenderer {
             glow.actions = ["position": NSNull(), "opacity": NSNull()]
             let pulse = CABasicAnimation(keyPath: "shadowRadius"); pulse.fromValue = 6; pulse.toValue = 16
             pulse.duration = 1.6; pulse.autoreverses = true; pulse.repeatCount = .infinity
-            glow.add(pulse, forKey: "pulse")
+            glow.play(pulse, forKey: "pulse")
             popIn(l)
             return (l, glow, d, "")
         }()
@@ -717,7 +722,7 @@ final class EcoRenderer {
                 e.key = key
             }
             e.layer.setAffineTransform(CGAffineTransform(scaleX: k.facing >= 0 ? 1 : -1, y: 1))
-            let bob = k.kind == .bee ? sin(t * 5 + k.phase) * 1.5 : 0
+            let bob = k.kind == .bee ? Motion.wave(t * 5 + k.phase) * 1.5 : 0
             e.layer.position = CGPoint(x: pt.x.rounded(), y: (pt.y + bob).rounded())
             critterLayers[k.id] = e
         }

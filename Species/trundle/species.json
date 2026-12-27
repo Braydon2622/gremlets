@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : false,
   "floats" : false,
+  "hands" : 14.800000000000001,
   "jumpPower" : 1,
   "name" : "Trundle",
   "scale" : 3,

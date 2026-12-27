@@ -278,22 +278,6 @@ extension World {
         c.set(.airborne, duration: 9)
     }
 
-    /// A gust of wind along the bottom of the screen: everyone on the floor turns into it, the light ones get nudged.
-    public func gust(direction: Double) {
-        guard let f = groveFloor else { return }
-        for c in creatures where c.isGrounded && c.job == nil && abs(c.pos.y - f.minY) < 200 && [.idle, .walk].contains(c.activity) {
-            c.facing = -direction
-            if c.species.flies || rng.chance(0.25) {
-                c.groundOwner = nil
-                c.vel = Vec2(direction * rng.range(120, 220), rng.range(180, 300))
-                c.set(.airborne, duration: 5)
-            } else {
-                c.idleVariant = "look"
-                c.set(.idle, duration: rng.range(1.5, 3))
-            }
-        }
-    }
-
     public func drainBuildEvents() -> [BuildEvent] {
         defer { buildEvents.removeAll() }
         return buildEvents

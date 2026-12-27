@@ -35,7 +35,7 @@ extension World {
         }
         guard !friends.isEmpty else { return }
         let e = c.energy
-        let f = friends[Int(rng.next() % UInt64(friends.count))]
+        let f = pickFriend(of: c, friends)
         let dx = abs(f.pos.x - c.pos.x)
         if dx < 300 && World.carrierID(f.groundOwner) == nil && World.carrierID(c.groundOwner) == nil {
             add("toss", 0.5 * (0.3 + e)) { self.startPlay(.toss, c, f) }
@@ -96,6 +96,7 @@ extension World {
                     c.vel = Vec2(rng.range(-180, 180), rng.range(1150, 1450))
                     c.set(.airborne)
                     emit(.tossed(c.id, by: o.id))
+                    befriend(c, o)
                     c.play = nil; o.play = nil
                     o.set(.wave, duration: 1.4)
                     continue
@@ -119,6 +120,7 @@ extension World {
                 } else if p.stage == 1 && p.t > 0.17 {
                     p.stage = 2
                     emit(.highFive(c.id, o.id))
+                    befriend(c, o)
                 } else if p.stage == 2 && c.isGrounded {
                     c.set(.react, duration: c.animationLength(for: .react))
                     o.set(.react, duration: o.animationLength(for: .react))
@@ -159,6 +161,7 @@ extension World {
             }
             if ball.age >= ball.flight {
                 emit(.caught(catcher.id))
+                befriend(catcher, thrower)
                 // The starter keeps count; when it's out of throws the game ends with a wave.
                 let starter = catcher.play?.role == 0 ? catcher : thrower
                 if var sp = starter.play, sp.throwsLeft > 1 {

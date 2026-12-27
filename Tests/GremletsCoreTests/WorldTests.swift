@@ -90,7 +90,7 @@ func settle(_ w: World, _ seconds: Double = 2) {
         w.drag(c, to: Vec2(560, 310), time: 0.05)
         w.endDrag(c, time: 0.06)
         #expect(c.vel.x > 1000)
-        settle(w, 3)
+        for _ in 0..<180 where !c.isGrounded { w.step(1.0 / 60) }   // (until it lands: then it's off doing something of its own)
         #expect(c.pos.x <= 1000 - c.size.x * 0.3 + 0.001)
         #expect(c.pos.y == 0)
     }
@@ -168,6 +168,20 @@ func settle(_ w: World, _ seconds: Double = 2) {
         settle(w, 0.3)
         c.set(.sleep, duration: 10)
         #expect(w.desiredTickRate == 12)
+    }
+
+    /// Quick movement gets every frame, a slow drift every other one.
+    @Test func quickMovesGetEveryFrame() {
+        let w = World(seed: 10)
+        w.setEnvironment(screens: [screen], windowsFrontToBack: [])
+        let c = w.spawn(testSpecies(), at: Vec2(500, 0))
+        settle(w, 1.5)
+        c.set(.airborne); c.vel = Vec2(0, -500)
+        #expect(w.desiredTickRate == 60)
+        c.vel = Vec2(20, -90)
+        #expect(w.desiredTickRate == 30)
+        w.beginDrag(c, at: c.pos, time: 0)
+        #expect(w.desiredTickRate == 60)
     }
 
     @Test func hardLandingMakesDizzy() {

@@ -4,6 +4,7 @@
   "family" : "insect",
   "flies" : false,
   "floats" : false,
+  "hands" : 16.699999999999999,
   "jumpPower" : 1,
   "name" : "Prismite",
   "scale" : 3,

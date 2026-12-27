@@ -29,6 +29,9 @@ public struct SpeciesInfo: Sendable {
     public var special: String
     /// Height of the solid top of the head above the feet, in points (where a friend can stand).
     public let headTop: Double
+    /// Height of its raised hands above the feet while it hangs from something, in points (the head's top if the art
+    /// doesn't say).
+    public var handTop: Double
 
     public init(id: String, name: String, element: String, frameWidth: Int, frameHeight: Int, scale: Double,
                 animations: [String: Animation], masks: [[Bool]],
@@ -49,6 +52,7 @@ public struct SpeciesInfo: Sendable {
             }
         }
         headTop = top * scale
+        handTop = top * scale
     }
 
     public var pointSize: Vec2 { Vec2(Double(frameWidth) * scale, Double(frameHeight) * scale) }
@@ -61,6 +65,11 @@ public struct SpeciesInfo: Sendable {
         "wake": ["react", "idle"], "dizzy": ["land", "idle"], "alert": ["react", "idle"],
         "fly": ["jump", "idle"], "special": ["react", "idle"], "dance": ["react", "idle"], "wave": ["react", "idle"],
         "run": ["walk", "idle"],
+        "hang": ["drag", "jump", "idle"], "sit": ["idle"], "think": ["look", "idle"], "water": ["crouch", "idle"],
+        "dig": ["crouch", "idle"], "snip": ["crouch", "idle"], "tap": ["crouch", "idle"], "clap": ["pet", "react", "idle"],
+        "cheer": ["react", "idle"],
+        "read": ["sit", "idle"], "search": ["look", "idle"], "scope": ["look", "idle"], "note": ["sit", "idle"], "lounge": ["sit", "idle"],
+        "stretch": ["yawn", "idle"], "bow": ["cheer", "react", "idle"], "sow": ["walk", "idle"], "oops": ["dizzy", "idle"], "talk": ["look", "idle"], "carry": ["walk", "idle"],
     ]
 
     public func animation(_ name: String) -> Animation {

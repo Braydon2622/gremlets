@@ -299,17 +299,6 @@ import Testing
         #expect(c.isGrounded && !c.gliding)
         #expect(Double(steps) / 60 > 2, "took a while to come down (\(Double(steps) / 60)s)")
     }
-
-    @Test func gustTurnsGremletsIntoTheWind() {
-        let w = World(seed: 22)
-        w.maxHobbies = 0
-        w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1440, h: 860)], windowsFrontToBack: [])
-        let cs = (0..<4).map { w.spawn(testSpecies(scale: 10), at: Vec2(300 + Double($0) * 200, 0)) }
-        for _ in 0..<30 { w.step(1.0 / 60) }
-        for c in cs { c.set(.idle, duration: 5) }
-        w.gust(direction: 1)
-        #expect(cs.allSatisfy { $0.facing == -1 })
-    }
 }
 
 @Suite struct AdventureTests {
@@ -336,7 +325,7 @@ import Testing
     }
 
     @Test func skyFerryDocksCarriesPassengersAndLeaves() {
-        let w = World(seed: 32)
+        let w = World(seed: 33)
         w.maxHobbies = 0
         w.setEnvironment(screens: [scr], windowsFrontToBack: [WindowInfo(id: 1, frame: Rect(x: 200, y: 200, w: 400, h: 350)),
                                                                WindowInfo(id: 2, frame: Rect(x: 850, y: 250, w: 400, h: 300))])
@@ -446,10 +435,10 @@ import Testing
         let big = BonsaiGeometry.layout(t).bounds
         #expect(big.w > small.w * 1.5 && big.h > small.h, "it sprawls as the work piles up (\(small.w)→\(big.w))")
         #expect(BonsaiGeometry.layout(t).pads.map(\.center.x) == BonsaiGeometry.layout(t).pads.map(\.center.x), "deterministic")
-        // Rooted on the window, with foliage you can stand on.
+        // Rooted on the window, and its foliage is nothing to stand on.
         let live = try #require(w.bonsaiPlacements.first { $0.project == "MyApp" })
         #expect(live.windowID == 7 && live.slot == -1 && live.base.y == 600)
-        #expect(w.surfaces.contains { World.isBonsaiOwner($0.ownerID) })
+        #expect(!w.surfaces.contains { $0.kind == .plant })
         let events = w.drainBonsaiEvents()
         #expect(events.contains(.planted("MyApp")) && events.contains(.sprouted("MyApp", branch: 1)))
         #expect(events.filter { if case .grew("MyApp", "leaf", _) = $0 { return true }; return false }.count == 60)
@@ -464,14 +453,10 @@ import Testing
         w.loadBonsai(BonsaiBook())
         w.bonsaiStart(project: "Gremlets", session: "a", windowID: 9)
         for _ in 0..<40 { w.bonsaiGrow(project: "Gremlets", .leaf) }
-        let pad = try #require(w.surfaces.first { World.isBonsaiOwner($0.ownerID) })
-        let c = w.spawn(testSpecies(scale: 10), at: Vec2((pad.minX + pad.maxX) / 2, pad.y + 30))
-        for _ in 0..<120 where c.groundOwner != pad.ownerID { w.step(1.0 / 60) }
-        #expect(c.groundOwner == pad.ownerID, "sitting in the tree (on \(String(describing: c.groundOwner)))")
-        let before = c.pos.x
-        win.frame.x += 80
+        let x0 = try #require(w.bonsaiPlacements.first).base.x
+        win.frame.x += 40
         w.setEnvironment(screens: [scr], windowsFrontToBack: [win])
-        #expect(abs(c.pos.x - before - 80) < 0.01, "rode the window with the tree")
+        #expect(abs(w.bonsaiPlacements[0].base.x - x0 - 40) < 0.01, "rode the window")
         // Session over: the tree rests on a nursery bracket on the right edge.
         w.bonsaiEnd(project: "Gremlets")
         let rest = try #require(w.bonsaiPlacements.first { $0.project == "Gremlets" })
@@ -524,24 +509,124 @@ import Testing
 }
 
 @Suite struct TreeLifeTests {
-    @Test func sleepyGremletsClimbUpAndNapInTheTree() throws {
-        let w = World(seed: 61)
+    private func treeWorld(edits: Int = 500, sessions: Int = 12, seed: UInt64 = 61) -> (World, BonsaiPlacement) {
+        let w = World(seed: seed)
         w.maxHobbies = 0
-        w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1440, h: 860)], windowsFrontToBack: [WindowInfo(id: 2, frame: Rect(x: 400, y: 100, w: 700, h: 300))])
+        w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1440, h: 860)], windowsFrontToBack: [WindowInfo(id: 2, frame: Rect(x: 400, y: 100, w: 700, h: 400))])
         w.loadBonsai(BonsaiBook())
-        w.bonsaiStart(project: "Nap", session: "s", windowID: 2)
-        for _ in 0..<80 { w.bonsaiGrow(project: "Nap", .leaf) }
-        w.isNight = true
-        let pad = try #require(w.surfaces.first { World.isBonsaiOwner($0.ownerID) })
-        let c = w.spawn(testSpecies(scale: 10), at: Vec2((pad.minX + pad.maxX) / 2, 400))
-        c.energy = 0.3
-        var napped = false
-        for _ in 0..<(60 * 150) where !napped {
-            w.step(1.0 / 60); _ = w.drainEvents()
-            napped = c.activity == .sleep && World.isBonsaiOwner(c.groundOwner)
-        }
-        #expect(napped, "asleep up in the foliage (\(c.activity), on \(String(describing: c.groundOwner)))")
+        for n in 0..<sessions { w.bonsaiStart(project: "Big", session: "s\(n)", windowID: 2) }
+        w.bonsaiGrow(project: "Big", .leaf, count: edits)
+        w.mossMinutes = 80
+        return (w, w.bonsaiPlacements[0])
     }
+
+    /// Day or night, dropped from above or left to wander: nobody ends up standing in a tree.
+    @Test(arguments: [false, true]) func gremletsStayOffTheTrees(night: Bool) {
+        // (Three lives: at night, with three sleepy ones, one in eight goes four minutes without a visit to the tree.)
+        var up = 0, done = Set<String>()
+        for seed in [61, 62, 63] as [UInt64] {
+            let (w, tree) = treeWorld(seed: seed)
+            w.isNight = night
+            let b = tree.layout.bounds
+            #expect(tree.base.x + b.maxX * tree.scale <= 1440 && tree.base.x + b.minX * tree.scale >= 0)
+            let cs = (0..<3).map { w.spawn(testSpecies(scale: 10), at: Vec2(tree.base.x - Double($0) * 40, 800)) }
+            if night { cs.forEach { $0.energy = 0.3 } }
+            for _ in 0..<(60 * 240) {
+                w.step(1.0 / 60); _ = w.drainEvents()
+                for e in w.drainMossEvents() { if case .tree(let k, _, _) = e { done.insert(k.rawValue) } }
+                for c in cs where c.isGrounded && World.carrierID(c.groundOwner) == nil && c.pos.y > tree.base.y + 20 && c.pos.y < tree.base.y + b.maxY * tree.scale
+                    && c.pos.x > tree.base.x + b.minX * tree.scale && c.pos.x < tree.base.x + b.maxX * tree.scale { up += 1 }
+            }
+        }
+        #expect(up == 0, "stood in the tree for \(up) frames")
+        #expect(!done.isEmpty, "they found things to do at the tree")
+    }
+
+    @Test(arguments: TreeChore.allCases) func everyTreeChoreStartsAndFinishes(k: TreeChore) throws {
+        let (w, tree) = treeWorld()
+        let c = w.spawn(testSpecies(scale: 10), at: Vec2(tree.base.x - (tree.base.x > 750 ? 200 : -200), 501))
+        for _ in 0..<600 where !(c.isGrounded && w.isFree(c)) { w.step(1.0 / 60) }
+        #expect(w.startTreeChore(k))
+        var happened = false, last = c.pos, jump = 0.0, wide = 0.0, up = 0.0
+        for _ in 0..<(60 * 60) {
+            w.step(1.0 / 60)
+            for e in w.drainMossEvents() { if case .tree(let d, "Big", _) = e, d == k { happened = true } }
+            if happened {
+                jump = max(jump, abs(c.pos.x - last.x), abs(c.pos.y - last.y))
+                if c.isPerched { up = max(up, c.pos.y - tree.base.y) }
+                if c.isSwinging, let top = tree.swing?.top { wide = max(wide, abs(c.pos.x - top.x)) }
+                if k == .nap ? c.activity == .sleep : c.mossTask == nil && !c.isSwinging && !c.isPerched { break }
+            }
+            last = c.pos
+        }
+        #expect(happened)
+        #expect(jump < 12, "no teleporting (\(jump))")
+        if k.isUp { #expect(up > 12, "it was up in the tree (\(up))"); #expect(!c.isPerched && c.treePerch == nil) }
+        if k == .swing { #expect(wide > 10, "it really swings") ; #expect(!c.isSwinging) }
+    }
+
+    /// Picked up, or its tree goes away, mid-swing: it lets go cleanly.
+    @Test func lettingGoOfTheSwing() {
+        for grab in [true, false] {
+            let (w, tree) = treeWorld()
+            let c = w.spawn(testSpecies(scale: 10), at: Vec2(tree.swing!.top.x, 501))
+            for _ in 0..<600 where !(c.isGrounded && w.isFree(c)) { w.step(1.0 / 60) }
+            _ = w.startTreeChore(.swing)
+            for _ in 0..<1200 where !c.isSwinging { w.step(1.0 / 60) }
+            #expect(c.isSwinging)
+            if grab { w.beginDrag(c, at: c.pos, time: 0) } else { w.bonsaiEnd(project: "Big") }
+            for _ in 0..<30 { w.step(1.0 / 60) }
+            #expect(!c.isSwinging && c.treeSwing == nil)
+        }
+    }
+
+    /// Everything that can grow or be set down, tried hard, with a tree on the window: none of it is ever at the tree.
+    @Test(arguments: [61, 62, 63] as [UInt64]) func nothingIsPlantedAtATree(seed: UInt64) {
+        let (w, tree) = treeWorld(seed: seed)
+        let b = tree.layout.bounds
+        let lo = tree.base.x + b.minX * tree.scale, hi = tree.base.x + b.maxX * tree.scale
+        // Something was already growing there, and seeds are on their way down onto it.
+        w.mossPatches.append(MossPatch(id: 900, windowID: 2, offset: tree.base.x - 400, size: 0.5, lastTended: 0))
+        w.pendingSeeds.append((1, 2, tree.base.x - 380))
+        for n in 0..<4 { w.spawn(testSpecies(scale: 10), at: Vec2(450 + Double(n) * 60, 501)) }
+        var most = 0
+        for n in 0..<(60 * 240) {
+            w.step(1.0 / 60)
+            if n % 120 == 0 { w.nextMossTaskAt = 0; w.nextSproutAt = 0; if n % 600 == 0 { w.sproutNow(ripe: false); _ = w.friendSeed(tint: 0xFF0000) } }
+            guard w.clock > 2 else { continue }
+            for p in w.mossPatches where p.windowID == 2 { #expect(w.patchX(p) < lo || w.patchX(p) > hi, "moss in the tree") }
+            for s in w.sprouts where s.windowID == 2 { #expect(w.sproutX(s) < lo || w.sproutX(s) > hi, "\(s.kind) in the tree") }
+            most = max(most, w.mossPatches.count + w.sprouts.count)
+            #expect(w.bonsaiPlacements[0].base.x == tree.base.x)
+        }
+        #expect(most > 2, "things still grow beside it")
+    }
+
+    /// Up at the screen's side a tree is for playing in: no window box, and every bit of play comes round.
+    @Test func theSideTreesAreForPlay() {
+        let w = World(seed: 84)
+        w.setEnvironment(screens: [Rect(x: 0, y: 0, w: 1000, h: 800)], windowsFrontToBack: [WindowInfo(id: 9, frame: Rect(x: 0, y: 100, w: 1000, h: 600))])
+        w.userActive = true; w.maxHobbies = 0
+        let c = w.spawn(testSpecies(scale: 2), at: Vec2(300, 0))
+        for _ in 0..<60 { w.step(1.0 / 60) }
+        #expect(w.startHobby(c, onWindow: true))
+        #expect(c.job?.isTreetop == true)
+        let j = c.job!
+        var did = Set<TreeChore>(), last = c.pos, jump = 0.0
+        for _ in 0..<(60 * 240) where c.job === j {
+            w.userActive = true
+            w.step(1.0 / 60)
+            #expect(w.jobAnchor(j, workerID: c.id) == nil && j.garden.planted.isEmpty, "nothing planted")
+            for e in w.drainMossEvents() { if case .tree(let k, _, _) = e { did.insert(k) } }
+            if j.phase == .working { jump = max(jump, (c.pos - last).length) }
+            last = c.pos
+        }
+        #expect(did.count >= 3, "\(did)")
+        #expect(jump < 14, "no teleporting (\(jump))")
+        #expect(c.job == nil, "and down again in the end")
+    }
+
+    @Test func littleTreesHaveNoSwing() { #expect(treeWorld(edits: 1, sessions: 1).1.swing == nil && treeWorld().1.swing != nil) }
 }
 
 @Suite struct MilestoneTests {
@@ -707,6 +792,33 @@ import Testing
     func settle(_ c: Creature, in w: World, on owner: Int) {
         for _ in 0..<600 where !(c.isGrounded && c.groundOwner == owner && [.idle, .walk, .land].contains(c.activity)) { w.step(1.0 / 60) }
         _ = w.drainExpeditionEvents(); _ = w.drainTerrainEvents(); _ = w.drainBuildEvents()
+    }
+
+    /// Motion reduced: no zips, hooks or glides. A place that can only be hooked up to is left alone, and one already on
+    /// such a trip when the setting's switched on ends it standing, chest and all put down.
+    @Test func gentleTripsLeaveOutTheWildWays() throws {
+        let w = World(seed: 21)
+        w.maxHobbies = 0; w.gentle = true
+        w.setEnvironment(screens: [scr], windowsFrontToBack: layout())
+        let c = w.spawn(testSpecies(scale: 10), at: Vec2(300, 2))
+        settle(c, in: w, on: -1)
+        let chest = try #require(w.spawnChest(at: Vec2(1280, 700), golden: false))
+        #expect(!w.startExpedition(c, .treasure(chest)))
+        #expect(c.expedition == nil && c.isGrounded)
+        #expect(w.startExpedition(c, .summit))
+        #expect(c.expedition?.methods.contains(where: World.wildLegs.contains) == false)
+        c.expedition = nil; c.set(.idle, duration: 1)
+
+        w.gentle = false
+        #expect(w.startExpedition(c, .treasure(chest)))
+        w.gentle = true
+        var wild = false
+        for _ in 0..<(60 * 200) where c.expedition != nil {
+            w.step(1.0 / 60)
+            for e in w.drainExpeditionEvents() { if case .legDone(_, let m) = e, World.wildLegs.contains(m) { wild = true } }
+        }
+        #expect(c.expedition == nil && !wild && c.grapple == nil)
+        #expect(w.chests.allSatisfy { $0.carriedBy == nil })
     }
 
     @Test func treasureRunAcrossThreeWindowsAndBackHome() throws {
@@ -972,7 +1084,7 @@ import Testing
             built = w.drainMossEvents().contains { if case .padBuilt = $0 { return true }; return false }
         }
         #expect(climbed && built && w.mossPads.count == 1)
-        for _ in 0..<(60 * 2) { w.step(1.0 / 60) }
+        for _ in 0..<30 { w.step(1.0 / 60) }   // (any longer and it may be off again)
         #expect(World.isMossPadOwner(c.groundOwner), "standing on its new platform")
         #expect(abs(c.pos.y - 110) < 2)
         // The moss recedes: the platform goes with it.

@@ -13,7 +13,7 @@ public enum Craft: String, CaseIterable, Sendable {
     public var noun: String { "window box" }
 }
 
-/// What a Gremlet's shelf is made of. Some are alive or move: the leaf sways, the cloud bobs, the swing rocks.
+/// What a Gremlet's shelf is made of. Some are alive or move: the leaf sways.
 public enum ShelfStyle: String, CaseIterable, Sendable {
     case plank, stone, leaf, cloud, mushroom, branch, swing
     /// A wicker basket hanging under a hot-air balloon; drifts back and forth beside the window.
@@ -31,6 +31,9 @@ public enum ShelfStyle: String, CaseIterable, Sendable {
         // Nature only: the hot-air basket, the flying carpet, the cloud and the balloon swing are retired.
         switch self { case .plank: return 1.4; case .branch, .leaf, .treehouse, .mushroom: return 1.2; case .snail, .basket, .carpet, .cloud, .swing: return 0; default: return 1.0 }
     }
+
+    /// Never put up, not even when asked for by name.
+    public var retired: Bool { weight == 0 && self != .snail }
 
     /// Side-to-side drift (points) at time t.
     func drift(_ t: Double, _ seed: UInt64) -> Double {
@@ -64,16 +67,16 @@ public enum ShelfStyle: String, CaseIterable, Sendable {
 public enum Ride: String, CaseIterable, Sendable {
     /// Floating rides (the platform layer draws the prop over its head).
     case balloon, bubble, dandelion, umbrella, leaf
-    /// A maple seed's two wings spinning overhead like a little helicopter.
+    /// A helicopter leaf: two leafy wings turning slowly overhead while it hangs on to the stem.
     case seed
     /// A mushroom pops up from the ground and bounces it up onto the shelf.
     case bounce
 
     // All from nature: no party balloons or umbrellas.
-    // A dandelion to float up on (or a bouncy mushroom), a leaf to drift down under. No spinning seed or bubble:
-    // from across the room they looked like a flying saucer carrying the Gremlet off.
+    // A dandelion to float up on (or a bouncy mushroom); a curled leaf to sit in or a helicopter leaf to hang from on
+    // the way down. No bubble: from across the room it looked like a flying saucer carrying the Gremlet off.
     static let up: [Ride] = [.dandelion, .dandelion, .bounce]
-    static let down: [Ride] = [.leaf, .leaf, .dandelion]
+    static let down: [Ride] = [.leaf, .leaf, .leaf, .seed, .seed, .dandelion]
 }
 
 public final class Job {
@@ -89,6 +92,8 @@ public final class Job {
     public let kind: Kind
     /// The window the shelf hangs on (nil = working on the floor).
     public internal(set) var windowID: Int?
+    /// The AI's window while it's out of sight (minimised, on another Space): back to it once it shows again.
+    var awayWindow: Int?
     /// Which side of the window the shelf sticks out of (+1 right, -1 left); nil = no shelf.
     public internal(set) var shelfSide: Double?
     public internal(set) var shelfStyle: ShelfStyle = .plank
@@ -99,6 +104,8 @@ public final class Job {
     /// Where the platform was last tick, so whoever stands on it moves with it.
     var lastShelfMinX: Double?
     var lastShelfY: Double?
+    /// Where it stood on the text box last tick, so it moves with the box.
+    var lastTextBox: Vec2?
     /// How many times you've clicked the platform (the platform layer plays a reaction each time).
     public internal(set) var platformPokes = 0
     var rideUp: Ride = .dandelion
@@ -116,11 +123,19 @@ public final class Job {
     var spot: Vec2?
     /// Gardening in the moss on a window's top edge: which window, and how far along it (the spot rides with it).
     var spotWindow: (id: Int, dx: Double)?
-    var gardenX: Double?
+    /// The spot it's heading for or working at, and on what: nobody else picks one right beside it.
+    /// (Measured from the window's left edge, so it goes along when the window's dragged.)
+    var claim: (owner: Int, x: Double)?
     /// A per-job number the platform layer uses to vary the art (which picture gets painted...).
     public let seed: UInt64
     var started: Double
     var poseTimer = 0.0
+    /// Up a side tree: which bit of play it did last.
+    var treeTurn: Int?
+    /// On a text box: where it's strolling to, when it last changed what it was doing, and how far through its bow it is.
+    var strollTo: Double?
+    var poseSince = -10.0
+    var finale = 0
     var beats = 0
     /// You poked it while it worked: a little burst of progress.
     /// The window box: three plants.
@@ -215,12 +230,12 @@ extension World {
 
     /// Starts a hobby: right here on the floor, or now and then on a shelf on a nearby window.
     @discardableResult
-    public func startHobby(_ c: Creature, craft: Craft? = nil, onWindow: Bool? = nil) -> Bool {
+    public func startHobby(_ c: Creature, craft: Craft? = nil, onWindow: Bool? = nil, upATree: Bool = false) -> Bool {
         guard c.job == nil, c.isGrounded, let support = supportingSurface(for: c) else { return false }
         let craft = craft ?? Craft.allCases[Int(rng.next() % UInt64(Craft.allCases.count))]
         var windowID: Int?
         let wantsShelf = onWindow ?? (support.kind == .windowTop || rng.chance(0.75))
-        if wantsShelf {
+        if wantsShelf, !upATree {
             if support.kind == .windowTop, shelfSideFor(window: support.ownerID, near: c.pos.x, for: c.id) != nil {
                 windowID = support.ownerID
             } else {
@@ -255,7 +270,7 @@ extension World {
         if let (si, side, y) = wall {
             job.wall = (si, y)
             job.shelfSide = side
-            // On the screen's side, a tree grows up to hold the shelf.
+            // On the screen's side, a tree grows up to hold the shelf: up there it's play, not planting (TreePerch.swift).
             job.shelfStyle = (job.seed >> 11) % 2 == 0 ? .branch : .treehouse
         }
         if let (si, x) = snailAt {
@@ -272,6 +287,10 @@ extension World {
     public func startHobbyNearCursor(craft: Craft? = nil, onWindow: Bool? = nil, style: ShelfStyle? = nil) -> Bool {
         let free = creatures.filter { $0.job == nil && $0.isGrounded }
         guard let c = nearestToCursor(free) else { return false }
+        if let style, [.branch, .treehouse].contains(style) {   // trees grow only at the screen's sides
+            guard startHobby(c, craft: craft, onWindow: true, upATree: true) else { return false }
+            c.job?.shelfStyle = style; return true
+        }
         let wantShelf = style == nil ? onWindow : (style != .snail)
         guard startHobby(c, craft: craft, onWindow: wantShelf) || startHobby(c, craft: craft, onWindow: !(wantShelf ?? true)),
               let j = c.job else { return false }
@@ -288,13 +307,14 @@ extension World {
         endSocial(c)
         c.visitingID = nil
         c.tendX = nil
+        summarySigns[c.id] = nil   // the last task's sign is old news
         if c.expedition != nil { giveUp(c) }
         if c.stair != nil { abandonStairs(c) }
         if c.rail != nil { c.rail = nil; c.targetX = nil }
         if c.boost != nil || c.helping != nil { cancelBoost(c) }
         c.mossTask = nil
         c.snowmanTask = nil
-        if c.climb != nil { c.climb = nil; if c.activity == .float { c.set(.airborne) } }
+        if c.climb != nil || c.treeSwing != nil || c.treePerch != nil { c.climb = nil; c.treeSwing = nil; c.treePerch = nil; if c.activity == .float { c.set(.airborne) } }
         if c.isAsleep { emit(.wokeUp(c.id)) }
         c.job = j
         // (Gardening in the moss: no shelf beside the window, the garden grows on the window's top edge.)
@@ -341,11 +361,18 @@ extension World {
         j.beats += 1
         j.phase = .finished
         j.finishedAt = clock
+        j.strollTo = nil; j.finale = 0
+        if let id = j.windowID { bloomMeadow(id, from: c.pos.x) }
         endSocial(c)
         if c.isGrounded { c.facing = j.propSide; startSpecial(c) }
+        // Friends close by stop and give it a clap.
+        friendsClap(for: c)
     }
 
     /// Claude needs you: the Gremlet looks up from its work and waves.
+    /// You answered: it stops waving and gets back to it.
+    public func jobAnswered(_ id: Int) { creature(id: id)?.job?.needsYou = false }
+
     public func jobNeedsAttention(_ id: Int) {
         creature(id: id)?.job?.needsYou = true
         guard let c = creature(id: id), c.isGrounded else { return }
@@ -358,6 +385,8 @@ extension World {
     /// Ends a job. A Gremlet up on its shelf floats back down on its balloon first; the shelf comes down after it.
     public func endJob(_ id: Int) {
         guard let c = creature(id: id), let j = c.job else { return }
+        if j.phase == .leaving, c.activity == .float { return }   // already on its way
+        if isOnTextBox(c) { leaveTextBox(c, j); return }
         if c.groundOwner == World.shelfOwner(c.id), let floor = floorBelow(c.pos.x) {
             j.phase = .leaving
             if j.finishedAt == nil { j.finishedAt = clock }
@@ -381,12 +410,10 @@ extension World {
         }
     }
 
-    /// You clicked the platform itself. Each kind reacts its own way (the platform layer animates it); a cloud
-    /// rains on the window box.
+    /// You clicked the platform itself. Each kind reacts its own way (the platform layer animates it).
     public func pokePlatform(workerID: Int) {
         guard let c = creature(id: workerID), let j = c.job else { return }
         j.platformPokes += 1
-        if j.shelfStyle == .cloud && j.phase == .working { rainOn(j) }
     }
 
     /// Moving platforms carry whoever stands on them (called every tick before creatures update).
@@ -456,6 +483,7 @@ extension World {
 
     /// Where the creation stands (feet of the prop), in global points, once the Gremlet has started.
     public func jobAnchor(_ j: Job, workerID: Int) -> Vec2? {
+        if j.isTreetop { return nil }   // nothing's planted up a tree
         if j.shelfSide != nil, let s = jobShelf(j, workerID: workerID), let side = j.shelfSide {
             guard j.phase != .travel else { return nil }
             let edge = side > 0 ? s.minX + 6 : s.maxX - 6
@@ -466,9 +494,10 @@ extension World {
 
     /// Where the Gremlet stands while working on a shelf: out past the creation, facing the window.
     func standPoint(_ j: Job, workerID: Int) -> Vec2? {
+        if let box = textBoxStand(j, workerID: workerID) { return box }
         guard let side = j.shelfSide, let s = jobShelf(j, workerID: workerID) else { return nil }
         let edge = side > 0 ? s.minX + 6 : s.maxX - 6
-        return Vec2(edge + side * 146, s.y)
+        return Vec2(edge + side * (j.isTreetop ? 112 : 146), s.y)
     }
 
     /// Which side of a window has room for a shelf (closest to `x` first), or nil if neither does.
@@ -504,6 +533,7 @@ extension World {
     func windowFor(owner: Int?) -> Int? {
         guard let o = owner else { return nil }
         if o >= 0 { return o }
+        if World.isTextBoxOwner(o) { return creature(id: World.textBoxOwnerBase - o)?.job?.windowID }
         if o <= World.shelfOwnerBase, let c = creature(id: World.shelfOwnerBase - o) { return c.job?.windowID }
         return nil
     }
@@ -524,6 +554,8 @@ extension World {
     /// A planted flower on this Gremlet's floor that it could go and water.
     func flowerToTend(for c: Creature) -> Double? {
         guard c.job == nil, c.isGrounded, let s = supportingSurface(for: c), s.kind == .floor else { return nil }
+        // (One at a time, and not again until it's had a while to drink.)
+        guard clock - lastFlowerCare > 45, !creatures.contains(where: { $0.tendX != nil }) else { return nil }
         let near = gardenSpots.filter { s.supports(x: $0) && abs($0 - c.pos.x) < 700 }
         guard !near.isEmpty else { return nil }
         return near[Int(rng.next() % UInt64(near.count))]
@@ -532,6 +564,7 @@ extension World {
     func startTending(_ c: Creature, x: Double) {
         endSocial(c)
         c.tendX = x
+        lastFlowerCare = clock
         c.visitUntil = clock + 25
         c.set(.walk, duration: 9999)
     }
@@ -548,9 +581,9 @@ extension World {
                 return true
             }
             c.facing = x > c.pos.x ? 1 : -1
-            c.workPose = "crouch"
+            c.workPose = "water"
             c.set(.work, duration: 2.4)
-            emit(.special(c.id, effect: "rain"))
+            mossEvents.append(.watered(Vec2(x, support.y), by: c.id))   // from the can in its hand, onto the plant
             return true
         }
         if c.timer <= 0 {
@@ -585,7 +618,7 @@ extension World {
             c.set(.fly, duration: 10)
             emit(.tookOff(c.id))
         } else {
-            startFloat(c, to: target, ride: [Ride.dandelion, .leaf][Int(rng.next() % 2)])
+            startFloat(c, to: target, ride: [Ride.dandelion, .leaf, .seed][Int(rng.next() % 3)])
         }
     }
 
@@ -617,6 +650,8 @@ extension World {
     /// Walks over to stand on the far side of the friend's creation, watches, and claps now and then.
     func updateVisit(_ c: Creature, _ dt: Double, on support: Surface) -> Bool {
         guard [.idle, .walk, .pet].contains(c.activity) else { return false }
+        // Where the work is right now: on a window that's being moved, last frame's spot made it twitch to and fro.
+        if let j = creature(id: c.visitingID)?.job, let sw = j.spotWindow, let w = windows[sw.id] { j.spot = Vec2(w.minX + sw.dx, w.maxY) }
         guard let f = creature(id: c.visitingID), let j = f.job, j.phase == .working || j.phase == .finished,
               f.groundOwner == c.groundOwner, clock < c.visitUntil, let a = jobAnchor(j, workerID: f.id) else {
             c.visitingID = nil
@@ -624,7 +659,7 @@ extension World {
             return true
         }
         let want = (a.x + j.propSide * 82).clamped(support.minX + 20, support.maxX - 20)
-        if abs(want - c.pos.x) > 8 && c.activity != .pet {
+        if abs(want - c.pos.x) > (c.activity == .walk ? 8 : 24) && c.activity != .pet {
             c.facing = want > c.pos.x ? 1 : -1
             if !move(c, dt, speed: c.species.walkSpeed, on: support, ledgeTurnChance: 1) { c.visitingID = nil; c.set(.idle, duration: 1) }
             else if c.activity != .walk { c.set(.walk, duration: 9999) }
@@ -633,7 +668,8 @@ extension World {
         c.facing = a.x > c.pos.x ? 1 : -1
         if c.activity == .walk || c.timer <= 0 {
             if rng.chance(0.3) {
-                c.set(.pet, duration: 1.2)        // happy wiggle: a little clap
+                c.idleVariant = "clap"
+                c.set(.idle, duration: 1.3)
                 emit(.greet(c.id, f.id))
             } else {
                 c.idleVariant = rng.chance(0.5) ? "look" : "idle"
@@ -649,12 +685,13 @@ extension World {
     func startFloat(_ c: Creature, to target: Vec2, ride: Ride = .dandelion) {
         if basket?.rider == c.id { dropBasket() }
         endSocial(c)
-        c.ride = ride
+        // Leaves only fall: anything on the level or upwards is a dandelion's job.
+        c.ride = [.leaf, .seed].contains(ride) && target.y > c.pos.y - 60 ? .dandelion : ride
         c.floatTarget = target
         c.groundOwner = nil
         c.vel = Vec2(0, 60)
         c.facing = target.x > c.pos.x ? 1 : -1
-        c.set(.float, duration: 30)
+        c.set(.float, duration: max(30, (target - c.pos).length / 80 + 10))
         emit(.tookOff(c.id))
     }
 
@@ -669,24 +706,39 @@ extension World {
         let aim = abs(c.pos.x - target.x) > 8 ? Vec2(target.x, max(c.pos.y, above.y)) : target
         let to = aim - c.pos
         let dist = to.length
-        let speed = (aim == target ? 55 : 120.0)
+        // (Called to an AI that's working: it gets there in a few seconds, not a stroll across the sky.)
+        let called = c.job?.kind == .claude && c.job?.phase == .travel
+        // Quick enough that you hardly notice, whichever way it's going.
+        let speed = max(called ? 380 : 300, dist / (called ? 2.6 : 3))
         var v = dist > 0.5 ? to * (min(speed, dist * 3 + 10) / dist) : .zero
         v.y += sin(clock * 3.2 + Double(c.id)) * 14 * min(1, (c.pos - target).length / 80)   // gentle bob, calm on landing
         c.vel = c.vel + (v - c.vel) * min(1, 4 * dt)
+        let (lo, hi) = wallsAhead(c, atY: c.pos.y)
         c.pos = c.pos + c.vel * dt
-        let (lo, hi) = horizontalLimits(for: c, atY: c.pos.y)
         c.pos.x = c.pos.x.clamped(lo, hi)
         if let scr = screen(containingX: c.pos.x, y: c.pos.y), c.pos.y > highest(c, scr) { c.pos.y = highest(c, scr) }
         if abs(c.vel.x) > 10 { c.facing = c.vel.x > 0 ? 1 : -1 }
         target = c.floatTarget ?? target
-        if (abs(c.pos.x - target.x) < 6 && c.pos.y <= target.y + 6) || c.timer <= 0 {
-            c.pos = target
+        // There, coming down onto it or rising up to it. (Being under it isn't there yet: it used to jump up the rest.)
+        let there = abs(c.pos.x - target.x) < 6 && abs(c.pos.y - target.y) <= 8
+        if there || c.timer <= 0 {
+            let near = there || (c.pos - target).length < 40
+            if near { c.pos = target }
             c.vel = .zero
             c.floatTarget = nil
+            guard near else {   // never made it: down from where it is
+                c.set(.airborne)
+                if let j = c.job, j.phase == .leaving {
+                    if j.isHobby { c.hobbyRestUntil = clock + rng.range(150, 420) }
+                    c.job = nil
+                }
+                return
+            }
             let landing = allSurfaces(excluding: c).filter { abs($0.y - target.y) <= 2 && $0.supports(x: target.x) }
-            if let s = landing.first(where: { $0.ownerID == World.shelfOwner(c.id) }) ?? landing.max(by: { $0.y < $1.y }) {
+            if let s = landing.first(where: { $0.ownerID == World.shelfOwner(c.id) || $0.ownerID == World.textBoxOwner(c.id) }) ?? landing.max(by: { $0.y < $1.y }) {
                 c.groundOwner = s.ownerID
                 c.set(.land, duration: 0.14)
+                c.landedAt = clock; c.landedHard = 120
                 emit(.landed(c.id, impact: 120))
             } else {
                 c.set(.airborne)
@@ -702,14 +754,23 @@ extension World {
     func updateJob(_ c: Creature, _ j: Job, _ dt: Double, on support: Surface) -> Bool {
         if let sw = j.spotWindow, let w = windows[sw.id] { j.spot = Vec2(w.minX + sw.dx, w.maxY) }
         guard [.idle, .walk, .work].contains(c.activity) else { return false }
+        if j.windowID == nil, let id = j.awayWindow, windows[id] != nil, j.phase == .travel || j.phase == .working {
+            j.windowID = id; j.awayWindow = nil
+            j.shelfSide = gardenInMoss ? nil : shelfSideFor(window: id, near: c.pos.x, for: c.id)
+            j.phase = .travel; j.started = clock; j.spot = nil; j.spotWindow = nil
+        }
+        if stepAsideForTyping(c, j) { return true }
         switch j.phase {
         case .leaving:
             endJob(c.id); return true
         case .finished:
             // Admire the creation for a while. Hobbies end themselves; Claude jobs are ended by the platform.
             if case .hobby = j.kind, let f = j.finishedAt, clock - f > 25 { endJob(c.id); return true }
+            if walkHome(c, j, dt, on: support) { return true }
             if c.activity != .idle || c.timer <= 0 {
-                c.idleVariant = rng.chance(0.4) ? "look" : "idle"
+                if takeABow(c, j) { return true }
+                let justDone = clock - (j.finishedAt ?? clock) < 3
+                c.idleVariant = justDone ? "cheer" : rng.chance(0.4) ? "look" : rng.chance(0.5) ? "sit" : "idle"
                 c.facing = rng.chance(0.7) ? j.propSide : -j.propSide
                 c.set(.idle, duration: rng.range(1.5, 3.5))
             }
@@ -721,7 +782,9 @@ extension World {
             }
             let resting = j.isHobby && !userActive
             if !resting { j.workSeconds += dt * workClockScale }
+            if j.isTreetop { treetopPlay(c, j, dt); return true }
             growGarden(j, dt, tending: !resting)
+            if stroll(c, j, dt, on: support) { return true }
             if j.isHobby && j.garden.allBloomed {
                 finishJob(c.id); return true
             }
@@ -731,19 +794,24 @@ extension World {
                 if resting {
                     c.workPose = "sleep"
                     j.poseTimer = 5
+                } else if let pose = claudePose(j), j.lastTool != .build || rng.chance(0.7) {
+                    c.workPose = pose
+                    j.poseTimer = rng.range(1.4, 2.2)
+                } else if betweenSteps(c, j) {
+                    // (On its text box there's more to do than wait: see Performance.swift.)
                 } else if let mood = claudeMood(c), mood == .waiting || rng.chance(0.5) {
                     // Claude's thinking: now and then it stops to think too, looking up at the thought cloud. Waiting
                     // on you: it turns to you, holding up the lantern.
-                    c.workPose = "look"
+                    c.workPose = mood == .thinking ? "think" : rng.chance(0.4) ? "wave" : "look"
                     if mood == .waiting, let cur = cursor { c.facing = cur.x > c.pos.x ? 1 : -1 }
                     j.poseTimer = rng.range(1.5, 2.5)
                 } else {
                     // Every couple of seconds: a chore (planting, watering, shooing a bug, weeding), or a moment
                     // to admire the plants.
                     if doGardenChore(j) {
-                        c.workPose = "crouch"
+                        c.workPose = World.pose(for: j.garden.lastAction)
                     } else {
-                        c.workPose = rng.chance(0.6) ? "look" : "pet"
+                        c.workPose = rng.chance(0.5) ? "look" : rng.chance(0.5) ? "sit" : "pet"
                     }
                     j.poseTimer = rng.range(1.8, 3.2)
                 }
@@ -755,8 +823,37 @@ extension World {
         }
     }
 
+    /// The pose that goes with a garden chore.
+    static func pose(for action: GardenAction?) -> String {
+        switch action {
+        case .plant, .weed, .mystery: return "dig"
+        case .water: return "water"
+        case .shoo: return "wave"
+        case .bloom, .snap, .ladybug: return "clap"
+        case .harvest: return "cheer"
+        case .dew: return "look"
+        case nil: return "crouch"
+        }
+    }
+
+    /// What it does while the AI is at a step: digging in (editing a file), hammering away (running a command), or
+    /// looking (reading, searching, the web). Nil a few seconds after the last step.
+    func claudePose(_ j: Job) -> String? {
+        guard j.kind == .claude, !j.needsYou, clock - j.lastToolTime < 3.5 else { return nil }
+        switch j.lastTool {
+        case .build: return j.blocks % 3 == 0 ? "snip" : "dig"
+        case .run: return "tap"
+        case .look: return ["Read", "NotebookRead"].contains(j.lastToolName) ? "read" : "search"
+        case .web: return "scope"
+        case .plan: return "note"
+        case .spawn: return "wave"
+        case .other, nil: return nil
+        }
+    }
+
     /// Knocked, dragged or dropped away from its spot.
     private func strayed(_ c: Creature, _ j: Job) -> Bool {
+        if let r = strollRange(c, j) { return !isOnTextBox(c) || c.pos.x < r.lowerBound - 14 || c.pos.x > r.upperBound + 40 }
         if j.shelfSide != nil {
             guard let sp = standPoint(j, workerID: c.id) else { return true }
             return c.groundOwner != World.shelfOwner(c.id) || abs(sp.x - c.pos.x) > 30
@@ -767,8 +864,22 @@ extension World {
 
     private func travel(_ c: Creature, _ j: Job, _ dt: Double, on support: Surface) -> Bool {
         // The window went away (closed, minimised) or this is taking too long: set up shop right here.
-        if j.windowID != nil && j.windowID.flatMap({ windows[$0] }) == nil { j.windowID = nil; j.shelfSide = nil }
+        if j.windowID != nil && j.windowID.flatMap({ windows[$0] }) == nil { j.awayWindow = j.windowID; j.windowID = nil; j.shelfSide = nil }
         if clock - j.started > 60 { j.shelfSide = nil }
+
+        // Up onto the AI's text box, and it stays there until the AI is done.
+        if let sp = textBoxStand(j, workerID: c.id) {
+            j.shelfSide = nil
+            if isOnTextBox(c) {
+                if abs(sp.x - c.pos.x) < 6 { beginWork(c, j); return true }
+                c.facing = sp.x > c.pos.x ? 1 : -1
+                if c.activity != .walk { c.set(.walk, duration: 9999) }
+                move(c, dt, speed: c.species.walkSpeed, on: support, ledgeTurnChance: 1)
+            } else {
+                startFloat(c, to: sp, ride: j.rideUp == .bounce ? .dandelion : j.rideUp)
+            }
+            return true
+        }
 
         if j.shelfSide != nil, let sp = standPoint(j, workerID: c.id) {
             if support.ownerID == World.shelfOwner(c.id) {
@@ -812,35 +923,29 @@ extension World {
         }
 
         // Gardening in the moss: up onto the window's top edge (the end away from the project's bonsai).
-        var onTop: Surface?
+        var onTop = false, want = c.pos.x.clamped(support.minX + 100, max(support.minX + 100, support.maxX - 100))
         if gardenInMoss, let id = j.windowID, let w = windows[id],
            let top = surfaces.filter({ $0.ownerID == id && $0.kind == .windowTop && $0.width >= 160 }).max(by: { $0.width < $1.width }),
            let scr = screens.first(where: { w.midX >= $0.minX && w.midX < $0.maxX }) ?? screens.first {
             let bonsaiLeft = w.minX - scr.minX < scr.maxX - w.maxX
-            let x = (bonsaiLeft ? top.maxX - 90 : top.minX + 90).clamped(top.minX + 40, top.maxX - 40)
+            let end = (bonsaiLeft ? top.maxX - 90 : top.minX + 90).clamped(top.minX + 40, top.maxX - 40)
+            let x = elbowRoom(c, j, near: end, on: top, from: top.minX + 40, to: top.maxX - 40)
             if support.ownerID != id {
                 startFloat(c, to: Vec2(x, top.y), ride: j.rideUp == .bounce ? .dandelion : j.rideUp)
                 return true
             }
-            onTop = top
-            j.gardenX = x
+            onTop = true; want = x
         }
         // No shelf: work on the floor (under the Claude window if there is one).
-        if onTop == nil, support.kind != .floor, let floor = floorBelow(c.pos.x) {
+        if !onTop, support.kind != .floor, let floor = floorBelow(c.pos.x) {
             startFloat(c, to: Vec2(c.pos.x, floor.y))
             return true
         }
-        var want = c.pos.x.clamped(support.minX + 100, max(support.minX + 100, support.maxX - 100))
-        if onTop != nil, let gx = j.gardenX {
-            want = gx
-        } else if let id = j.windowID, let w = windows[id] {
-            want = (w.maxX - 80).clamped(max(support.minX + 100, w.minX + 30), min(support.maxX - 100, max(w.minX + 31, w.maxX - 30)))
-        }
-        // Give other Gremlets' projects some elbow room.
-        for o in creatures where o !== c {
-            guard let oj = o.job, let a = jobAnchor(oj, workerID: o.id), abs(a.y - support.y) < 2, abs(a.x - want) < 130 else { continue }
-            let pushed = a.x + (want >= a.x ? 130 : -130)
-            if pushed > support.minX + 100 && pushed < support.maxX - 100 { want = pushed }
+        if !onTop {
+            if let id = j.windowID, let w = windows[id] {
+                want = (w.maxX - 80).clamped(max(support.minX + 100, w.minX + 30), min(support.maxX - 100, max(w.minX + 31, w.maxX - 30)))
+            }
+            want = elbowRoom(c, j, near: want, on: support, from: support.minX + 100, to: max(support.minX + 100, support.maxX - 100))
         }
         if j.spot == nil && abs(want - c.pos.x) >= 8 && clock - j.started > 20 { want = c.pos.x }  // don't wander forever
         // Peeking around a screen edge can leave a Gremlet past where it may walk: step back in first.
@@ -853,12 +958,38 @@ extension World {
         return true
     }
 
+    /// A place to work with room round it: the nearest to `x` that no other worker has or is on the way to, every
+    /// 130 points along (closer together where there isn't the space). Once picked it's kept, so two on their way
+    /// never swap about.
+    private func elbowRoom(_ c: Creature, _ j: Job, near x: Double, on s: Surface, from lo: Double, to hi: Double) -> Double {
+        let origin = windows[s.ownerID]?.minX ?? s.minX
+        let taken = creatures.compactMap { o -> Double? in
+            guard o !== c, let oj = o.job else { return nil }
+            if oj.phase != .travel || oj.claim == nil { return o.groundOwner == s.ownerID ? o.pos.x : nil }
+            return oj.claim.flatMap { $0.owner == s.ownerID ? $0.x + origin : nil }
+        }
+        func room(_ x: Double) -> Double { taken.map { abs($0 - x) }.min() ?? .infinity }
+        // (Never where a tree stands: nothing's planted there.)
+        let zones = treeZones
+        func tree(_ x: Double) -> Bool { zones.contains { s.y >= $0.minY && s.y <= $0.maxY && x > $0.minX - 60 && x < $0.maxX + 60 } }
+        if let mine = j.claim, mine.owner == s.ownerID, case let x = mine.x + origin, x >= lo, x <= hi, room(x) >= 40, !tree(x) { return x }
+        var spots: [(x: Double, need: Double)] = []
+        for (step, need) in [(130.0, 120.0), (10.0, 60.0)] {
+            for k in 0...Int(max(0, hi - lo) / step) { spots += [(x - Double(k) * step, need), (x + Double(k) * step, need)] }
+        }
+        spots.removeAll { $0.x < lo || $0.x > hi }
+        if spots.contains(where: { !tree($0.x) }) { spots.removeAll { tree($0.x) } }
+        let pick = spots.first { room($0.x) >= $0.need }?.x ?? spots.max { room($0.x) < room($1.x) }?.x ?? x
+        j.claim = (s.ownerID, pick - origin)
+        return pick
+    }
+
     private func beginWork(_ c: Creature, _ j: Job) {
         if let side = j.shelfSide, c.groundOwner == World.shelfOwner(c.id) {
             j.propSide = -side                       // face back toward the window, creation in between
         } else {
             j.shelfSide = nil
-            if let s = supportingSurface(for: c) {
+            if isOnTextBox(c) { j.propSide = -1 } else if let s = supportingSurface(for: c) {
                 j.propSide = (s.maxX - c.pos.x) >= (c.pos.x - s.minX) ? 1 : -1
                 if min(s.maxX - c.pos.x, c.pos.x - s.minX) > 80 { j.propSide = rng.chance(0.5) ? 1 : -1 }
             }
@@ -870,6 +1001,7 @@ extension World {
         j.phase = .working
         j.poseTimer = 0
         c.set(.work, duration: 9999)
+        if isOnTextBox(c) { limberUp(c, j) }
     }
 }
 

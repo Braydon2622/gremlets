@@ -8,7 +8,7 @@ enum SproutArt {
     private static var cache: [String: CGImage] = [:]
 
     static func image(_ kind: MossSprout.Kind, stage: Int, night: Bool, tint: UInt32? = nil) -> CGImage {
-        let key = "\(kind.rawValue)\(stage)\(night)\(tint ?? 0)"
+        let key = "\(kind.rawValue)\(stage)\(night)\(tint.map(String.init) ?? "-")"
         if let i = cache[key] { return i }
         var cv = PixelCanvas(9, 11)
         if stage == 0 {
@@ -81,6 +81,29 @@ enum SproutArt {
             } else {
                 cv.rect(3, 7, 3, 2, tint); cv.set(4, 9, tint)
             }
+        case .dayFlower:
+            // `tint` is which of World.dayFlowers it is.
+            for y in 0...6 { cv.set(4, y, stem) }
+            cv.set(3, 1, leaf); cv.set(2, 2, leaf); cv.set(5, 2, leaf); cv.set(6, 3, leaf)
+            let n = Int(tint % 7)
+            let c: UInt32 = [0x6C7BE8, 0xE8483A, 0xFFD23C, 0x3F7BE0, 0xF08CC8, 0xF58A28, 0xC45AB8][n], l: UInt32 = [0xA3AEFF, 0xFF7A66, 0xFFEB8A, 0x7FB0FF, 0xFFC4E4, 0xFFBE5A, 0xE79ADC][n]
+            guard ripe else { cv.rect(3, 6, 3, 2, c); cv.set(4, 8, l); break }
+            switch n {
+            case 0:   // bells nodding from a bent stem
+                cv.set(4, 7, stem); cv.set(4, 8, stem); cv.set(5, 9, stem); cv.set(3, 9, stem)
+                for (x, y) in [(1, 7), (6, 7), (5, 4)] { cv.rect(x, y, 2, 2, c); cv.set(x, y + 1, l) }
+            case 1, 2:   // an open cup
+                cv.rect(2, 7, 5, 2, c); cv.hspan(1, 7, 9, c); cv.set(2, 9, l); cv.set(6, 9, l); cv.set(3, 8, l); cv.hspan(3, 5, 6, c)
+                cv.set(4, 9, n == 1 ? 0x3A2A2A : 0xF0A020); cv.set(4, 8, n == 1 ? 0x3A2A2A : 0xF0A020)
+            case 4:   // two ruffled petals
+                cv.rect(1, 7, 3, 3, l); cv.rect(5, 7, 3, 3, l); cv.rect(3, 6, 3, 3, c); cv.set(4, 6, 0xFFF4FA)
+            case 6:   // a spire of bells
+                for (y, x0, x1) in [(4, 2, 6), (5, 2, 6), (6, 2, 6), (7, 3, 5), (8, 3, 5), (9, 4, 4), (10, 4, 4)] { cv.hspan(x0, x1, y, y % 2 == 0 ? c : l) }
+                cv.set(3, 4, 0xFFE6F8); cv.set(5, 6, 0xFFE6F8)
+            default:   // a ragged round head
+                for (x, y) in [(4, 10), (2, 10), (6, 10), (1, 8), (7, 8), (2, 6), (6, 6)] { cv.set(x, y, l) }
+                cv.rect(2, 7, 5, 3, c); cv.hspan(3, 5, 6, c); cv.set(4, 8, n == 3 ? 0x2A3A9A : 0xC05A14); cv.set(3, 9, l); cv.set(5, 9, l)
+            }
         case .daisy:
             for y in 0...5 { cv.set(4, y, stem) }
             cv.set(3, 2, leaf); cv.set(2, 3, leaf); cv.set(5, 3, leaf); cv.set(6, 4, leaf)
@@ -143,20 +166,11 @@ enum MoodArt {
     /// `dots` 0...3 lit.
     static func thought(dots: Int) -> CGImage {
         if let i = cache[dots] { return i }
-        var cv = PixelCanvas(17, 12)
-        let white: UInt32 = 0xFFFFFF, soft: UInt32 = 0xE6EAF2
-        // The cloud: three puffs.
-        cv.blob(6, 7.5, 4.2, 3.2, base: white, light: white, shade: soft)
-        cv.blob(11, 7.8, 4.4, 3.4, base: white, light: white, shade: soft)
-        cv.blob(8.5, 9.2, 3.6, 2.4, base: white, light: white, shade: soft)
-        // Two little bubbles trailing down to its head.
-        cv.blob(3.2, 2.6, 1.3, 1.2, base: white, light: white, shade: soft)
-        cv.set(1, 0, white)
-        for k in 0..<3 { cv.set(5 + k * 3, 7, k < dots ? 0x6E7891 : 0xC9CFDC); cv.set(6 + k * 3, 7, k < dots ? 0x6E7891 : 0xC9CFDC) }
-        let keep = cv.px.indices.filter { cv.px[$0] == white }
-        cv.outline(0.7)
-        for i in keep { cv.px[i] = white }
-        let img = cv.image
+        // Paper and ink, like the cards they talk on, so it shows on any window.
+        var rows = ["....kkkk.kkk.....", "..kkppppkpppkk...", ".kppppppppppppk..", "kpppppppppppppkk.", "kppppppppppppppk.", "kpp11pp22pp33ppk.",
+                    "kpp11pp22pp33ppk.", ".ksspppppppppsk..", "..kksskksssskk...", "...kkk.kkkkk.....", "..kpk............", "..kkk............", ".kk.............."]
+        for k in 1...3 { rows = rows.map { $0.replacingOccurrences(of: "\(k)", with: k <= dots ? "d" : "l") } }
+        let img = Effects.pixels(rows, ["k": 0x3A2A20, "p": 0xFFF9EA, "s": 0xEBDDC0, "d": 0x5E9E46, "l": 0xDCCFB2])
         cache[dots] = img
         return img
     }

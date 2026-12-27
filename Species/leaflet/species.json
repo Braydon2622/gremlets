@@ -4,6 +4,7 @@
   "family" : "spirit",
   "flies" : false,
   "floats" : false,
+  "hands" : 19.100000000000001,
   "jumpPower" : 1,
   "name" : "Leaflet",
   "scale" : 3,

@@ -17,6 +17,7 @@ final class Showcase {
     private var began: CFTimeInterval = 0
     private var savedGrove: Data?
     private var savedBook: BonsaiBook?
+    private var savedMoss: (minutes: Double, care: Double)?
     private(set) var running = false
     var onFinish: () -> Void = {}
 
@@ -41,6 +42,7 @@ final class Showcase {
         running = true
         savedGrove = world.grove.encoded()
         savedBook = world.bonsaiBook
+        savedMoss = (world.mossMinutes, world.mossCare)
         world.workClockScale = 70   // ivy covers the window in a quarter of a minute instead of a quarter of an hour
         // An established tree with a few sessions behind it, so what grows during the show is visible.
         var tree = Bonsai(project: "Gremlets", now: Date().timeIntervalSince1970 - 86400 * 12)
@@ -109,7 +111,8 @@ final class Showcase {
         world.workClockScale = 1
         if let d = savedGrove, let g = Grove.decode(d) { world.loadGrove(g) }
         if let b = savedBook { world.loadBonsai(b) }
-        savedGrove = nil; savedBook = nil
+        if let m = savedMoss { world.mossMinutes = m.minutes; world.mossCare = m.care }
+        savedGrove = nil; savedBook = nil; savedMoss = nil
         onFinish()
     }
 }

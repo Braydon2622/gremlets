@@ -7,12 +7,12 @@
 #   gremlet hide | show          hide them (e.g. before you present) / bring them back  (same as ⌃⌥G)
 #   gremlet say "text" [seconds] the Gremlet nearest your cursor pops up with a speech bubble (default 8 s)
 #   gremlet hobby [shelf|floor|<platform>]  the Gremlet nearest your cursor starts a window-box garden now; platforms:
-#                                plank stone leaf cloud mushroom branch swing basket carpet treehouse snail
+#                                plank stone leaf mushroom branch treehouse snail
 #   gremlet status               what's out and whether a focus timer is running
 #   gremlet meteors | festival | lanterns   start a little grove moment now
 #   gremlet ferry | merchant     call the sky ferry, or the traveling merchant
+#   gremlet agents               open the Agents window (every AI conversation on this Mac)
 #   gremlet open-home            open the Gremlets Home window (everything in one place)
-#   gremlet workshop             what the Workshop saw today: minutes, the craft you are on, the dream
 #   gremlet fullscreen [off]     preview how they tidy into the corners when an app is full screen (30 s)
 #   gremlet plant                swap the corner plant for another one now
 #   gremlet notch                someone climbs up to the home under the notch for a nap in the hammock
@@ -35,11 +35,9 @@
 #   gremlet jar                  fireflies in the jar on the rain barrel now
 #   gremlet seeds                seeds from a friend for the vegetable patch now
 #   gremlet morningcard          yesterday's postcard in the mailbox now
-#   gremlet office [status|open|report|demo|sync|board|standup|fireworks|rain|visit|lap [pnl]|test [info|good|warn|urgent]|selftest|settings]   the Back Office
-#   gremlet office pin "title" ["detail"] ["https://link"]   a reminder on the Notice Board (clear "title" takes it down;
 #                                                       update "title" … posts an update for two days)
 #   gremlet home                 everyone waves goodbye and leaves the screen
-#   gremlet family <name>        add every Gremlet in a family (animal, insect, dragon, dino, mythic, spirit, guardian, versionone, versiontwo)
+#   gremlet family <name>        add every Gremlet in a family (animal, insect, dragon, dino, mythic, spirit, guardian)
 #   gremlet nudge                the hanging home swings; whoever's inside comes out to wave
 #   gremlet pantry [n]           what's in the pantry (or set it, 0-6), the care points, the house's stage
 #   gremlet ask [idea] [name]    what the right-click menu does: with no idea, lists what each could do now
@@ -78,15 +76,15 @@ case "${1:-}" in
     for a in "${@:2}"; do
       case "$a" in
         shelf) q="${q}shelf=1&" ;; floor) q="${q}shelf=0&" ;;
-        plank|stone|leaf|cloud|mushroom|branch|swing|basket|carpet|treehouse|snail) q="${q}style=$a&" ;;
+        plank|stone|leaf|mushroom|branch|treehouse|snail) q="${q}style=$a&" ;;
       esac
     done
     call "$q" >/dev/null ;;
   wish)    call wish >/dev/null && echo "✨" ;;   # shh
   status)  call status GET; echo ;;
   ferry)   call ferry >/dev/null ;;
+  agents) call agents >/dev/null ;;
   open-home) call open-home >/dev/null ;;
-  workshop) call workshop; echo ;;
   merchant) call merchant >/dev/null ;;
   kite)    call kite; echo ;;
   stairs|cart|chest|expedition|boost|notch|plant) call "$1"; echo ;;
@@ -103,13 +101,7 @@ case "${1:-}" in
   jar)     call jar; echo ;;
   seeds)   call seeds; echo ;;
   morningcard) call morningcard; echo ;;
-  office)  case "${2:-status}" in
-             test) call "office?do=test&severity=${3:-good}" ;;
-             lap) call "office?do=lap&pnl=${3:-40}" ;;
-             event) curl -s -m 3 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=event" --data-urlencode "json=${3:-}" "${URL}/office" ;;
-             pin|clear|update) curl -s -m 3 -G -X POST -H 'X-Gremlets: 1' --data-urlencode "do=$2" --data-urlencode "title=${3:-}" --data-urlencode "detail=${4:-}" --data-urlencode "link=${5:-}" "${URL}/office" ;;
-             *) call "office?do=${2:-status}" ;;
-           esac; echo ;;
+  power)   call "power?on=$([ "${2:-on}" = off ] && echo 0 || echo 1)"; echo ;;
   home)    call home; echo ;;
   family)  call "family?name=${2:-}"; echo ;;
   nudge)   call nudge; echo ;;

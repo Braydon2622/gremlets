@@ -82,6 +82,8 @@ public struct Expedition: Sendable {
     var stage = 0
     var replans = 0
     var strayedSince: Double?
+    /// Legs it was turned back on: not planned again on this trip.
+    var refused: [Leg] = []
     public let startedAt: Double
     public var leg: Leg? { index < legs.count ? legs[index] : nil }
     public var methods: [LegMethod] { legs.map(\.method) }
@@ -130,6 +132,12 @@ extension World {
         surfaces.contains { $0.y < top - 1 && $0.y > bottom + 1 && $0.supports(x: x) && !World.isCartOwner($0.ownerID) }
     }
 
+    /// The end of this walkable piece isn't the end of the window: its top carries on under a busy bit of menu bar, and
+    /// nobody walks off there (see `move`).
+    func carriesOn(_ s: Surface, at x: Double) -> Bool {
+        s.kind == .windowTop && topEdges.contains { $0.ownerID == s.ownerID && abs($0.y - s.y) < 3 && $0.supports(x: x) }
+    }
+
     /// The nodes to plan over, plus wherever we're standing and wherever the goal is (either may be a perch too
     /// narrow to count as a node, like a roof ridge).
     func planNodes(start: Surface, also: Surface? = nil) -> [Surface] {
@@ -144,6 +152,9 @@ extension World {
         surfaces.first { abs($0.y - ch.pos.y) < 3 && $0.supports(x: ch.pos.x) && !World.isCartOwner($0.ownerID) }
     }
 
+    /// Ways of getting about that are left out when motion's reduced.
+    static let wildLegs: Set<LegMethod> = [.zip, .grapple, .glide]
+
     /// The cheapest way (in seconds) from `a` straight to `b`, if there is one.
     func leg(from a: Surface, to b: Surface, for c: Creature, nodes: [Surface]) -> (Leg, Double)? {
         let dy = b.y - a.y
@@ -152,6 +163,8 @@ extension World {
         let aMid = (a.minX + a.maxX) / 2, bMid = (b.minX + b.maxX) / 2
         var best: (Leg, Double)?
         func consider(_ method: LegMethod, actX: Double, dir: Double, cost: Double) {
+            if gentle, World.wildLegs.contains(method) { return }
+            if let no = c.expedition?.refused, no.contains(where: { $0.method == method && $0.dir == dir && sameNode($0.from, a) && sameNode($0.to, b) }) { return }
             if best == nil || cost < best!.1 { best = (Leg(from: a, to: b, method: method, actX: actX, dir: dir), cost) }
         }
         // Straight across onto a neighbour at about the same height (a small step up or down is taken in stride).
@@ -167,7 +180,7 @@ extension World {
         }
         if dy < -10 {
             // Step off the end and drop onto it, when nothing is in the way.
-            for (edgeX, dir) in [(a.maxX + 14, 1.0), (a.minX - 14, -1.0)] where b.supports(x: edgeX) && !blocked(x: edgeX, from: a.y, to: b.y, nodes: nodes) {
+            for (edgeX, dir) in [(a.maxX + 14, 1.0), (a.minX - 14, -1.0)] where b.supports(x: edgeX) && !carriesOn(a, at: edgeX) && !blocked(x: edgeX, from: a.y, to: b.y, nodes: nodes) {
                 consider(.drop, actX: edgeX, dir: dir, cost: 1 + (a.y - b.y) / 1200)
                 break
             }
@@ -314,7 +327,7 @@ extension World {
         guard c.expedition == nil, c.job == nil, c.play == nil, c.groveTask == nil, c.isGrounded, !calm, clock >= nextExpeditionAt,
               c.energy > 0.35, c.homeUntil == nil else { return }
         if let chest = chests.first(where: { ch in ch.carriedBy == nil && !creatures.contains { $0.expedition?.goal == .treasure(ch.id) } }) {
-            add("treasure", 1.8) { if !self.startExpedition(c, .treasure(chest.id)) { c.set(.idle, duration: 1) } }
+            add("treasure", 1.8) { if !self.startExpedition(c, .treasure(chest.id)) { self.nextExpeditionAt = self.clock + 30; c.set(.idle, duration: 1) } }
         }
         if clock >= nextSummitAt, userActive {
             add("summit", 0.5) { if !self.startExpedition(c, .summit) { self.nextSummitAt = self.clock + 600; c.set(.idle, duration: 1) } }
@@ -374,6 +387,8 @@ extension World {
                     if ex.strayedSince == nil { ex.strayedSince = clock }
                     if clock - ex.strayedSince! > 0.6 { replan(c, &ex, from: s); continue }
                 }
+                // (Motion's just been reduced: another way, or the trip's over.)
+                if gentle, World.wildLegs.contains(leg.method) { replan(c, &ex, from: s); continue }
                 if clock - ex.legStarted > (World.legTimeout[leg.method] ?? 20) { replan(c, &ex, from: s); continue }
                 c.expedition = ex
             }
@@ -438,6 +453,21 @@ extension World {
         c.expedition = ex
     }
 
+    /// Turned back on the way to a leg's spot. Nothing changes by trying again, so that leg is off the map: another
+    /// way round, or home (`replan` gives up after a few).
+    func refuseLeg(_ c: Creature, on s: Surface) {
+        guard var ex = c.expedition else { return }
+        switch ex.phase {
+        case .opening: openChest(c)      // as close as it gets
+        case .fetching: giveUp(c)
+        case .outbound, .homebound:
+            guard let leg = ex.leg else { giveUp(c); return }
+            ex.refused.append(leg)
+            c.expedition = ex            // (the planner reads what's been refused from here)
+            replan(c, &ex, from: s)
+        }
+    }
+
     func reachedEnd(_ c: Creature, _ ex: inout Expedition, on s: Surface) {
         switch ex.phase {
         case .outbound:
@@ -453,8 +483,7 @@ extension World {
             case .plant(let wid):
                 // Arrived: plant a tuft here.
                 c.expedition = nil
-                if let w = windows[wid], s.ownerID == wid {
-                    let x = (c.pos.x + c.facing * 30).clamped(s.minX + 20, s.maxX - 20)
+                if let w = windows[wid], s.ownerID == wid, let x = plantingPlace(near: (c.pos.x + c.facing * 30).clamped(s.minX + 20, s.maxX - 20), on: s, room: World.patchRoom) {
                     startMossTask(c, .plant(window: wid, offset: x - w.minX), walkTo: x)
                 }
             }
@@ -675,7 +704,6 @@ extension World {
         c.zip = ZipRide(zipline: id, t: 0)
         c.groundOwner = nil
         c.facing = z.bottom.x > z.top.x ? 1 : -1
-        c.pos = z.top - Vec2(0, Zipline.hang)
         c.set(.float, duration: 30)
         expeditionEvents.append(.zipped(by: c.id, zipline: id))
         emit(.tookOff(c.id))
@@ -691,7 +719,8 @@ extension World {
         let speed = min(440, 150 + 560 * ride.t)
         ride.t = min(1, ride.t + speed / length * dt)
         let sag = sin(ride.t * .pi) * 7
-        c.pos = z.top + span * ride.t - Vec2(0, Zipline.hang + sag)
+        // It swings over to the line in the first moments rather than jumping there.
+        c.pos += (z.top + span * ride.t - Vec2(0, Zipline.hang + sag) - c.pos) * min(1, c.animTime / 0.3)
         c.vel = span * (speed / length)
         c.zip = ride
         if ride.t >= 1 {

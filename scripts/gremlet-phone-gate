@@ -323,6 +323,8 @@ ask = {
     "pid": os.environ.get("GATE_PID", ""),
     "origin": os.environ.get("GREMLETS_ORIGIN", "")[:40],
     "tool": tool,
+    # An agent that lives in the Gremlets window asks there; the phone only hears about it while you are away.
+    "inside": bool(os.environ.get("GREMLETS_INSIDE")),
 }
 if event == "PermissionRequest":
     # Only what the phone needs to show: the command, the file, the address. Kept short.

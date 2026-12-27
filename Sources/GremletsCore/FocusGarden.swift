@@ -60,6 +60,13 @@ public struct FocusGarden: Codable, Equatable, Sendable {
 
     public init() {}
 
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        plants = try c.decodeIfPresent(SavedList<FocusPlant>.self, forKey: .plants)?.items ?? []
+        total = try c.decodeIfPresent(Int.self, forKey: .total) ?? plants.count
+        lastWatered = try c.decodeIfPresent(String.self, forKey: .lastWatered)
+    }
+
     public mutating func add(_ p: FocusPlant) {
         plants.append(p)
         if plants.count > FocusGarden.capacity { plants.removeFirst(plants.count - FocusGarden.capacity) }

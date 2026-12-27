@@ -52,7 +52,7 @@ extension World {
     /// Flowers in the moss worth a visit: daisies, dandelions and friends' blooms, still growing or just open.
     func beeFlowers() -> [(id: Int, at: Vec2)] {
         sprouts.compactMap { sp in
-            guard sp.kind == .daisy || sp.kind == .dandelion || sp.kind == .friendBloom, sp.growth >= 0.2,
+            guard sp.kind == .daisy || sp.kind == .dandelion || sp.kind == .friendBloom || sp.kind == .dayFlower, sp.growth >= 0.2,
                   let w = windows[sp.windowID] else { return nil }
             let p = Vec2(w.minX + sp.offset, w.maxY + 6)
             guard surfaces.contains(where: { $0.ownerID == sp.windowID && $0.kind == .windowTop && $0.supports(x: p.x) }) else { return nil }
@@ -137,7 +137,7 @@ extension World {
             if abs(c.pos.x - x) > 6, clock - t.started < 25 { c.targetX = x; c.set(.walk, duration: 10); return }
             t.acting = true; c.mossTask = t
             c.carrying = "broom"
-            c.workPose = "crouch"; c.set(.work, duration: 3)
+            c.workPose = "dig"; c.set(.work, duration: 3)
             return
         }
         c.mossTask = nil

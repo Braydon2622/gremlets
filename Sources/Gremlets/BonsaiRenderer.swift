@@ -9,6 +9,7 @@ final class BonsaiRenderer {
 
     private struct TreeLayer { let layer: CALayer; var key: String; var si: Int; var tag: CATextLayer; var lastBase: CGPoint }
     private var trees: [String: TreeLayer] = [:]
+    var treeLayers: [CALayer] { trees.values.map(\.layer) }
     private var images: [String: (CGImage, CGPoint)] = [:]
     private var brackets: [Int: (layer: CALayer, key: String)] = [:]
     private var ivy: [Int: (layer: CALayer, key: String)] = [:]
@@ -40,6 +41,8 @@ final class BonsaiRenderer {
     }
 
     func rebuild() {
+        careTag?.layer.removeFromSuperlayer(); careTag = nil
+        for l in waitLanterns.values { l.removeFromSuperlayer() }; waitLanterns.removeAll()
         for t in trees.values { t.layer.removeFromSuperlayer(); t.tag.removeFromSuperlayer() }
         trees.removeAll()
         for b in brackets.values { b.layer.removeFromSuperlayer() }; brackets.removeAll()
@@ -54,9 +57,53 @@ final class BonsaiRenderer {
         renderTrees()
         renderIvy()
         renderLedges()
+        renderSwings()
         renderNests()
         renderNightLife()
         renderWaitLanterns()
+        renderCareTag()
+    }
+
+    // MARK: Whose tree it is
+
+    private var careTag: (layer: CATextLayer, project: String)?
+    private var careLook: (at: Vec2, project: String?, since: CFTimeInterval)?
+
+    /// The pointer resting on a tree somebody looks after: a small tag over it says who. Never while you type, or with
+    /// a Gremlet under the pointer.
+    private func renderCareTag() {
+        let now = CACurrentMediaTime()
+        guard let cur = world.cursor, !world.youAreTyping, !world.compact, NSEvent.pressedMouseButtons == 0 else { careLook = nil; hideCareTag(); return }
+        if careLook?.at != cur {
+            // (Anywhere over the tree, leaves and all.)
+            let on = world.creature(at: cur) == nil ? world.bonsai(at: cur)?.project : nil
+            careLook = (cur, on, on != nil && on == careLook?.project ? careLook!.since : now)
+        }
+        guard let project = careLook?.project, now - careLook!.since > 0.3, let p = world.bonsaiPlacements.first(where: { $0.project == project }),
+              let c = world.carer(of: project), let name = overlay.speciesName(c.species),
+              let (si, pt) = local(p.base + Vec2((p.layout.bounds.minX + p.layout.bounds.maxX) / 2, p.layout.bounds.maxY) * p.scale) else { hideCareTag(); return }
+        if careTag?.project != project {
+            hideCareTag()
+            let l = CATextLayer()
+            let font = NSFont.systemFont(ofSize: 10, weight: .semibold), words = "\(name)'s tree, \(c.days) day\(c.days == 1 ? "" : "s")"
+            let str = NSAttributedString(string: words, attributes: [.font: font, .foregroundColor: NSColor.white])
+            l.string = str; l.alignmentMode = .center; l.cornerRadius = 5; l.zPosition = 24
+            l.backgroundColor = NSColor(red: 0.16, green: 0.24, blue: 0.13, alpha: 0.85).cgColor
+            l.actions = ["position": NSNull(), "bounds": NSNull(), "contents": NSNull()]
+            l.bounds = CGRect(x: 0, y: 0, width: ceil(str.size().width) + 14, height: 15)
+            attach(l, si)
+            let fade = CABasicAnimation(keyPath: "opacity"); fade.fromValue = 0; fade.toValue = 1; fade.duration = 0.15
+            l.play(fade, forKey: "in")
+            careTag = (l, project)
+        }
+        guard let l = careTag?.layer else { return }
+        let f = screens[si].frame, w = l.bounds.width / 2 + 4
+        l.position = CGPoint(x: min(max(pt.x, w), f.width - w).rounded(), y: min(pt.y + 12, f.height - 40).rounded())
+    }
+
+    private func hideCareTag() {
+        guard let t = careTag else { return }
+        fadeOut(t.layer); careTag = nil
     }
 
     private var waitLanterns: [String: CALayer] = [:]
@@ -75,10 +122,10 @@ final class BonsaiRenderer {
                 l.shadowColor = NSColor(red: 1, green: 0.8, blue: 0.35, alpha: 1).cgColor; l.shadowOpacity = 0.9; l.shadowRadius = 9; l.shadowOffset = .zero
                 l.zPosition = 2.6
                 let pulse = CABasicAnimation(keyPath: "shadowRadius"); pulse.fromValue = 5; pulse.toValue = 14; pulse.duration = 1.1; pulse.autoreverses = true; pulse.repeatCount = .infinity
-                l.add(pulse, forKey: "pulse")
+                l.play(pulse, forKey: "pulse")
                 let swing = CABasicAnimation(keyPath: "transform.rotation.z"); swing.fromValue = -0.08; swing.toValue = 0.08; swing.duration = 1.6; swing.autoreverses = true; swing.repeatCount = .infinity
                 swing.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                l.add(swing, forKey: "swing")
+                l.play(swing, forKey: "swing")
                 popIn(l); return l
             }()
             attach(l, si)
@@ -147,7 +194,7 @@ final class BonsaiRenderer {
         let g = CAAnimationGroup(); g.animations = [path, blink]; g.duration = Double.random(in: 3...5)
         g.isRemovedOnCompletion = false; g.fillMode = .forwards
         CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-        l.add(g, forKey: "fly"); CATransaction.commit()
+        l.play(g, forKey: "fly"); CATransaction.commit()
     }
 
     private var carried: [Int: CALayer] = [:]
@@ -196,9 +243,9 @@ final class BonsaiRenderer {
         let flap = CAKeyframeAnimation(keyPath: "contents"); flap.values = PropArt.bird; flap.calculationMode = .discrete; flap.duration = 0.3; flap.repeatCount = .infinity
         let g = CAAnimationGroup(); g.animations = [fly]; g.duration = 6
         g.isRemovedOnCompletion = false; g.fillMode = .forwards
-        l.add(flap, forKey: "flap")
+        l.play(flap, forKey: "flap")
         CATransaction.begin(); CATransaction.setCompletionBlock { l.removeFromSuperlayer() }
-        l.add(g, forKey: "visit"); CATransaction.commit()
+        l.play(g, forKey: "visit"); CATransaction.commit()
     }
 
     /// The Gremlet whose session a live tree belongs to, while it's still on its way to the window.
@@ -230,14 +277,14 @@ final class BonsaiRenderer {
             let key = "\(p.project)|\(tree.edits)|\(tree.blooms)|\(tree.fruit)|\(tree.branches.count)|\(tree.sessions)|\(world.month)|\(world.isNight)|\(scaleQ)|\(Int(age))"
             var t = trees[p.project] ?? {
                 let l = pixelLayer()
-                l.zPosition = p.slot >= 0 ? -3 : 2
+                l.zPosition = p.slot >= 0 ? -3 : 1.45   // under speech cards
                 // A slow sway from the base, like a breeze in the canopy.
                 let sway = CABasicAnimation(keyPath: "transform.rotation.z")
                 sway.fromValue = -0.012; sway.toValue = 0.012
                 sway.duration = 3.1 + Double(tree.seed % 13) * 0.2
                 sway.autoreverses = true; sway.repeatCount = .infinity
                 sway.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-                l.add(sway, forKey: "sway")
+                l.play(sway, forKey: "sway")
                 let tag = CATextLayer()
                 tag.alignmentMode = .center
                 tag.cornerRadius = 4
@@ -423,6 +470,98 @@ final class BonsaiRenderer {
         }
     }
 
+    /// Mossy ledges up a window's side, to see through when your mouse is near.
+    var ledgeThings: [SeeThrough.Thing] { ledges.map { .init(id: "ledge\($0)", body: [$1.layer]) } }
+
+    // MARK: The swing, and things Gremlets do at the tree
+
+    private var swings: [String: (layer: CALayer, px: Int)] = [:]
+
+    /// A plank on two ropes under the first limb of a tree that's big enough. It hangs still until someone rides it.
+    private func renderSwings() {
+        var alive = Set<String>()
+        for p in world.bonsaiPlacements where carrier(for: p) == nil {
+            guard let rope = p.swing, let (si, pt) = local(rope.top) else { continue }
+            alive.insert(p.project)
+            let px = Int((rope.length / artScale).rounded())
+            var e = swings[p.project] ?? { let l = pixelLayer(); l.anchorPoint = CGPoint(x: 0.5, y: 1); l.zPosition = -0.05; popIn(l); return (l, 0) }()
+            attach(e.layer, si)
+            if e.px != px {
+                let img = BonsaiArt.swing(lengthPx: px)
+                e.layer.contents = img
+                e.layer.bounds = CGRect(x: 0, y: 0, width: Double(img.width) * artScale, height: Double(img.height) * artScale)
+                e.px = px
+            }
+            let at = CGPoint(x: pt.x.rounded(), y: pt.y.rounded())
+            if e.layer.position != at { e.layer.position = at }
+            let turn = CGAffineTransform(rotationAngle: world.swinger(on: p.project).map { CGFloat(world.treeSwingAngle($0)) } ?? 0)
+            if e.layer.affineTransform() != turn { e.layer.setAffineTransform(turn) }
+            let z: CGFloat = world.swinger(on: p.project) == nil ? -0.05 : 1.455   // in front of the leaves with its rider
+            if e.layer.zPosition != z { e.layer.zPosition = z }
+            swings[p.project] = e
+        }
+        for (k, e) in swings where !alive.contains(k) { fadeOut(e.layer); swings[k] = nil }
+    }
+
+    /// What it looks like when a Gremlet does something at the tree.
+    func play(_ chore: TreeChore, project: String, by: Int) {
+        guard let p = world.bonsaiPlacements.first(where: { $0.project == project }), let (si, foot) = local(p.base),
+              let c = world.creatures.first(where: { $0.id == by }) else { return }
+        let species = world.bonsaiBook[project]?.species
+        let leaves: [CGImage] = species == .cherry ? [Effects.petal, BonsaiArtPetal] : [Effects.leaf, Effects.leaf2]
+        func fall(_ count: Int, delay: Double, stagger: Double) {
+            for (n, pad) in p.layout.pads.enumerated() {
+                guard let (si, pt) = local(p.base + pad.center * p.scale) else { continue }
+                let drop = Double(pt.y - foot.y)
+                overlay.burst(leaves, si: si, at: pt, count: count, dx: -pad.rx * p.scale...pad.rx * p.scale, dy: -drop ... -drop * 0.55, duration: 1.7, delay: delay + Double(n) * 0.07, stagger: stagger)
+            }
+        }
+        func say(_ lines: [String], _ odds: Int) { if Int.random(in: 0..<odds) == 0 { overlay.showBubble(lines.randomElement()!, on: by, seconds: 1.8) } }
+        switch chore {
+        case .water:
+            overlay.burst([Effects.rain], si: si, at: CGPoint(x: foot.x, y: foot.y + 16), count: 9, dx: -6...6, dy: -16 ... -8, duration: 0.45, delay: 0.35, stagger: 0.2)
+            overlay.burst([Effects.sparkle], si: si, at: CGPoint(x: foot.x, y: foot.y + 20), count: 4, dx: -30...30, dy: 10...50, duration: 1, delay: 2, stagger: 0.12)
+            say(["Drink up, tree.", "Right at the roots.", "Grow, grow."], 3)
+        case .prune:
+            fall(1, delay: 0.6, stagger: 0.8)
+            say(["Just a trim.", "Snip. Lovely shape.", "A bit off the side."], 3)
+        case .shake:
+            shake(project, after: 0.35)
+            fall(4, delay: 0.5, stagger: 0.12)
+            say(["Look out below!", "Shake shake!", "Leaf shower!"], 2)
+        case .hug:
+            if let (hs, hp) = local(c.pos + Vec2(0, c.size.y * 0.6)) { overlay.burst([Effects.heart], si: hs, at: hp, count: 3, dx: -14...14, dy: 14...40, duration: 1.3, delay: 0.4, stagger: 0.45) }
+            say(["Good tree.", "You got so big.", "Best tree."], 2)
+        case .read: say(["Nice bit of shade.", "One more chapter.", "Quiet spot."], 2)
+        case .nap: break
+        case .swing: say(["Wheee!", "Higher!", "Best seat here."], 2)
+        case .lounge, .dangle, .lookout, .hide: Self.sayUp(chore, by, overlay); if chore != .lookout { fall(1, delay: 0, stagger: 0.1) }
+        }
+    }
+
+    /// What a Gremlet says up a tree, now and then.
+    static func sayUp(_ chore: TreeChore, _ by: Int, _ overlay: OverlayController) {
+        let lines: [String]
+        switch chore {
+        case .lounge: lines = ["Comfy branch.", "Room for one more.", "Five more minutes."]
+        case .dangle: lines = ["Look, both hands!", "Weee.", "Hanging about."]
+        case .lookout: lines = ["I see you!", "All clear.", "Land ho!", "Ooh, a window."]
+        case .hide: lines = ["Shh.", "Nobody here.", "You can't see me."]
+        default: return
+        }
+        if Int.random(in: 0..<3) == 0 { overlay.showBubble(lines.randomElement()!, on: by, seconds: 1.8) }
+    }
+
+    /// The whole tree shudders on its roots.
+    private func shake(_ project: String, after: Double) {
+        guard let l = trees[project]?.layer else { return }
+        let a = CAKeyframeAnimation(keyPath: "transform.rotation.z")
+        a.values = [0, 0.05, -0.045, 0.04, -0.03, 0.018, 0]; a.duration = 0.35; a.repeatCount = 4
+        a.beginTime = CACurrentMediaTime() + after
+        l.play(a, forKey: "shake")
+    }
+    private var BonsaiArtPetal: CGImage { MossArt.petal }
+
     // MARK: Clicking
 
     /// Whether a point is on a tree's pot or in its foliage (tighter than the bounding box).
@@ -460,13 +599,13 @@ final class BonsaiRenderer {
     private func popIn(_ l: CALayer) {
         let a = CAKeyframeAnimation(keyPath: "transform.scale")
         a.values = [0.1, 1.12, 0.96, 1]; a.duration = 0.6
-        l.add(a, forKey: "pop")
+        l.play(a, forKey: "pop")
     }
 
     private func boing(_ l: CALayer) {
         let a = CAKeyframeAnimation(keyPath: "transform.scale.y")
         a.values = [1, 0.94, 1.04, 0.99, 1]; a.duration = 0.5
-        l.add(a, forKey: "boing")
+        l.play(a, forKey: "boing")
     }
 
     private func fadeOut(_ l: CALayer) {
@@ -475,7 +614,7 @@ final class BonsaiRenderer {
         let fade = CABasicAnimation(keyPath: "opacity")
         fade.fromValue = 1; fade.toValue = 0; fade.duration = 0.5
         fade.isRemovedOnCompletion = false; fade.fillMode = .forwards
-        l.add(fade, forKey: "fade")
+        l.play(fade, forKey: "fade")
         CATransaction.commit()
     }
 }

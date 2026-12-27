@@ -4,6 +4,7 @@
   "family" : "spirit",
   "flies" : false,
   "floats" : false,
+  "hands" : 17.399999999999999,
   "jumpPower" : 1,
   "name" : "Turnipkin",
   "scale" : 3,

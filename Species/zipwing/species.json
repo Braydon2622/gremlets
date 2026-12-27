@@ -4,6 +4,7 @@
   "family" : "insect",
   "flies" : true,
   "floats" : false,
+  "hands" : 15.699999999999999,
   "jumpPower" : 1,
   "name" : "Zipwing",
   "scale" : 3,

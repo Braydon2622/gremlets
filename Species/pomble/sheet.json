@@ -1,7 +1,7 @@
 {
   "frames" : [
     {
-      "duration" : 520,
+      "duration" : 420,
       "filename" : "pomble 0.aseprite",
       "frame" : {
         "h" : 32,
@@ -11,7 +11,7 @@
       }
     },
     {
-      "duration" : 420,
+      "duration" : 190,
       "filename" : "pomble 1.aseprite",
       "frame" : {
         "h" : 32,
@@ -21,7 +21,7 @@
       }
     },
     {
-      "duration" : 520,
+      "duration" : 340,
       "filename" : "pomble 2.aseprite",
       "frame" : {
         "h" : 32,
@@ -31,7 +31,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 190,
       "filename" : "pomble 3.aseprite",
       "frame" : {
         "h" : 32,
@@ -41,7 +41,7 @@
       }
     },
     {
-      "duration" : 380,
+      "duration" : 420,
       "filename" : "pomble 4.aseprite",
       "frame" : {
         "h" : 32,
@@ -51,7 +51,7 @@
       }
     },
     {
-      "duration" : 300,
+      "duration" : 110,
       "filename" : "pomble 5.aseprite",
       "frame" : {
         "h" : 32,
@@ -61,7 +61,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 380,
       "filename" : "pomble 6.aseprite",
       "frame" : {
         "h" : 32,
@@ -71,7 +71,7 @@
       }
     },
     {
-      "duration" : 380,
+      "duration" : 420,
       "filename" : "pomble 7.aseprite",
       "frame" : {
         "h" : 32,
@@ -81,7 +81,7 @@
       }
     },
     {
-      "duration" : 300,
+      "duration" : 100,
       "filename" : "pomble 8.aseprite",
       "frame" : {
         "h" : 32,
@@ -91,7 +91,7 @@
       }
     },
     {
-      "duration" : 200,
+      "duration" : 480,
       "filename" : "pomble 9.aseprite",
       "frame" : {
         "h" : 32,
@@ -101,7 +101,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 80,
       "filename" : "pomble 10.aseprite",
       "frame" : {
         "h" : 32,
@@ -111,7 +111,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 380,
       "filename" : "pomble 11.aseprite",
       "frame" : {
         "h" : 32,
@@ -121,7 +121,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 300,
       "filename" : "pomble 12.aseprite",
       "frame" : {
         "h" : 32,
@@ -131,7 +131,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 110,
       "filename" : "pomble 13.aseprite",
       "frame" : {
         "h" : 32,
@@ -141,7 +141,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 380,
       "filename" : "pomble 14.aseprite",
       "frame" : {
         "h" : 32,
@@ -151,7 +151,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 300,
       "filename" : "pomble 15.aseprite",
       "frame" : {
         "h" : 32,
@@ -161,7 +161,7 @@
       }
     },
     {
-      "duration" : 120,
+      "duration" : 200,
       "filename" : "pomble 16.aseprite",
       "frame" : {
         "h" : 32,
@@ -171,7 +171,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 70,
       "filename" : "pomble 17.aseprite",
       "frame" : {
         "h" : 32,
@@ -181,7 +181,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 70,
       "filename" : "pomble 18.aseprite",
       "frame" : {
         "h" : 32,
@@ -191,7 +191,7 @@
       }
     },
     {
-      "duration" : 80,
+      "duration" : 70,
       "filename" : "pomble 19.aseprite",
       "frame" : {
         "h" : 32,
@@ -201,7 +201,7 @@
       }
     },
     {
-      "duration" : 80,
+      "duration" : 70,
       "filename" : "pomble 20.aseprite",
       "frame" : {
         "h" : 32,
@@ -211,7 +211,7 @@
       }
     },
     {
-      "duration" : 80,
+      "duration" : 70,
       "filename" : "pomble 21.aseprite",
       "frame" : {
         "h" : 32,
@@ -221,7 +221,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 70,
       "filename" : "pomble 22.aseprite",
       "frame" : {
         "h" : 32,
@@ -231,7 +231,7 @@
       }
     },
     {
-      "duration" : 150,
+      "duration" : 70,
       "filename" : "pomble 23.aseprite",
       "frame" : {
         "h" : 32,
@@ -241,7 +241,7 @@
       }
     },
     {
-      "duration" : 150,
+      "duration" : 70,
       "filename" : "pomble 24.aseprite",
       "frame" : {
         "h" : 32,
@@ -251,7 +251,7 @@
       }
     },
     {
-      "duration" : 150,
+      "duration" : 120,
       "filename" : "pomble 25.aseprite",
       "frame" : {
         "h" : 32,
@@ -261,7 +261,7 @@
       }
     },
     {
-      "duration" : 150,
+      "duration" : 110,
       "filename" : "pomble 26.aseprite",
       "frame" : {
         "h" : 32,
@@ -271,7 +271,7 @@
       }
     },
     {
-      "duration" : 160,
+      "duration" : 110,
       "filename" : "pomble 27.aseprite",
       "frame" : {
         "h" : 32,
@@ -281,7 +281,7 @@
       }
     },
     {
-      "duration" : 180,
+      "duration" : 80,
       "filename" : "pomble 28.aseprite",
       "frame" : {
         "h" : 32,
@@ -291,7 +291,7 @@
       }
     },
     {
-      "duration" : 220,
+      "duration" : 80,
       "filename" : "pomble 29.aseprite",
       "frame" : {
         "h" : 32,
@@ -301,7 +301,7 @@
       }
     },
     {
-      "duration" : 620,
+      "duration" : 80,
       "filename" : "pomble 30.aseprite",
       "frame" : {
         "h" : 32,
@@ -311,7 +311,7 @@
       }
     },
     {
-      "duration" : 280,
+      "duration" : 110,
       "filename" : "pomble 31.aseprite",
       "frame" : {
         "h" : 32,
@@ -321,7 +321,7 @@
       }
     },
     {
-      "duration" : 320,
+      "duration" : 150,
       "filename" : "pomble 32.aseprite",
       "frame" : {
         "h" : 32,
@@ -331,7 +331,7 @@
       }
     },
     {
-      "duration" : 650,
+      "duration" : 150,
       "filename" : "pomble 33.aseprite",
       "frame" : {
         "h" : 32,
@@ -341,7 +341,7 @@
       }
     },
     {
-      "duration" : 650,
+      "duration" : 150,
       "filename" : "pomble 34.aseprite",
       "frame" : {
         "h" : 32,
@@ -351,7 +351,7 @@
       }
     },
     {
-      "duration" : 650,
+      "duration" : 150,
       "filename" : "pomble 35.aseprite",
       "frame" : {
         "h" : 32,
@@ -361,7 +361,7 @@
       }
     },
     {
-      "duration" : 650,
+      "duration" : 160,
       "filename" : "pomble 36.aseprite",
       "frame" : {
         "h" : 32,
@@ -371,7 +371,7 @@
       }
     },
     {
-      "duration" : 170,
+      "duration" : 180,
       "filename" : "pomble 37.aseprite",
       "frame" : {
         "h" : 32,
@@ -381,7 +381,7 @@
       }
     },
     {
-      "duration" : 260,
+      "duration" : 220,
       "filename" : "pomble 38.aseprite",
       "frame" : {
         "h" : 32,
@@ -391,7 +391,7 @@
       }
     },
     {
-      "duration" : 380,
+      "duration" : 620,
       "filename" : "pomble 39.aseprite",
       "frame" : {
         "h" : 32,
@@ -401,7 +401,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 280,
       "filename" : "pomble 40.aseprite",
       "frame" : {
         "h" : 32,
@@ -411,7 +411,7 @@
       }
     },
     {
-      "duration" : 80,
+      "duration" : 320,
       "filename" : "pomble 41.aseprite",
       "frame" : {
         "h" : 32,
@@ -421,7 +421,7 @@
       }
     },
     {
-      "duration" : 100,
+      "duration" : 650,
       "filename" : "pomble 42.aseprite",
       "frame" : {
         "h" : 32,
@@ -431,7 +431,7 @@
       }
     },
     {
-      "duration" : 130,
+      "duration" : 650,
       "filename" : "pomble 43.aseprite",
       "frame" : {
         "h" : 32,
@@ -441,7 +441,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 650,
       "filename" : "pomble 44.aseprite",
       "frame" : {
         "h" : 32,
@@ -451,7 +451,7 @@
       }
     },
     {
-      "duration" : 90,
+      "duration" : 650,
       "filename" : "pomble 45.aseprite",
       "frame" : {
         "h" : 32,
@@ -461,7 +461,7 @@
       }
     },
     {
-      "duration" : 280,
+      "duration" : 170,
       "filename" : "pomble 46.aseprite",
       "frame" : {
         "h" : 32,
@@ -471,7 +471,7 @@
       }
     },
     {
-      "duration" : 220,
+      "duration" : 260,
       "filename" : "pomble 47.aseprite",
       "frame" : {
         "h" : 32,
@@ -481,7 +481,7 @@
       }
     },
     {
-      "duration" : 220,
+      "duration" : 380,
       "filename" : "pomble 48.aseprite",
       "frame" : {
         "h" : 32,
@@ -491,7 +491,7 @@
       }
     },
     {
-      "duration" : 220,
+      "duration" : 140,
       "filename" : "pomble 49.aseprite",
       "frame" : {
         "h" : 32,
@@ -501,7 +501,7 @@
       }
     },
     {
-      "duration" : 220,
+      "duration" : 80,
       "filename" : "pomble 50.aseprite",
       "frame" : {
         "h" : 32,
@@ -511,7 +511,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 100,
       "filename" : "pomble 51.aseprite",
       "frame" : {
         "h" : 32,
@@ -521,7 +521,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 130,
       "filename" : "pomble 52.aseprite",
       "frame" : {
         "h" : 32,
@@ -541,7 +541,7 @@
       }
     },
     {
-      "duration" : 110,
+      "duration" : 90,
       "filename" : "pomble 54.aseprite",
       "frame" : {
         "h" : 32,
@@ -551,7 +551,7 @@
       }
     },
     {
-      "duration" : 150,
+      "duration" : 280,
       "filename" : "pomble 55.aseprite",
       "frame" : {
         "h" : 32,
@@ -561,7 +561,7 @@
       }
     },
     {
-      "duration" : 260,
+      "duration" : 220,
       "filename" : "pomble 56.aseprite",
       "frame" : {
         "h" : 32,
@@ -571,7 +571,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 220,
       "filename" : "pomble 57.aseprite",
       "frame" : {
         "h" : 32,
@@ -581,7 +581,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 220,
       "filename" : "pomble 58.aseprite",
       "frame" : {
         "h" : 32,
@@ -591,7 +591,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 220,
       "filename" : "pomble 59.aseprite",
       "frame" : {
         "h" : 32,
@@ -601,7 +601,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 110,
       "filename" : "pomble 60.aseprite",
       "frame" : {
         "h" : 32,
@@ -611,7 +611,7 @@
       }
     },
     {
-      "duration" : 160,
+      "duration" : 110,
       "filename" : "pomble 61.aseprite",
       "frame" : {
         "h" : 32,
@@ -621,7 +621,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 110,
       "filename" : "pomble 62.aseprite",
       "frame" : {
         "h" : 32,
@@ -631,7 +631,7 @@
       }
     },
     {
-      "duration" : 200,
+      "duration" : 110,
       "filename" : "pomble 63.aseprite",
       "frame" : {
         "h" : 32,
@@ -641,7 +641,7 @@
       }
     },
     {
-      "duration" : 260,
+      "duration" : 150,
       "filename" : "pomble 64.aseprite",
       "frame" : {
         "h" : 32,
@@ -651,7 +651,7 @@
       }
     },
     {
-      "duration" : 220,
+      "duration" : 260,
       "filename" : "pomble 65.aseprite",
       "frame" : {
         "h" : 32,
@@ -661,7 +661,7 @@
       }
     },
     {
-      "duration" : 240,
+      "duration" : 70,
       "filename" : "pomble 66.aseprite",
       "frame" : {
         "h" : 32,
@@ -671,7 +671,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 70,
       "filename" : "pomble 67.aseprite",
       "frame" : {
         "h" : 32,
@@ -681,7 +681,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 70,
       "filename" : "pomble 68.aseprite",
       "frame" : {
         "h" : 32,
@@ -691,7 +691,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 70,
       "filename" : "pomble 69.aseprite",
       "frame" : {
         "h" : 32,
@@ -701,7 +701,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 160,
       "filename" : "pomble 70.aseprite",
       "frame" : {
         "h" : 32,
@@ -721,7 +721,7 @@
       }
     },
     {
-      "duration" : 140,
+      "duration" : 200,
       "filename" : "pomble 72.aseprite",
       "frame" : {
         "h" : 32,
@@ -731,7 +731,7 @@
       }
     },
     {
-      "duration" : 160,
+      "duration" : 260,
       "filename" : "pomble 73.aseprite",
       "frame" : {
         "h" : 32,
@@ -741,7 +741,7 @@
       }
     },
     {
-      "duration" : 160,
+      "duration" : 220,
       "filename" : "pomble 74.aseprite",
       "frame" : {
         "h" : 32,
@@ -751,7 +751,7 @@
       }
     },
     {
-      "duration" : 160,
+      "duration" : 240,
       "filename" : "pomble 75.aseprite",
       "frame" : {
         "h" : 32,
@@ -761,7 +761,7 @@
       }
     },
     {
-      "duration" : 160,
+      "duration" : 140,
       "filename" : "pomble 76.aseprite",
       "frame" : {
         "h" : 32,
@@ -771,7 +771,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 140,
       "filename" : "pomble 77.aseprite",
       "frame" : {
         "h" : 32,
@@ -781,7 +781,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 140,
       "filename" : "pomble 78.aseprite",
       "frame" : {
         "h" : 32,
@@ -791,7 +791,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 140,
       "filename" : "pomble 79.aseprite",
       "frame" : {
         "h" : 32,
@@ -801,7 +801,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 140,
       "filename" : "pomble 80.aseprite",
       "frame" : {
         "h" : 32,
@@ -811,7 +811,7 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 140,
       "filename" : "pomble 81.aseprite",
       "frame" : {
         "h" : 32,
@@ -821,12 +821,1572 @@
       }
     },
     {
-      "duration" : 70,
+      "duration" : 160,
       "filename" : "pomble 82.aseprite",
       "frame" : {
         "h" : 32,
         "w" : 32,
         "x" : 2624,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "pomble 83.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2656,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "pomble 84.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2688,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "pomble 85.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2720,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 86.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2752,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 87.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2784,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 88.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2816,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 89.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2848,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 90.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2880,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 91.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2912,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 92.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2944,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 93.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 2976,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 94.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3008,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 95.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3040,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 96.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3072,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 97.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3104,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "pomble 98.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3136,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 99.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3168,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "pomble 100.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3200,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 101.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3232,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "pomble 102.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3264,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 103.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3296,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 330,
+      "filename" : "pomble 104.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3328,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 105.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3360,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "pomble 106.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3392,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 520,
+      "filename" : "pomble 107.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3424,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "pomble 108.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3456,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "pomble 109.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3488,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 110.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3520,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "pomble 111.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3552,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "pomble 112.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3584,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 320,
+      "filename" : "pomble 113.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3616,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "pomble 114.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3648,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "pomble 115.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3680,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 116.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3712,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "pomble 117.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3744,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 118.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3776,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 150,
+      "filename" : "pomble 119.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3808,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 120.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3840,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 190,
+      "filename" : "pomble 121.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3872,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "pomble 122.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3904,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 123.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3936,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "pomble 124.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 3968,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "pomble 125.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4000,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 180,
+      "filename" : "pomble 126.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4032,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 127.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4064,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 160,
+      "filename" : "pomble 128.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4096,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 129.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4128,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 130.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4160,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 131.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4192,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 132.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4224,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "pomble 133.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4256,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "pomble 134.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4288,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 140,
+      "filename" : "pomble 135.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4320,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "pomble 136.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4352,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "pomble 137.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4384,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 138.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4416,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 139.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4448,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 140.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4480,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 141.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4512,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 142.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4544,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 143.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4576,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 144.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4608,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 145.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4640,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 146.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4672,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "pomble 147.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4704,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 148.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4736,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 149.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4768,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "pomble 150.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4800,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "pomble 151.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4832,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 230,
+      "filename" : "pomble 152.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4864,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 153.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4896,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 240,
+      "filename" : "pomble 154.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4928,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 155.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4960,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 156.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 4992,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 157.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5024,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 210,
+      "filename" : "pomble 158.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5056,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 210,
+      "filename" : "pomble 159.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5088,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "pomble 160.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5120,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "pomble 161.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5152,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 340,
+      "filename" : "pomble 162.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5184,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "pomble 163.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5216,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 320,
+      "filename" : "pomble 164.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5248,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 240,
+      "filename" : "pomble 165.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5280,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 300,
+      "filename" : "pomble 166.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5312,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 280,
+      "filename" : "pomble 167.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5344,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 340,
+      "filename" : "pomble 168.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5376,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 360,
+      "filename" : "pomble 169.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5408,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 240,
+      "filename" : "pomble 170.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5440,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 171.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5472,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 172.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5504,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 173.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5536,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 174.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5568,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 175.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5600,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 176.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5632,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 177.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5664,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 620,
+      "filename" : "pomble 178.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5696,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 250,
+      "filename" : "pomble 179.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5728,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 250,
+      "filename" : "pomble 180.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5760,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 250,
+      "filename" : "pomble 181.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5792,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 250,
+      "filename" : "pomble 182.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5824,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 183.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5856,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 250,
+      "filename" : "pomble 184.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5888,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 185.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5920,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "pomble 186.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5952,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 230,
+      "filename" : "pomble 187.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 5984,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 230,
+      "filename" : "pomble 188.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6016,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 260,
+      "filename" : "pomble 189.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6048,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 220,
+      "filename" : "pomble 190.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6080,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "pomble 191.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6112,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 460,
+      "filename" : "pomble 192.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6144,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "pomble 193.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6176,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 194.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6208,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 195.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6240,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 196.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6272,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 197.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6304,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 198.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6336,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 199.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6368,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 200.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6400,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 201.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6432,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 202.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6464,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 203.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6496,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 200,
+      "filename" : "pomble 204.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6528,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 205.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6560,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 206.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6592,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 170,
+      "filename" : "pomble 207.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6624,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 420,
+      "filename" : "pomble 208.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6656,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 380,
+      "filename" : "pomble 209.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6688,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 110,
+      "filename" : "pomble 210.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6720,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "pomble 211.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6752,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 120,
+      "filename" : "pomble 212.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6784,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 100,
+      "filename" : "pomble 213.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6816,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 130,
+      "filename" : "pomble 214.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6848,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 90,
+      "filename" : "pomble 215.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6880,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 216.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6912,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 217.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6944,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 218.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 6976,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 219.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7008,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 220.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7040,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 221.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7072,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 222.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7104,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 223.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7136,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 224.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7168,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 225.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7200,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 226.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7232,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 227.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7264,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 228.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7296,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 229.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7328,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 230.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7360,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 231.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7392,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 232.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7424,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 233.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7456,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 234.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7488,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 70,
+      "filename" : "pomble 235.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7520,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 236.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7552,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 60,
+      "filename" : "pomble 237.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7584,
+        "y" : 0
+      }
+    },
+    {
+      "duration" : 80,
+      "filename" : "pomble 238.aseprite",
+      "frame" : {
+        "h" : 32,
+        "w" : 32,
+        "x" : 7616,
         "y" : 0
       }
     }
@@ -839,128 +2399,284 @@
         "direction" : "forward",
         "from" : 0,
         "name" : "idle",
-        "to" : 3
+        "to" : 10
       },
       {
         "direction" : "forward",
-        "from" : 4,
+        "from" : 11,
         "name" : "look",
-        "to" : 9
-      },
-      {
-        "direction" : "forward",
-        "from" : 10,
-        "name" : "walk",
-        "to" : 15
-      },
-      {
-        "direction" : "forward",
-        "from" : 16,
-        "name" : "crouch",
         "to" : 16
       },
       {
         "direction" : "forward",
         "from" : 17,
+        "name" : "walk",
+        "to" : 24
+      },
+      {
+        "direction" : "forward",
+        "from" : 25,
+        "name" : "crouch",
+        "to" : 25
+      },
+      {
+        "direction" : "forward",
+        "from" : 26,
         "name" : "jump",
-        "to" : 18
+        "to" : 27
       },
       {
         "direction" : "forward",
-        "from" : 19,
+        "from" : 28,
         "name" : "fall",
-        "to" : 20
+        "to" : 29
       },
       {
         "direction" : "forward",
-        "from" : 21,
+        "from" : 30,
         "name" : "land",
-        "to" : 22
+        "to" : 31
       },
       {
         "direction" : "forward",
-        "from" : 23,
+        "from" : 32,
         "name" : "dizzy",
-        "to" : 26
+        "to" : 35
       },
       {
         "direction" : "forward",
-        "from" : 27,
+        "from" : 36,
         "name" : "yawn",
-        "to" : 32
+        "to" : 41
       },
       {
         "direction" : "forward",
-        "from" : 33,
+        "from" : 42,
         "name" : "sleep",
-        "to" : 36
+        "to" : 45
       },
       {
         "direction" : "forward",
-        "from" : 37,
+        "from" : 46,
         "name" : "wake",
-        "to" : 40
+        "to" : 49
       },
       {
         "direction" : "forward",
-        "from" : 41,
+        "from" : 50,
         "name" : "react",
-        "to" : 46
+        "to" : 55
       },
       {
         "direction" : "forward",
-        "from" : 47,
+        "from" : 56,
         "name" : "pet",
-        "to" : 50
+        "to" : 59
       },
       {
         "direction" : "forward",
-        "from" : 51,
+        "from" : 60,
         "name" : "drag",
-        "to" : 54
+        "to" : 63
       },
       {
         "direction" : "forward",
-        "from" : 55,
+        "from" : 64,
         "name" : "alert",
-        "to" : 56
+        "to" : 65
       },
       {
         "direction" : "forward",
-        "from" : 57,
+        "from" : 66,
         "name" : "fly",
-        "to" : 60
+        "to" : 69
       },
       {
         "direction" : "forward",
-        "from" : 61,
+        "from" : 70,
         "name" : "special",
-        "to" : 66
+        "to" : 75
       },
       {
         "direction" : "forward",
-        "from" : 67,
+        "from" : 76,
         "name" : "dance",
-        "to" : 72
+        "to" : 81
       },
       {
         "direction" : "forward",
-        "from" : 73,
+        "from" : 82,
         "name" : "wave",
-        "to" : 76
+        "to" : 85
       },
       {
         "direction" : "forward",
-        "from" : 77,
+        "from" : 86,
         "name" : "run",
-        "to" : 82
+        "to" : 91
+      },
+      {
+        "direction" : "forward",
+        "from" : 92,
+        "name" : "hang",
+        "to" : 97
+      },
+      {
+        "direction" : "forward",
+        "from" : 98,
+        "name" : "sit",
+        "to" : 105
+      },
+      {
+        "direction" : "forward",
+        "from" : 106,
+        "name" : "think",
+        "to" : 109
+      },
+      {
+        "direction" : "forward",
+        "from" : 110,
+        "name" : "water",
+        "to" : 115
+      },
+      {
+        "direction" : "forward",
+        "from" : 116,
+        "name" : "dig",
+        "to" : 120
+      },
+      {
+        "direction" : "forward",
+        "from" : 121,
+        "name" : "snip",
+        "to" : 125
+      },
+      {
+        "direction" : "forward",
+        "from" : 126,
+        "name" : "tap",
+        "to" : 128
+      },
+      {
+        "direction" : "forward",
+        "from" : 129,
+        "name" : "clap",
+        "to" : 132
+      },
+      {
+        "direction" : "forward",
+        "from" : 133,
+        "name" : "cheer",
+        "to" : 138
+      },
+      {
+        "direction" : "forward",
+        "from" : 139,
+        "name" : "carry",
+        "to" : 146
+      },
+      {
+        "direction" : "forward",
+        "from" : 147,
+        "name" : "read",
+        "to" : 159
+      },
+      {
+        "direction" : "forward",
+        "from" : 160,
+        "name" : "search",
+        "to" : 165
+      },
+      {
+        "direction" : "forward",
+        "from" : 166,
+        "name" : "scope",
+        "to" : 170
+      },
+      {
+        "direction" : "forward",
+        "from" : 171,
+        "name" : "note",
+        "to" : 178
+      },
+      {
+        "direction" : "forward",
+        "from" : 179,
+        "name" : "lounge",
+        "to" : 184
+      },
+      {
+        "direction" : "forward",
+        "from" : 185,
+        "name" : "stretch",
+        "to" : 189
+      },
+      {
+        "direction" : "forward",
+        "from" : 190,
+        "name" : "bow",
+        "to" : 195
+      },
+      {
+        "direction" : "forward",
+        "from" : 196,
+        "name" : "sow",
+        "to" : 203
+      },
+      {
+        "direction" : "forward",
+        "from" : 204,
+        "name" : "oops",
+        "to" : 209
+      },
+      {
+        "direction" : "forward",
+        "from" : 210,
+        "name" : "talk",
+        "to" : 215
+      },
+      {
+        "direction" : "forward",
+        "from" : 216,
+        "name" : "turn",
+        "to" : 219
+      },
+      {
+        "direction" : "forward",
+        "from" : 220,
+        "name" : "turnhang",
+        "to" : 223
+      },
+      {
+        "direction" : "forward",
+        "from" : 224,
+        "name" : "turnfly",
+        "to" : 227
+      },
+      {
+        "direction" : "forward",
+        "from" : 228,
+        "name" : "turnsit",
+        "to" : 231
+      },
+      {
+        "direction" : "forward",
+        "from" : 232,
+        "name" : "turncarry",
+        "to" : 235
+      },
+      {
+        "direction" : "forward",
+        "from" : 236,
+        "name" : "twirl",
+        "to" : 238
       }
     ],
     "image" : "sheet.png",
     "scale" : "1",
     "size" : {
       "h" : 32,
-      "w" : 2656
+      "w" : 7648
     }
   }
 }

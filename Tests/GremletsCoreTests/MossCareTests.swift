@@ -4,13 +4,14 @@ import Testing
 @Suite struct MossCareTests {
     let scr = Rect(x: 0, y: 0, w: 1440, h: 860)
 
-    @Test func mossNobodyTendsDriesOutAndShrinks() {
+    /// The grass is always green now (Dec 15): even with nobody about it never dries out or shrinks back.
+    @Test func mossStaysGreenWhenNobodyTends() {
         let w = World(seed: 121)
         w.setEnvironment(screens: [scr], windowsFrontToBack: [])
         w.mossMinutes = 120
         for _ in 0..<(20 * 60 * 60 * 2) { w.step(1.0 / 20) }   // two hours, nobody about
-        #expect(w.mossThirsty)
-        #expect(w.mossMinutes < 120, "neglected moss shrinks back (\(w.mossMinutes))")
+        #expect(!w.mossThirsty)
+        #expect(w.mossMinutes >= 120, "the grass doesn't shrink back (\(w.mossMinutes))")
     }
 
     @Test func gremletsWaterTheMossAndItThrives() {
@@ -161,6 +162,38 @@ import Testing
         #expect(w.sprouts.contains { $0.growth > 0.3 }, "and grew (\(w.sprouts.map(\.growth)))")
     }
 
+    @Test func eachDayHasItsOwnFlower() throws {
+        let w = world(seed: 163)
+        w.wallClock = 1.8e9
+        for x in [300.0, 450, 700, 900] { _ = w.spawn(testSpecies(scale: 10), at: Vec2(x, 160)) }
+        for _ in 0..<(20 * 60 * 4) where !w.dayFlower.open { w.step(1.0 / 20) }
+        let first = w.dayFlower
+        #expect(first.open, "it came up and opened")
+        #expect(w.sprouts.filter { $0.kind == .dayFlower }.count == 1)
+        // It isn't picked, and it doesn't wilt before the day's out.
+        for _ in 0..<(20 * 60 * 10) { w.step(1.0 / 20) }
+        #expect(w.dayFlower.open && w.sprouts.filter { $0.kind == .dayFlower }.count == 1)
+        w.wallClock += 86_400
+        w.step(1.0 / 20)
+        #expect(w.dayFlower.name != first.name && !w.dayFlower.open)
+        #expect(!w.sprouts.contains { $0.kind == .dayFlower && $0.ripe })
+    }
+
+    @Test func theyGatherRoundTheDaysFlowerButNotWhileYouType() {
+        for typing in [false, true] {
+            let w = world(seed: 164)
+            w.wallClock = 1.8e9
+            w.nextSproutAt = .infinity
+            let cs = [300.0, 450, 700, 900].map { w.spawn(testSpecies(scale: 10), at: Vec2($0, 160)) }
+            for _ in 0..<60 { w.step(1.0 / 60) }
+            for c in cs { c.set(.idle, duration: 1) }
+            w.youAreTyping = typing
+            #expect(w.sproutNow(.dayFlower))
+            let going = cs.filter { $0.mossTask?.sprout == w.sprouts.last?.id }
+            #expect(typing ? going.isEmpty : (2...3).contains(going.count), "\(going.count) went, typing \(typing)")
+        }
+    }
+
     @Test func gremletsPickEatAndBlowWhatsReady() {
         for kind in MossSprout.Kind.wild {
             let w = world(seed: 162)
@@ -215,7 +248,7 @@ import Testing
         for _ in 0..<60 { w.step(1.0 / 60) }
         #expect(w.houseDaisies == 0)
         #expect(w.sproutNow(.daisy))
-        for _ in 0..<(60 * 120) where w.houseDaisies == 0 { w.step(1.0 / 60) }
+        for _ in 0..<(60 * 400) where w.houseDaisies == 0 { w.step(1.0 / 60) }
         #expect(w.houseDaisies == 1, "one daisy in the box")
         // A new day: the box starts over.
         w.wallClock += 86_400
@@ -442,12 +475,17 @@ import Testing
         #expect(w.picnic == nil, "and it's packed up after a while")
         #expect(w.bringBlanket(towardX: 1300))
         for _ in 0..<(60 * 30) where w.blanket == nil { w.step(1.0 / 60) }
-        #expect(w.blanket != nil && abs(w.blanket!.x - 1300) < 60, "a blanket left by you")
+        // Beside you, or at the near end of the window it was standing on.
+        let near = w.blanket?.owner == 1 ? 1080.0 : 1300
+        #expect(w.blanket != nil && abs(w.blanket!.x - near) < 60, "a blanket left by you")
+        #expect(cs.allSatisfy { !w.canDropEverything($0) || ($0.boost == nil && $0.helping == nil) }, "nobody's called away mid-boost")
         #expect(w.friendSeed(tint: 0x8FD3FF))
         #expect(w.sprouts.contains { $0.kind == .friendBloom && $0.tint == 0x8FD3FF })
         // Tiptoeing while you type.
         let c = cs[2]
         w.hushed = true
+        for _ in 0..<(60 * 20) where !c.isGrounded || c.mossTask != nil { w.step(1.0 / 60) }   // (not mid-hop)
+        c.set(.walk, duration: 5)
         let x0 = c.pos.x
         c.facing = 1; c.targetX = nil
         for _ in 0..<60 { w.step(1.0 / 60) }

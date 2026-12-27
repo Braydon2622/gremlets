@@ -63,7 +63,7 @@ breaks, no punishment, paid once). Nothing has been deleted yet; this is the pro
 | iPhone app remote desk, alerts, evening/overnight reports, phone assistant, Watch, Windows PC link, MCP server | B |
 | Chat with a Gremlet (needs your own API key) | B (or cut) |
 | Session recap, tree card, forest picture, village snapshot, village page, time-lapse | Cut (Wrapped covers sharing) |
-| Back Office | Personal build only (already cut from public) |
+| Back Office | Removed (Dec 24 2026) |
 | Launch quest board | Personal build only |
 | Terrarium iPad, walk onto iPad / friend's Mac, phone web hop | Cut (relay, pairing, little use) |
 | Wallet / NFT unlocks | Cut |

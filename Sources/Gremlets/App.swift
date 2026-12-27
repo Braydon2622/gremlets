@@ -1,5 +1,6 @@
 import AppKit
 import Network
+import UniformTypeIdentifiers
 import Carbon.HIToolbox
 import ServiceManagement
 import GremletsCore
@@ -18,6 +19,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastWindowChange: Double = -10
     private var lastWindowSignature: [Int: Rect] = [:]
     private var paused = false
+    private var voice = Voice()
     private let perf = PerfMonitor(enabled: ProcessInfo.processInfo.environment["GREMLETS_PERF"] == "1")
 
     private let rosterKey = "roster"
@@ -25,13 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // Companion features.
     private let bonds = BondStore()
     private let focus = FocusTimer()
-    // The Workshop: your real work moves each Gremlet's own dream along.
-    private let workshop = WorkshopModel()
     private lazy var homeWindow = HomeWindow { [unowned self] in self.menuParts() }
-    private lazy var workshopWindow = WorkshopWindow(model: workshop) { [weak self] in
-        Dictionary((self?.world.creatures ?? []).map { ($0.species.id, $0.species.name) }, uniquingKeysWith: { a, _ in a })
-    }
-    private var lastWorkshopTend = 0.0
     private var control: ControlServer?
     private var lastHousekeeping = CACurrentMediaTime()
     private var lastTitle: String? = ""
@@ -48,6 +44,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let groveKey = "grove.v1"
     private let bonsaiKey = "bonsai.v1"
     private var bonsaiDirty = false
+    /// The saved garden has been read. Before that nothing is saved, or an empty garden would go over it.
+    private var gardenLoaded = false
+    /// When each regular chore is next due (a chore on "% 60 == 0" was skipped whenever no tick landed on that second).
+    private var nextDue: [String: CFTimeInterval] = [:]
     private var nextReminderIsWater = true
 
 
@@ -63,7 +63,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var stats: StatsBook = {
         let d = UserDefaults.standard
         var days: [String: DayStats] = [:]
-        if let data = d.data(forKey: "stats.days.v1"), let v = try? JSONDecoder().decode([String: DayStats].self, from: data) { days = v }
+        if let v = d.savedMap(DayStats.self, "stats.days.v1") { days = v }
         let book = StatsBook(days: days)
         if !d.bool(forKey: "stats.seeded") {
             // Start lifetime numbers from the sessions already on record.
@@ -82,12 +82,106 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statsSavedAt = now
         if let data = try? JSONEncoder().encode(stats.days) { UserDefaults.standard.set(data, forKey: "stats.days.v1") }
     }
+    /// The iPhone widget (ios/, WidgetLink.swift).
+    private let widget = WidgetLink()
+    /// Every AI on this Mac, counted ("Strava for AI", AIStatsFeed.swift): Home's AI stats and the phone's Stats tab.
+    private lazy var aiFeed: AIStatsFeed = {
+        let f = AIStatsFeed()
+        f.pairing = { [weak self] in self?.widget.pairing ?? self?.statsJoin }
+        f.joinedOnly = { [weak self] in self?.widget.pairing == nil && self?.statsJoin != nil }
+        f.onChange = { [weak self] in self?.rebuildMenu() }
+        return f
+    }()
+    /// Pushes to the paired iPhone: alerts, the Live Activity and widget redraws (PushLink.swift).
+    private lazy var push: PushLink = {
+        let p = PushLink(pairing: { [weak self] in self?.widget.pairing })
+        p.onShowSession = { [weak self] id in self?.showSession(id: id) }
+        p.onChange = { [weak self] in self?.rebuildMenu() }
+        p.onDesk = { [weak self] n in self?.desk.phone(n) }
+        p.hasOpenAsk = { [weak self] id in self?.desk.hasOpen(session: id) ?? false }
+        p.fastPoll = { [weak self] in self?.desk.wantsFastPoll ?? false }
+        return p
+    }()
+    /// The remote desk: Claude's prompts answered from the iPhone, queued tasks, `gremlet watch` jobs, the overnight
+    /// report and the stuck / usage guards (DeskLink.swift).
+    private lazy var desk: DeskLink = {
+        let k = DeskLink()
+        k.phoneReady = { [weak self] in
+            guard let self else { return false }
+            return self.widget.isPaired && self.push.hasKey && self.push.phoneKnown
+        }
+        k.pairing = { [weak self] in self?.widget.pairing }
+        k.shortID = { [weak self] key in self?.claudeBoard.id(forKey: key) }
+        k.key = { [weak self] id in self?.claudeBoard.key(forID: id) }
+        k.projectName = { [weak self] p in self.map { $0.claudeBoard.name(p, showNames: $0.phoneNames) } ?? p }
+        k.showDetails = { [weak self] in self?.phoneNames ?? false }
+        k.doneAlerts = { [weak self] in self?.push.doneAlerts ?? true }
+        k.liveSessions = { [weak self] in self?.buddy.openSessions ?? [:] }
+        k.sendAlert = { [weak self] title, body, category, urgent, extra, collapse in
+            self?.push.sendDesk(title: title, body: body, category: category, urgent: urgent, extra: extra, collapse: collapse)
+        }
+        k.jobsChanged = { [weak self] alert in
+            guard let self else { return }
+            if self.widget.isPaired { self.push.liveChanged(self.liveClaude(), alert: alert) }
+        }
+        k.say = { [weak self] text in
+            guard let self, let id = self.world.say() else { return }
+            self.overlay.handle(self.world.drainEvents())
+            self.overlay.showBubble(text, on: id, seconds: 8)
+        }
+        k.lookingAtAgents = { [weak self] in self?.agents.isInUse ?? false }
+        k.asksPosted = { DispatchQueue.main.async { [weak self] in self?.push.widgetNoteSent() } }
+        k.onChange = { [weak self] in
+            guard let self else { return }
+            self.rebuildMenu()
+            // An ask opened or was answered: the Lock Screen's answer buttons follow (no-op when nothing changed).
+            if self.widget.isPaired { self.push.liveChanged(self.liveClaude(), alert: nil) }
+        }
+        return k
+    }()
+    /// Every AI conversation in one window (AgentsWindow.swift).
+    private lazy var agents: AgentsWindow = {
+        let m = AgentsModel(species: species, desk: desk)
+        m.beside = { [weak self] in self?.buddy.keepers ?? [:] }
+        m.waiting = { [weak self] in Set((self?.claudeBoard.waiting ?? []).map { $0.lowercased() }) }
+        m.raise = { [weak self] w in self?.raise(window: w) }
+        m.team.answered = { [weak self] c in
+            guard let self, let id = self.buddy.creatureID(session: c) else { return }
+            self.world.jobAnswered(id)
+        }
+        m.needsYou = { [weak self] c in
+            guard let self, !self.agents.isInUse else { return }
+            // Its own Gremlet tells you if it's out; otherwise whoever is.
+            let own = self.buddy.creatureID(session: c.conversation)
+            guard let id = own.flatMap({ id in self.world.creatures.contains { $0.id == id } ? id : nil }) ?? self.world.say() else { return }
+            self.overlay.handle(self.world.drainEvents())
+            if c.source == .here, id == own { self.world.jobNeedsAttention(id) }
+            self.overlay.showBubble(DeskText.clip(c.note ?? "It's waiting for you.", 140), on: id, seconds: 12, name: c.title, note: c.source == .here ? "Needs you · right-click me to answer" : "Needs you · ⌃⌥A shows everyone")
+        }
+        return AgentsWindow(model: m)
+    }()
+    private var agentsHotKey: HotKey?
+    @objc func openAgents() { agents.show() }
+    @objc func openAgentsNeeding() { agents.show(needsYou: true) }
+    @objc private func openAgent(_ item: NSMenuItem) { agents.show(chat: item.representedObject as? String) }
+
+    /// What each Claude session is doing, with short ids and "Project 1"-style names, for the iPhone (TerrariumNote.swift).
+    /// (UserDefaults keys keep their old "terrarium." names so existing pairings and settings carry over.)
+    private let claudeBoard: TerrariumBoard = {
+        let b = TerrariumBoard()
+        if let d = UserDefaults.standard.dictionary(forKey: "terrarium.aliases") as? [String: Int] { b.aliases = d }
+        return b
+    }()
+    /// Send project names (and Claude's summaries) to the iPhone; off, it sees "Project 1", "Project 2"…
+    private var phoneNames: Bool {
+        get { UserDefaults.standard.bool(forKey: "terrarium.names") }
+        set { UserDefaults.standard.set(newValue, forKey: "terrarium.names") }
+    }
     /// The Gremlet that helps you: the first one out.
     private var guide: Creature? { world.creatures.first }
     private var compactPreviewUntil: CFTimeInterval = 0
     let dock = DockWatcher()
     private var liftKeysSince: CFTimeInterval?
-    private lazy var weatherService = WeatherService(world: world)
     /// Watching the Mac: battery, the network, the screenshot tool.
     private let netMonitor = NWPathMonitor()
     private var online: Bool?
@@ -99,9 +193,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let dayLog = DayLog()
     private let sounds = GardenSounds()
     private var soundsAllowed: Bool { sounds.enabled && !focus.isFocusing && !presence.isHidden && !paused }
-    private var seasonOverride: (Int, Date)?
     private var nightOverride: (Bool, Date)?
     private let launchTime = CACurrentMediaTime()
+    private let textBoxes = TextBoxFinder()
     private lazy var showcase: Showcase = {
         let sc = Showcase(world: world, buddy: buddy)
         sc.onFinish = { [weak self] in self?.rebuildMenu() }
@@ -118,24 +212,348 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.stats.tool(edit: edit, testPassed: test, at: Date().timeIntervalSince1970)
             self?.saveStats()
         }
+        b.onToolCall = { [weak self] session, project, failed in self?.desk.tool(session: session, project: project, failed: failed) }
+        b.onUsage = { [weak self] q in self?.desk.usage(q) }
+        b.onStart = { [weak self] session in self?.desk.sessionStarted(session) }
+        b.onFolder = { [weak self] path in self?.desk.pins.saw(folder: path) }
+        b.keeper = { [weak self] key in self?.agents.model.keeper(conversation: key) }
+        b.invite = { [weak self] sp in self?.invite(sp) }
+        b.onTranscript = { [weak self] key, path in self?.desk.sawTranscript(key: key, path: path) }
         return b
     }()
 
-#if !PUBLIC_BUILD
-    /// The Back Office (docs/plans/BACK-OFFICE.md).
-    private(set) var office: OfficeController!
-#endif
 
     // MARK: Claude sessions
 
-    /// A Claude session changed state: the stats hear about it (and the Back Office).
+    /// A Claude session changed state: the stats and the iPhone hear about it.
     private func claudeState(session: String, project: String, state: TerrariumStatus.State?) {
         let now = Date().timeIntervalSince1970
+        let shortID = claudeBoard.id(forKey: session)
+        if claudeBoard.record(session: session, project: project, state: state, at: now) {
+            UserDefaults.standard.set(claudeBoard.aliases, forKey: "terrarium.aliases")
+            if state == .done { widget.countDone(); desk.taskDone(project: project, summary: buddy.summaries[session]) }
+            offerWidgets(claude: true)
+            if widget.isPaired {
+                push.claudeChanged(session: shortID ?? claudeBoard.id(forKey: session) ?? session,
+                                   project: claudeBoard.name(project, showNames: phoneNames), state: state,
+                                   live: liveClaude(), summary: phoneNames ? buddy.summaries[session] : nil)
+            }
+        }
         stats.state(session: session, project: project, state: state, at: now)
         saveStats(force: true)
-#if !PUBLIC_BUILD
-        office?.claudeState(session: session, project: project, state: state, at: now)
-#endif
+    }
+
+    // MARK: The iPhone (ios/): widgets, Live Activity, alerts and the remote
+
+    /// Which Gremlet stands for which bot on the phone, and the helpers it last heard about.
+    private var phoneCast = GremletCast()
+    private var phoneHelpers: [String: Int] = [:]
+
+    /// Hands the current picture to the iPhone widget while paired.
+    private func offerWidgets(claude: Bool = false) {
+        agents.model.tick()
+        let badge = agents.isOpen && agents.model.needs > 0 ? "\(agents.model.needs)" : nil
+        if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
+        guard widget.isPaired else { desk.tick(); return }
+        let snap = widgetSnapshot()
+        widget.offer(snap, claude: claude) { [weak self] in self?.push.widgetNoteSent() }
+        push.maybeRecap(snap.stats, extra: desk.recapExtras())
+        let helpers = botHelpers()
+        if helpers != phoneHelpers { phoneHelpers = helpers; push.liveChanged(liveClaude(), alert: nil) }
+        desk.tick()
+    }
+
+    /// What the Live Activity shows: Claude's sessions with when each entered its state, and the Gremlet on duty.
+    private func liveClaude() -> LiveClaude {
+        let status = claudeBoard.snapshot(showNames: phoneNames)
+        let now = Date().timeIntervalSince1970
+        let asks = desk.liveAsks(), helpers = botHelpers()
+        var items: [LiveClaude.Item] = status.sessions.map {
+            .init(id: $0.id, project: $0.project, state: $0.state, since: $0.since ?? now, ask: $0.state == .waiting ? asks[$0.id] : nil)
+        } + desk.liveItems()
+        // A Gremlet of its own for each bot: the one beside it here if the phone has it, else one nobody else has.
+        var beside: [String: String] = [:]
+        for i in items {
+            if let key = claudeBoard.key(forID: i.id), let c = world.creatures.first(where: { $0.id == buddy.creatureID(session: key) }) { beside[i.id] = c.species.id }
+        }
+        let crew = Dictionary(uniqueKeysWithValues: items.map { i in (i.id, i.state == .done ? [] : (0..<(helpers[i.id] ?? 0)).map { "\(i.id)/\($0)" }) })
+        let pool = (world.creatures.map(\.species.id) + species.keys.sorted()).filter { !$0.hasSuffix("2") }   // (those aren't on the phone)
+        let cast = phoneCast.assign(items.flatMap { [$0.id] + (crew[$0.id] ?? []) }, prefer: beside, pool: pool)
+        for n in items.indices {
+            items[n].gremlet = cast[items[n].id]
+            let c = (crew[items[n].id] ?? []).compactMap { cast[$0] }
+            items[n].crew = c.isEmpty ? nil : c
+        }
+        var live = LiveClaude(sessions: items, doneToday: widget.doneToday, lead: "kindlet")
+        live.lead = live.top?.gremlet ?? pool.first ?? "kindlet"
+        return live
+    }
+
+    /// How many helpers (subagents) each session has out, by the board's short id.
+    private func botHelpers() -> [String: Int] {
+        var out: [String: Int] = [:]
+        for s in claudeBoard.snapshot(showNames: false).sessions {
+            guard let key = claudeBoard.key(forID: s.id), let id = buddy.creatureID(session: key),
+                  let j = world.creatures.first(where: { $0.id == id })?.job, j.helpers > 0 else { continue }
+            out[s.id] = j.helpers
+        }
+        return out
+    }
+
+    /// "Show on Mac" from the phone: bring that Claude session's window to the front.
+    private func showSession(id: String) {
+        guard let key = claudeBoard.key(forID: id), let cid = buddy.creatureID(session: key),
+              let c = world.creatures.first(where: { $0.id == cid }) else { return }
+        NSApp.activate(ignoringOtherApps: true)
+        focusSession(of: c)
+    }
+
+    /// What the iPhone widget shows: who's out (Claude's helpers first), Claude's sessions, and today's finished tasks.
+    private func widgetSnapshot() -> WidgetSnapshot {
+        let out = world.creatures.sorted { ($0.job?.kind == .claude ? 0 : 1) < ($1.job?.kind == .claude ? 0 : 1) }
+        let status = claudeBoard.snapshot(showNames: phoneNames)
+        var snap = WidgetSnapshot(at: Date().timeIntervalSince1970,
+                                  gremlets: out.map { .init(species: $0.species.id, name: $0.species.name, doing: WidgetLink.doing($0)) },
+                                  sessions: status.sessions.map { .init(project: $0.project, state: $0.state, id: $0.id, since: $0.since) },
+                                  doneToday: widget.doneToday)
+        if widget.isPaired { snap.pushReady = push.hasKey }
+        snap.stats = stats.summary(now: snap.at, name: { self.claudeBoard.name($0, showNames: self.phoneNames) })
+        return snap
+    }
+
+    /// The iPhone section of the menu (and of Home's settings): pair with a QR code, or the paired phone's settings.
+    private func iPhoneMenuItem() -> NSMenuItem {
+        guard widget.isPaired else {
+            if statsJoin != nil {
+                let w = NSMenuItem(title: "iPhone: sending stats", action: nil, keyEquivalent: "")
+                return w
+            }
+            let w = NSMenuItem(title: "Connect iPhone…", action: #selector(connectIPhone), keyEquivalent: "")
+            w.target = self
+            w.toolTip = "On the iPhone, open Gremlets and tap Copy Code, then pick this. Your AI stats, Claude's approvals and chats show up there."
+            return w
+        }
+        let w = NSMenuItem(title: "iPhone", action: nil, keyEquivalent: "")
+        let wm = NSMenu()
+        let code = NSMenuItem(title: "Show Widget Code…", action: #selector(addWidget), keyEquivalent: ""); code.target = self; wm.addItem(code)
+        let off = NSMenuItem(title: "Stop Sending to the iPhone", action: #selector(removeWidget), keyEquivalent: ""); off.target = self; wm.addItem(off)
+        wm.addItem(.separator())
+        let status = !push.hasKey ? "Alerts: not available on this Mac yet" : (push.phoneKnown ? "Alerts: on" : "Alerts: open Gremlets on the iPhone once")
+        wm.addItem(NSMenuItem(title: status, action: nil, keyEquivalent: ""))
+        if let e = push.lastError { wm.addItem(NSMenuItem(title: "Last problem: \(e)", action: nil, keyEquivalent: "")) }
+        if RelayBudget.limited {
+            let r = NSMenuItem(title: "The relay's daily limit is used up: widget updates are paused for now", action: nil, keyEquivalent: "")
+            r.toolTip = "ntfy.sh takes about 250 messages a day from one internet connection. Alerts still arrive (they go through Apple)."
+            wm.addItem(r)
+        }
+        let test = NSMenuItem(title: "Send a Test Alert", action: push.hasKey && push.phoneKnown ? #selector(sendTestPush) : nil, keyEquivalent: "")
+        test.target = self; wm.addItem(test)
+        let here = NSMenuItem(title: "Alert Me Even When I'm at the Mac", action: #selector(toggleAlertsWhileHere), keyEquivalent: "")
+        here.target = self; here.state = push.alertsWhileHere ? .on : .off
+        here.toolTip = "Off: the iPhone only buzzes when this Mac has been idle for two minutes."
+        wm.addItem(here)
+        let done = NSMenuItem(title: "Alert When Claude Finishes", action: #selector(toggleDoneAlerts), keyEquivalent: "")
+        done.target = self; done.state = push.doneAlerts ? .on : .off
+        wm.addItem(done)
+        let recap = NSMenuItem(title: "Evening Recap at 9 PM", action: #selector(toggleRecap), keyEquivalent: "")
+        recap.target = self; recap.state = push.recapOn ? .on : .off
+        recap.toolTip = "A summary of what Claude did today, sent to the iPhone at 9 PM."
+        wm.addItem(recap)
+        let names = NSMenuItem(title: "Show Project Names on the iPhone", action: #selector(togglePhoneNames), keyEquivalent: "")
+        names.target = self; names.state = phoneNames ? .on : .off
+        names.toolTip = "Off: the iPhone shows \"Project 1\", \"Project 2\" instead of your project names, and no summaries."
+        wm.addItem(names)
+        wm.addItem(.separator())
+        let hooks = ClaudeSetup.installed
+        let remoteStatus = !hooks ? "iPhone remote: not set up for Claude Code yet"
+            : (desk.needCount > 0 ? "iPhone remote: \(desk.needCount) waiting on the phone" : "iPhone remote: on")
+        wm.addItem(NSMenuItem(title: remoteStatus, action: nil, keyEquivalent: ""))
+        let setup = NSMenuItem(title: hooks ? "Turn Off the iPhone Remote for Claude Code" : "Set Up the iPhone Remote for Claude Code",
+                               action: #selector(setUpRemote), keyEquivalent: "")
+        setup.target = self
+        setup.toolTip = "Adds (or removes) the Gremlets hooks in Claude Code's settings (~/.claude/settings.json). A backup is kept."
+        wm.addItem(setup)
+        let cloud = CloudRelay.shared
+        let relay = cloud.ready ? (cloud.lastError.map { "Relay: iCloud (problem: \($0))" } ?? "Relay: iCloud")
+                                : "Relay: ntfy.sh (add the CloudKit key to switch to iCloud)"
+        wm.addItem(NSMenuItem(title: relay, action: nil, keyEquivalent: ""))
+        let remote = NSMenuItem(title: "Answer Claude from the iPhone When I'm Away", action: #selector(toggleDesk), keyEquivalent: "")
+        remote.target = self; remote.state = desk.enabled ? .on : .off
+        remote.toolTip = "After 5 minutes away from the Mac, Claude's permission prompts and questions go to the iPhone. Touch the Mac and they come back here."
+        wm.addItem(remote)
+        let morning = NSMenuItem(title: "Overnight Report at 7 AM", action: #selector(toggleMorning), keyEquivalent: "")
+        morning.target = self; morning.state = desk.morningOn ? .on : .off
+        wm.addItem(morning)
+        let guards = NSMenuItem(title: "Warn When Claude Is Stuck or Near Its Limit", action: #selector(toggleGuards), keyEquivalent: "")
+        guards.target = self; guards.state = desk.guardsOn ? .on : .off
+        wm.addItem(guards)
+        w.submenu = wm
+        w.toolTip = "Widgets, the Live Activity, alerts and answering Claude from your iPhone."
+        return w
+    }
+
+    // MARK: AI stats ("Strava for AI")
+
+    private func aiHomeStats() -> AIHomeStats {
+        let t = aiFeed.today, l = aiFeed.lifetime
+        return AIHomeStats(ready: aiFeed.scanned, todayTokens: t.tokens, todayWorking: t.workingSeconds, todayPrompts: t.prompts,
+                           lifetimeTokens: l.tokens, streak: aiFeed.streak, skippedCompressed: aiFeed.skippedCompressed)
+    }
+
+    /// This Mac's stats-only link to an iPhone that's paired with another Mac (or no Mac): the code from the phone's
+    /// Stats → Add a Computer. Kept in Secrets (the code is the key).
+    private var statsJoin: WidgetPairing? = Secrets.get("aistats.join").flatMap { WidgetPairing(link: $0) }
+
+    /// Finds a pairing code ("room-secret", or a gremlets:// link) anywhere in some text, such as "Gremlets code: …".
+    static func findCode(_ text: String) -> WidgetPairing? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if let p = WidgetPairing(link: t) { return p }
+        if let r = t.range(of: "gremlets://[^\\s]+", options: .regularExpression), let p = WidgetPairing(link: String(t[r])) { return p }
+        if let r = t.range(of: "[A-Za-z0-9]{6,}-[A-Za-z0-9]{12,}", options: .regularExpression) { return WidgetPairing(link: String(t[r])) }
+        return nil
+    }
+
+    /// The AI menu's iPhone line: where this Mac's stats go, and joining an iPhone by its code.
+    private func aiPhoneItems() -> [NSMenuItem] {
+        if widget.isPaired {
+            return [NSMenuItem(title: "Stats go to your paired iPhone", action: nil, keyEquivalent: "")]
+        }
+        if statsJoin != nil {
+            let off = NSMenuItem(title: "Disconnect iPhone", action: #selector(leaveStatsPhone), keyEquivalent: "")
+            off.target = self
+            return [NSMenuItem(title: "Sending stats to your iPhone", action: nil, keyEquivalent: ""), off]
+        }
+        let join = NSMenuItem(title: "Connect iPhone…", action: #selector(connectIPhone), keyEquivalent: "")
+        join.target = self
+        join.toolTip = "On the iPhone: Gremlets → Copy Code. Get it onto this Mac (Universal Clipboard does it), then pick this."
+        return [join]
+    }
+
+    /// The one way in: a code from the iPhone on the clipboard links this Mac; without one, say where to get it
+    /// (or show a QR code for the iPhone to scan instead).
+    @objc private func connectIPhone() {
+        if Self.findCode(NSPasteboard.general.string(forType: .string) ?? "") != nil { joinStatsPhone(); return }
+        NSApp.activate(ignoringOtherApps: true)
+        let a = NSAlert()
+        a.messageText = "Copy the code from your iPhone first"
+        a.informativeText = "1. On your iPhone, open Gremlets and tap Copy Code.\n2. With Universal Clipboard it's on this Mac a moment later (or send it to yourself and copy it here).\n3. Pick Connect iPhone… again.\n\nOr show a code here for the iPhone to scan with its Camera."
+        a.addButton(withTitle: "OK")
+        a.addButton(withTitle: "Show a Code to Scan")
+        if a.runModal() == .alertSecondButtonReturn { addWidget() }
+    }
+
+    @objc private func joinStatsPhone() {
+        let clip = NSPasteboard.general.string(forType: .string) ?? ""
+        let a = NSAlert()
+        NSApp.activate(ignoringOtherApps: true)
+        guard let p = Self.findCode(clip) else {
+            a.messageText = "No Gremlets code on the clipboard"
+            a.informativeText = "On your iPhone, open Gremlets and tap Copy Code (on the Stats tab, or Add a Computer). With Universal Clipboard it's on this Mac a moment later (or send it to yourself and copy it here). Then pick Connect iPhone… again."
+            a.alertStyle = .warning
+            a.runModal()
+            return
+        }
+        // The iPhone's first computer: this Mac becomes its Mac (stats, Claude's approvals, chats, the widget).
+        if !widget.isPaired, statsJoin == nil, WidgetPairing.isMain(clip) {
+            widget.adopt(p); push.forgetPhone(); aiFeed.resetSent()
+            offerWidgets(claude: true)
+            aiFeed.offer(force: true)
+            rebuildMenu()
+            a.messageText = "Connected to your iPhone"
+            a.informativeText = "Your AI stats show on the iPhone's Stats tab in a minute or two, and Claude's questions and approvals on its Claude tab. Keep Gremlets running (it lives in the menu bar). Only numbers and the cards you'd see are sent, sealed with your code."
+            a.runModal()
+            return
+        }
+        Secrets.set(p.code, for: "aistats.join")
+        statsJoin = p
+        aiFeed.resetSent()
+        aiFeed.offer(force: true)
+        rebuildMenu()
+        a.messageText = "Connected"
+        a.informativeText = "This Mac's AI stats go to your iPhone now, sealed with your code, about every 20 minutes while Gremlets is running. It shows up under Stats → Computers and on the Claude tab."
+        a.runModal()
+    }
+
+    @objc private func leaveStatsPhone() {
+        Secrets.delete("aistats.join")
+        statsJoin = nil
+        rebuildMenu()
+    }
+
+    /// The menu bar's AI Stats: today in one line, and the import.
+    private func aiMenuItem(_ p: MenuParts) -> NSMenuItem {
+        let a = p.ai ?? aiHomeStats()
+        let item = NSMenuItem(title: a.ready ? "AI Today: \(flexNumber(a.todayTokens)) tokens · \(flexDuration(a.todayWorking)) working" : "AI Stats: counting…",
+                              action: nil, keyEquivalent: "")
+        let m = NSMenu()
+        for line in a.lines { m.addItem(NSMenuItem(title: line, action: nil, keyEquivalent: "")) }
+        m.addItem(.separator())
+        if let imp = p.importAI { m.addItem(imp) }
+        m.addItem(.separator())
+        for i in aiPhoneItems() { m.addItem(i) }
+        item.submenu = m
+        return item
+    }
+
+    @objc private func importAIExport() {
+        let panel = NSOpenPanel()
+        panel.title = "Import an AI chat export"
+        panel.message = "ChatGPT, Claude.ai, Grok or Google Gemini (Takeout, JSON): pick the .zip you downloaded, or the JSON inside it."
+        panel.allowedContentTypes = [.zip, .json]
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        aiFeed.importExport(url) { ok, message in
+            let a = NSAlert()
+            a.messageText = ok ? "Imported" : "Couldn't import that"
+            a.informativeText = message
+            if !ok { a.alertStyle = .warning }
+            NSApp.activate(ignoringOtherApps: true)
+            a.runModal()
+        }
+    }
+
+    @objc private func addWidget() {
+        if !widget.isPaired { widget.pair(); push.forgetPhone(); aiFeed.resetSent() }
+        offerWidgets(claude: true)
+        if let url = URL(string: "http://127.0.0.1:\(ControlServer.defaultPort)/widget") { NSWorkspace.shared.open(url) }
+        rebuildMenu()
+    }
+
+    @objc private func removeWidget() {
+        widget.unpair()
+        push.forgetPhone()
+        rebuildMenu()
+    }
+
+    @objc private func sendTestPush() { push.sendTest() }
+    @objc private func toggleAlertsWhileHere() { push.alertsWhileHere.toggle(); rebuildMenu() }
+    @objc private func toggleDoneAlerts() { push.doneAlerts.toggle(); rebuildMenu() }
+    @objc private func toggleRecap() { push.recapOn.toggle(); rebuildMenu() }
+    @objc private func toggleDesk() { desk.enabled.toggle(); rebuildMenu() }
+    @objc private func toggleMorning() { desk.morningOn.toggle(); rebuildMenu() }
+    @objc private func toggleGuards() { desk.guardsOn.toggle(); rebuildMenu() }
+    @objc private func togglePhoneNames() { phoneNames.toggle(); offerWidgets(claude: true); rebuildMenu() }
+
+    @objc private func setUpRemote() {
+        let a = NSAlert()
+        do {
+            if ClaudeSetup.installed {
+                try ClaudeSetup.remove()
+                a.messageText = "The iPhone remote is off"
+                a.informativeText = "Claude Code's Gremlets hooks are gone (a backup of your settings is beside them in ~/.claude). Claude sessions that are already open keep them until they restart."
+            } else {
+                try ClaudeSetup.install()
+                a.messageText = "The iPhone remote is on"
+                a.informativeText = "New Claude Code sessions send their prompts, questions and finished work to your iPhone after you've been away from the Mac for 5 minutes. Sessions that are already open pick it up when they restart."
+            }
+        } catch {
+            a.messageText = "Couldn't change Claude Code's settings"
+            a.informativeText = error.localizedDescription
+        }
+        NSApp.activate(ignoringOtherApps: true)
+        a.runModal()
+        rebuildMenu()
     }
 
     private var hideDuringCalls: Bool {
@@ -148,12 +566,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // vanishing). It's always meant to be running.
         ProcessInfo.processInfo.disableAutomaticTermination("Gremlets live on the desktop")
         ProcessInfo.processInfo.disableSuddenTermination()
+        // First launch: open Home, so a new user sees where things are (the menu bar icon is easy to miss).
+        if !UserDefaults.standard.bool(forKey: "home.welcomed") {
+            UserDefaults.standard.set(true, forKey: "home.welcomed")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in self?.openHome() }
+        } else if let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication),
+                  e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue != OSType(keyAELaunchedAsLogInItem), ProcessInfo.processInfo.systemUptime > 180 {
+            // You opened it yourself (it didn't start with the Mac): you want the window.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.agents.show() }
+        }
         // No menu bar of our own, but an Edit menu so ⌘X/⌘C/⌘V/⌘A work in text fields (Settings).
         let main = NSMenu(), editItem = NSMenuItem(), edit = NSMenu(title: "Edit")
         edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
         edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
         edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
         edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        // (The first menu carries the app's name while the Agents window is open.)
+        let appItem = NSMenuItem(), appMenu = NSMenu()
+        for (t, sel, key) in [("Agents", #selector(openAgents), ""), ("Garden", #selector(openHome), ""), ("Settings…", #selector(openSettings), ",")] { appMenu.addItem(withTitle: t, action: sel, keyEquivalent: key).target = self }
+        appMenu.addItem(.separator())
+        // ⌘Q out of habit shouldn't stop agents in the middle of something: it closes the window.
+        appMenu.addItem(withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "q")
+        appMenu.addItem(withTitle: "Quit Gremlets Completely", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "")
+        appItem.submenu = appMenu; main.addItem(appItem)
         editItem.submenu = edit; main.addItem(editItem); NSApp.mainMenu = main
         world.gardenInMoss = true; world.topCornerPerches = true; world.dayFollowsClaude = true; world.crittersOn = true
         // The tidy desktop: no village or road on the floor, no vines up the screen's sides, one small corner plant.
@@ -171,21 +606,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return
         }
         overlay = OverlayController(world: world, species: species)
-#if !PUBLIC_BUILD
-        office = OfficeController(world: world, overlay: overlay)
-        overlay.office = office
-        office.say = { [weak self] text in if let self, let id = self.world.say() { self.overlay.showBubble(text, on: id, seconds: 8) } }
-        office.quiet = { [weak self] in guard let self else { return false }; return self.focus.isFocusing || self.presence.isHidden }
-        office.postStandup = { [weak self] text in
-            guard let self else { return }
-            self.world.post(Postcard(project: "Back Office", text: text, at: Date().timeIntervalSince1970))
-            self.saveMoss()
-        }
-#endif
         overlay.onGardenChange = { [weak self] in self?.rebuildMenu() }
         overlay.onWorkerClicked = { [weak self] c in self?.focusSession(of: c) }
         refreshEnvironment()
-        world.loadGrove(UserDefaults.standard.data(forKey: groveKey).flatMap(Grove.decode) ?? Grove())
+        world.loadGrove(UserDefaults.standard.saved(Grove.self, groveKey) ?? Grove())
         // A fresh Mac starts with a little moss already creeping in, so there's something to see (and tend) at once.
         world.mossMinutes = UserDefaults.standard.object(forKey: mossKey) as? Double ?? 45
         world.mossCare = UserDefaults.standard.object(forKey: "moss.care") as? Double ?? 1
@@ -198,20 +622,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         world.porchLeaves = UserDefaults.standard.double(forKey: "house.leaves")
         world.roofSnow = UserDefaults.standard.double(forKey: "house.snow")
         world.fireflyJar = UserDefaults.standard.integer(forKey: "house.jar")
-        if let d = UserDefaults.standard.data(forKey: "house.mail"), let m = try? JSONDecoder().decode([Postcard].self, from: d) { world.mailbox = m }
-        if let d = UserDefaults.standard.data(forKey: "winFlags.v1"), let f = try? JSONDecoder().decode([WinFlag].self, from: d) { world.loadWinFlags(f) }
+        if let f = UserDefaults.standard.savedMap(Double.self, "friends.v1") { world.loadFriendships(f) }
+        if let t = UserDefaults.standard.savedMap(TreeCare.self, "treecare.v1") { world.loadTreeCare(t) }
+        if let m = UserDefaults.standard.savedList(Postcard.self, "house.mail") { world.mailbox = m }
+        if let f = UserDefaults.standard.savedList(WinFlag.self, "winFlags.v1") { world.loadWinFlags(f) }
         world.houseDaisiesDay = UserDefaults.standard.integer(forKey: "house.daisiesDay")
         // Houses built by older versions take the shape of today's pictures.
         world.refitHouses { h in Biome(rawValue: h.biome).map { BuildArt.fit($0) } }
         let storedSide = UserDefaults.standard.object(forKey: "nursery.side") as? Double ?? 0
         world.nurserySide = storedSide == 0 ? 1 : storedSide
-        world.loadBonsai(UserDefaults.standard.data(forKey: bonsaiKey).flatMap(BonsaiBook.decode) ?? BonsaiBook())
+        world.loadBonsai(UserDefaults.standard.saved(BonsaiBook.self, bonsaiKey) ?? BonsaiBook())
+        gardenLoaded = true
         restoreRoster()
         setUpCompanion()
         setUpMenuBar()
+        aiFeed.start()
 
         NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
             self?.overlay.rebuildScreens()
+            self?.refreshEnvironment()
+        }
+        world.gentle = Motion.reduced
+        Motion.watch { [weak self] in
+            self?.world.gentle = Motion.reduced
+            self?.overlay.rebuildScreens()   // everything drawn again, swaying or still
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { [weak self] _ in self?.saveAll() }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] n in
+            self?.frontPID = (n.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
             self?.refreshEnvironment()
         }
         // Spaces switch: the visible windows change all at once, so re-read them right away.
@@ -238,8 +676,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let dt = now - lastTick
         lastTick = now
         if now - lastHousekeeping >= 1 { housekeeping(elapsed: now - lastHousekeeping); lastHousekeeping = now }
-        guard !paused, !presence.isHidden else {
-            if presence.isHidden { schedule(rate: 2) }   // nothing on screen: just keep an ear out for "show"
+        guard !presence.isHidden else { schedule(rate: 2); return }   // nothing on screen: just keep an ear out for "show"
+        guard !paused else {
+            // Off: only the hanging houses, so there's something to click to come back.
+            schedule(rate: 4)
+            if now - lastWindowPoll >= 1 { refreshEnvironment() }
+            overlay.renderOff(); overlay.updateClickThrough()
             return
         }
 
@@ -248,13 +690,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let movingRecently = now - lastWindowChange < 0.6
         // Window frames matter most for creatures standing on a window (they ride it); otherwise they only
         // affect jump targets and landings, which tolerate a few hundred ms of staleness.
-        let anyoneOnWindow = world.creatures.contains { ($0.groundOwner ?? -1) >= 0 || $0.activity == .airborne || $0.job?.windowID != nil }
-        let pollInterval = movingRecently ? 1.0 / 60 : (anyoneOnWindow ? 0.1 : 0.35)
+        let anyoneOnWindow = world.creatures.contains { ($0.groundOwner ?? -1) >= 0 || world.isOnTextBox($0) || $0.activity == .airborne || $0.job?.windowID != nil }
+        // (Windows are dragged with a button down, so that's when to look often. Without one, a few times a second does:
+        // switching apps and spaces tells us at once.)
+        if NSEvent.pressedMouseButtons != 0 { lastButton = now }
+        let pollInterval = movingRecently ? 1.0 / 60 : !anyoneOnWindow ? 0.4 : now - lastButton < 0.5 ? 1.0 / 20 : 0.25
         if now - lastWindowPoll >= pollInterval { refreshEnvironment() }
 
-        world.cursor = Vec2(Double(NSEvent.mouseLocation.x), Double(NSEvent.mouseLocation.y))
+        let mouse = overlay.pretendMouse ?? NSEvent.mouseLocation
+        world.cursor = Vec2(Double(mouse.x), Double(mouse.y))
         world.wallClock = Date().timeIntervalSince1970
-        // The cursor elevator: while ⌃⌥ (and nothing else) is held with no button down, a cloud rides under the pointer.
+        // The cursor elevator: while ⌃⌥ (and nothing else) is held with no button down, a leaf rides under the pointer.
         let mods = NSEvent.modifierFlags.intersection([.control, .option, .command, .shift])
         // Held for half a second first, so a quick ⌃⌥ shortcut (like ⌃⌥G) doesn't launch anyone.
         let held = mods == [.control, .option] && NSEvent.pressedMouseButtons == 0 && !paused && !manuallyHidden
@@ -337,16 +783,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if !showcase.running { dayLog.add { $0.gems += adventures.filter { if case .gemFound = $0 { return true }; return false }.count } }
         }
         overlay.render()
+        overlay.mouseMoved()
         overlay.updateClickThrough()
         perf.tick(now: now, rate: currentRate)
 
         var wanted = movingRecently || overlay.isInteracting ? 60 : world.desiredTickRate
         if overlay.hasBubbles { wanted = max(wanted, 24) }
-        if world.spectacle != nil || !world.playBalls.isEmpty || world.ferry != nil || world.merchant != nil || showcase.running || world.creatures.contains(where: { $0.grapple != nil || $0.gliding }) { wanted = 60 }
+        if world.spectacle != nil || !world.playBalls.isEmpty || world.ferry != nil || world.merchant != nil || showcase.running || world.creatures.contains(where: { $0.grapple != nil }) { wanted = 60 }
         if overlay.hasProps { wanted = max(wanted, 12) }   // creations follow their window   // keep a speech bubble following its Gremlet smoothly
-#if !PUBLIC_BUILD
-        if office?.renderer.animating == true { wanted = max(wanted, 30) }   // the Back Office's hover zoom
-#endif
         if let cap = presence.maxTickRate(presenceInput()), !overlay.isInteracting { wanted = min(wanted, cap) }
         schedule(rate: wanted)
     }
@@ -358,7 +802,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for w in wins { sig[w.id] = w.frame }
         if sig != lastWindowSignature {
             // Only count it as "moving" if a window someone is standing on changed.
-            let ridden = Set(world.creatures.compactMap { $0.groundOwner }.filter { $0 >= 0 })
+            let ridden = Set(world.creatures.compactMap { world.isOnTextBox($0) ? $0.job?.windowID : $0.groundOwner }.filter { $0 >= 0 })
             if ridden.contains(where: { lastWindowSignature[$0] != sig[$0] }) { lastWindowChange = lastWindowPoll }
             lastWindowSignature = sig
         }
@@ -382,9 +826,51 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return Rect(x: s.frame.minX, y: s.frame.minY, w: s.frame.width, h: s.frame.height - top)
         } : WindowTracker.screens()
         world.setEnvironment(screens: screens, windowsFrontToBack: wins, menuBars: isFull ? [] : MenuBarSense.bars())
+        // Where the AIs' text boxes are, for whoever's helping them.
+        let aiWindows = Set(world.creatures.compactMap { $0.job?.kind == .claude ? $0.job?.windowID : nil } + [world.typingWindow].compactMap { $0 })
+        let boxes = textBoxes.boxes(for: aiWindows, windows: world.windows, now: CACurrentMediaTime())
+        if boxes != world.textBoxes { world.textBoxes = boxes }
+        for t in world.drainTaughtBoxes() {
+            guard let app = textBoxes.teach(t, windows: world.windows) else { continue }
+            if let c = world.creatures.first(where: { $0.job?.windowID == t.window }) { overlay.showBubble("I'll sit here in \(app) from now on", on: c.id, seconds: 4) }
+        }
         // Switched only after the screens are in place, so the floats in and out of full screen aim at the real
         // floor and the real perches.
         if isFull != world.compact { world.compact = isFull; schedule(rate: 60) }
+    }
+
+    // MARK: Guests
+
+    /// Gremlets that only came out because an agent of theirs is working, and since when they've had nothing to do.
+    private var guests: [Int: Date] = [:]
+    private static let mostGuests = 6
+
+    /// This one, or anyone not out yet, drops in for as long as there's work.
+    private func invite(_ want: String?) -> Int? {
+        guard !paused, guests.count < Self.mostGuests else { return nil }
+        let out = Set(world.creatures.map(\.species.id))
+        guard let id = want ?? species.keys.filter({ !out.contains($0) && species[$0]?.info.family != "versiontwo" }).randomElement(), !out.contains(id), let sp = species[id] else { return nil }
+        let vf = NSScreen.main?.visibleFrame ?? .zero
+        let c = world.spawn(sp.info, at: Vec2(Double.random(in: vf.minX + 80...max(vf.minX + 81, vf.maxX - 80)), Double(vf.maxY) - sp.info.pointSize.y - 4))
+        world.setBond(bonds.bond(id).strength, forSpecies: id)
+        guests[c.id] = Date()
+        schedule(rate: 60)
+        return c.id
+    }
+    /// The work's done and it has had a minute to show you: it waves and goes.
+    private func seeGuestsOff() {
+        for (id, since) in guests {
+            guard let c = world.creatures.first(where: { $0.id == id }) else { guests[id] = nil; continue }
+            if c.job?.kind == .claude { guests[id] = Date(); continue }
+            guard Date().timeIntervalSince(since) > 60, c.activity != .dragged else { continue }
+            guests[id] = Date()   // once
+            world.sayGoodbye(id)
+            schedule(rate: 60)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { [weak self] in
+                guard let self, let c = self.world.creatures.first(where: { $0.id == id }), c.job?.kind != .claude else { return }
+                self.world.remove(id); self.guests[id] = nil; self.overlay.render()
+            }
+        }
     }
 
     // MARK: Roster
@@ -411,7 +897,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func saveRoster() {
         // A friend's visiting Gremlets aren't yours to keep: they stay out of the saved roster.
-        UserDefaults.standard.set(world.creatures.map(\.species.id), forKey: rosterKey)
+        UserDefaults.standard.set(world.creatures.filter { guests[$0.id] == nil }.map(\.species.id), forKey: rosterKey)
     }
 
     // MARK: Menu bar
@@ -446,13 +932,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Everything the app can do, as menu items: the menu bar shows a few, the Home window shows them all.
     func menuParts() -> MenuParts {
         var parts = MenuParts()
+        parts.agents = agentsItem()
         let menu = NSMenu(), settings = NSMenu(), more = NSMenu(), focusMenu = NSMenu()
         var headerText = "Gremlets: \(world.creatures.count) out" + (world.mossMinutes >= 10 ? (world.mossThirsty ? " · the moss is thirsty" : " · the moss is thriving") : "")
         switch presence.hidden {
         case .call?: headerText = "Gremlets: hiding while you're on a call"
         case .manual?: headerText = "Gremlets: hidden (⌃⌥G to bring them back)"
-        case nil: if presence.isAway { headerText += " · napping until you're back" }
+        case nil: break   // (what they're up to is `buddyLine`'s to say, and nobody else's)
         }
+        parts.comingUp = world.comingUp()
+        parts.dayFlower = world.dayFlowerLine
         if let card = world.postcard {
             let pc = NSMenuItem(title: "💌 A postcard from \(card.from)", action: #selector(openPostcard), keyEquivalent: "")
             pc.target = self
@@ -462,22 +951,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         header.isEnabled = false
         menu.addItem(header); parts.header = header
 
-        let shopItem = NSMenuItem(title: "Workshop · " + workshop.summary, action: #selector(openWorkshop), keyEquivalent: "w")
-        shopItem.target = self
-        shopItem.toolTip = "Your own work moves your Gremlets' dreams along. Counts only: never what you type."
-        menu.addItem(shopItem); parts.workshop = shopItem
-        if workshop.shop.sinceRest >= Double(workshop.shop.restEvery * 60), !workshop.shop.resting {
-            let r = NSMenuItem(title: "Take a \(workshop.shop.restMinutes) Minute Rest", action: #selector(workshopRest), keyEquivalent: "")
-            r.target = self
-            menu.addItem(r); parts.rest = r
-        }
+        // Your buddy: what they see you doing, and how they're spending it (always tending the garden).
+        let buddyItem = NSMenuItem(title: buddyLine, action: #selector(openHome), keyEquivalent: "")
+        buddyItem.target = self
+        buddyItem.toolTip = "Your Gremlets react to what you're doing on your Mac (from which app is in front, never what's in it) and keep the garden going all day."
+        menu.addItem(buddyItem); parts.workshop = buddyItem
 
         menu.addItem(.separator())
         let add = NSMenuItem(title: "Add a Gremlet", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         // Group the 50 species by family so the menu stays browsable.
         let families: [(String, String)] = [("animal", "Animals"), ("insect", "Insects & Bugs"), ("dragon", "Dragons"),
-                                            ("dino", "Dinosaurs"), ("mythic", "Mythical Beasts"), ("spirit", "Spirits"), ("guardian", "Guardians"), ("versionone", "Gremlets Version One"), ("versiontwo", "Gremlets Version Two")]
+                                            ("dino", "Dinosaurs"), ("mythic", "Mythical Beasts"), ("spirit", "Spirits"), ("guardian", "Guardians")] + Self.versionTwoFamily
         let known = Set(families.map(\.0))
         for (key, title) in families + [("", "Custom")] {
             let members = species.values
@@ -551,6 +1036,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let tip = NSMenuItem(title: "Pet them (rub the cursor over them) · hold ⌃⌥ to give one a ride on your pointer", action: nil, keyEquivalent: "")
             tip.isEnabled = false
             msub.addItem(.separator()); msub.addItem(tip)
+            parts.friends = world.bestFriends.map { "Best friends: \($0.0.species.name) and \($0.1.species.name)" }
             mine.submenu = msub
             more.addItem(mine); parts.roster = mine
         }
@@ -615,8 +1101,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let bud = NSMenuItem(title: "Help with Claude Code", action: #selector(toggleBuddy), keyEquivalent: "")
         bud.target = self
         bud.state = buddy.enabled ? .on : .off
-        bud.toolTip = "While Claude Code works, a Gremlet works next to its window, and tells you when Claude is done or needs you."
+        bud.toolTip = "While Claude Code, Codex or Gemini works, a Gremlet sits on its text box and tends a little garden there. When it's done, the Gremlet wanders off again. Drag it to another spot in the window and it'll sit there instead."
         settings.addItem(bud)
+        if buddy.enabled, !AXIsProcessTrusted() {
+            let exact = NSMenuItem(title: "Find the Text Box Exactly…", action: #selector(allowTextBox), keyEquivalent: "")
+            exact.target = self
+            exact.toolTip = "Right now it goes by where the text box usually is. Allow Gremlets under Accessibility and it follows the real one as it moves and grows. Only the box's position is read, never what you type."
+            settings.addItem(exact)
+        }
         if let made = buddy.log.todaySummary {
             let m = NSMenuItem(title: "Made with Claude today: \(made)", action: nil, keyEquivalent: "")
             m.isEnabled = false
@@ -625,10 +1117,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         more.addItem(.separator())
         parts.grove = groveMenuItem(); more.addItem(parts.grove!)
         parts.bonsai = bonsaiMenuItem(); more.addItem(parts.bonsai!)
-        let journal = NSMenuItem(title: "Open Journal", action: #selector(openJournal), keyEquivalent: "")
-        journal.target = self
-        journal.toolTip = "A page a day with a flower pressed into it: the work you did, the dream it went into, and what the Gremlets found. Stays on your Mac."
-        more.addItem(journal); parts.journal = journal
         let ctl = NSMenuItem(title: controls.enabled && !controls.trusted ? "Stand on Buttons and Search Bars · allow in System Settings" : "Stand on Buttons and Search Bars",
                              action: #selector(toggleControls), keyEquivalent: "")
         ctl.target = self
@@ -637,35 +1125,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // The seed book: which plants you've grown so far.
         let book = overlay.seedBook
         // Your Mac: the opt-in features that need a permission.
-        // Weather where you are (off until you name a city).
-        let wx = NSMenuItem(title: weatherService.summary.map { "Weather · " + $0 } ?? "Weather…", action: nil, keyEquivalent: "")
-        wx.toolTip = "Rain splashes on your window tops, snow piles up along them, wind sends the kites up. Only shows where it lands, never across your work."
-        let wxMenu = NSMenu()
-        let setCity = NSMenuItem(title: weatherService.place == nil ? "Set Your City…" : "Change City…", action: #selector(askWeatherCity), keyEquivalent: "")
-        setCity.target = self
-        wxMenu.addItem(setCity)
-        if weatherService.place != nil {
-            let off = NSMenuItem(title: "Turn Weather Off", action: #selector(weatherOff), keyEquivalent: "")
-            off.target = self
-            wxMenu.addItem(off)
-        }
-        let note = NSMenuItem(title: "From Open-Meteo: only the city leaves your Mac", action: nil, keyEquivalent: "")
-        note.isEnabled = false
-        wxMenu.addItem(note)
-        wx.submenu = wxMenu
-        menu.addItem(wx); parts.weather = wx
-#if !PUBLIC_BUILD
-        let bo = NSMenuItem(title: "Back Office…", action: #selector(OfficeController.showSettings), keyEquivalent: "")
-        bo.target = office
-        bo.toolTip = "Your AI crew and live feeds as one tiny pixel office (Settings, the local door, test events)."
-        let bom = NSMenu()
-        for (title, sel) in [("Open the Back Office", #selector(OfficeController.showOffice)), ("Today's Report Card", #selector(OfficeController.saveReport)), ("Settings…", #selector(OfficeController.showSettings))] {
-            let it = NSMenuItem(title: title, action: sel, keyEquivalent: ""); it.target = office; bom.addItem(it)
-        }
-        bo.submenu = bom
-        bo.title = "Back Office"
-        menu.addItem(bo); parts.backOffice = bo
-#endif
         let sb = NSMenuItem(title: "Seed Book (\(book.found)/\(PlantKind.allCases.count))", action: nil, keyEquivalent: "")
         let sbMenu = NSMenu()
         for rarity in 0...4 {
@@ -714,7 +1173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         cli.toolTip = "Lets scripts and test runners make your Gremlets react (gremlet pass / fail / done)."
         more.addItem(cli); parts.cli = cli
 
-        let pause = NSMenuItem(title: paused ? "Resume" : "Pause", action: #selector(togglePause), keyEquivalent: "p")
+        let pause = NSMenuItem(title: paused ? "Turn Gremlets On" : "Turn Gremlets Off", action: #selector(togglePause), keyEquivalent: "p")
         pause.target = self
         let hide = NSMenuItem(title: manuallyHidden ? "Show Gremlets" : "Hide Gremlets", action: #selector(toggleHidden), keyEquivalent: "g")
         hide.keyEquivalentModifierMask = [.control, .option]
@@ -746,6 +1205,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         dk.state = dock.enabled && dock.trusted ? .on : .off
         dk.toolTip = "Gremlets hop across your Dock icons, cheer apps you open (an icon's bounce sends whoever's on it flying), knock on icons with a new badge and nap on the Trash. Uses Accessibility (the same permission as above) to see where the icons are. Nothing is clicked."
         settings.addItem(dk)
+        parts.iPhone = iPhoneMenuItem()
+        parts.ai = aiHomeStats()
+        let imp = NSMenuItem(title: "Import Chat Export (ChatGPT, Claude, Grok, Gemini)…", action: #selector(importAIExport), keyEquivalent: "")
+        imp.target = self
+        imp.toolTip = "Counts your history from the export each site gives you. ChatGPT: Settings › Data controls › Export. Claude.ai: Settings › Privacy › Export data. Grok: accounts.x.ai › Download your data. Gemini: Google Takeout › My Activity (JSON). Only the counts are kept."
+        parts.importAI = imp
         // Hand the pieces over loose (each item can only sit in one menu at a time).
         menu.removeAllItems(); more.removeAllItems()
         let settingsItems = settings.items; settings.removeAllItems()
@@ -753,8 +1218,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         for it in settingsItems { parts.settings.addItem(it) }
         for it in focusItems { parts.focus.addItem(it) }
         parts.focusTitle = focus.label.map { "Focus Timer · \($0) left" } ?? "Focus Timer"
+        parts.isOn = !paused && !manuallyHidden; parts.isHidden = manuallyHidden
         parts.pause = pause; parts.hide = hide; parts.quit = quit
         return parts
+    }
+
+    private func agentsItem() -> NSMenuItem {
+        let waiting = agents.model.needs
+        let all = NSMenuItem(title: waiting > 0 ? "Agents: \(waiting) need\(waiting == 1 ? "s" : "") you…" : "Agents…", action: waiting > 0 ? #selector(openAgentsNeeding) : #selector(openAgents), keyEquivalent: "a")
+        all.keyEquivalentModifierMask = [.control, .option]
+        all.target = self
+        all.toolTip = "Every AI conversation on this Mac: who's working, who needs you, what's finished."
+        return all
     }
 
     /// The menu bar: short on purpose. Everything else lives in the Home window.
@@ -765,13 +1240,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let h = p.header { items.append(h) }
         let home = NSMenuItem(title: "Open Gremlets Home…", action: #selector(openHome), keyEquivalent: "h")
         home.target = self
-        home.toolTip = "Your Gremlets, the Workshop, focus, the grove and the settings, all in one window."
+        home.toolTip = "Your Gremlets, focus, the grove and the settings, all in one window."
         items.append(home)
+        items.append(agentsItem())
         if let w = p.workshop { items.append(w) }
         if let r = p.rest { items.append(r) }
         let focusItem = NSMenuItem(title: p.focusTitle, action: nil, keyEquivalent: "")
         focusItem.submenu = p.focus
         items.append(focusItem)
+        items.append(aiMenuItem(p))
+        if let ph = p.iPhone { items.append(ph) }
         items.append(.separator())
         if let x = p.pause { items.append(x) }
         if let x = p.hide { items.append(x) }
@@ -795,7 +1273,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         schedule(rate: 60)
     }
 
-    func applicationWillTerminate(_ notification: Notification) { bonds.save(); workshop.save() }
+    /// Opened again (from Applications, Spotlight or the Dock) while it's running: that's you wanting the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool { agents.show(); return false }
+    /// The checks' way of pressing "Quit Anyway".
+    var quitAnyway = false
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let busy = agents.model.team.working
+        guard !busy.isEmpty, !quitAnyway else { return .terminateNow }
+        let a = NSAlert()
+        a.messageText = busy.count == 1 ? "\(busy[0]) is in the middle of something" : "\(busy.count) agents are in the middle of something"
+        a.informativeText = "Quitting cuts them off. They can carry on where they were next time."
+        a.addButton(withTitle: "Keep Going"); a.addButton(withTitle: "Quit Anyway")
+        NSApp.activate(ignoringOtherApps: true)
+        return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
+    }
+
+    func applicationWillTerminate(_ notification: Notification) { saveAll(); agents.model.team.quitAll() }
 
     @objc private func addRandomParty() {
         var picks: [LoadedSpecies] = []
@@ -824,8 +1317,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     @objc private func togglePause() {
-        paused.toggle()
+        setOn(paused)
+    }
+
+    /// On or off, remembered for next time. Off: everyone goes in and only the hanging houses stay, lights out.
+    private func setOn(_ on: Bool) {
+        paused = !on
+        UserDefaults.standard.set(paused, forKey: "power.off")
         overlay.paused = paused
+        lastTick = CACurrentMediaTime()
+        schedule(rate: on ? 60 : 4)
         rebuildMenu()
     }
 
@@ -880,16 +1381,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self else { return (404, "{}") }
             return self.handleControl(method: method, path: path, query: query)
         }
-        // One journal: your work, the dream, and the day's finds (the old Garden Journal and Scrapbook, merged).
-        let journalPage: () -> String = { [weak self] in
-            guard let self else { return "" }
-            let shop = self.workshop.shop
-            var work: [String: WorkDay] = [:]
-            for d in shop.history + [shop.today] { work[d.day] = d }
-            return Scrapbook.page(log: self.dayLog, work: work, dreams: shop.finished)
-        }
-        server.pages["/scrapbook"] = journalPage
-        server.pages["/journal"] = journalPage
+        server.pages["/widget"] = { [weak self] in self?.widget.pairPage() ?? "" }
+        overlay.onClicked = { [weak self] c, asleep in self?.answerClick(c, wasAsleep: asleep) }
+        overlay.onHouseClicked = { [weak self] r in self?.homeWindow.show(beside: r) }
+        overlay.onHouseMenu = { [weak self] p in self?.houseMenu(at: p) }
+        if UserDefaults.standard.bool(forKey: "power.off") { DispatchQueue.main.async { [weak self] in self?.setOn(false) } }
         overlay.onDoubleClick = { [weak self] id in self?.sayHello(id) }
         overlay.onRightClick = { [weak self] id in self?.showAskMenu(id) }
         world.questBoard = nil
@@ -901,8 +1397,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         overlay.icons = icons
         icons.onChange = { [weak self] in self?.rebuildMenu() }
         icons.refresh()
-        weatherService.onChange = { [weak self] in self?.schedule(rate: 60); self?.rebuildMenu() }
-        weatherService.restart()
+        // No weather or location (Braydon, Dec 15): forget any city saved by an older version.
+        UserDefaults.standard.removeObject(forKey: "weather.place")
         netMonitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 guard let self else { return }
@@ -916,11 +1412,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         control = server
         // Boss key: ⌃⌥G hides/shows every Gremlet instantly.
         hideHotKey = HotKey(keyCode: kVK_ANSI_G, modifiers: controlKey | optionKey, id: 1) { [weak self] in self?.toggleHidden() }
+        // ⌃⌥A: every agent, from anywhere.
+        agentsHotKey = HotKey(keyCode: kVK_ANSI_A, modifiers: controlKey | optionKey, id: 2) { [weak self] in self?.agents.toggle() }
         if CommandLine.arguments.contains("--focus-demo") { focus.breakMinutes = 0.25; focus.startFocus(minutes: 0.25) }
     }
 
     private func handleControl(method: String, path: String, query: [String: String]) -> (Int, String) {
         let name = path.trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
+        if name == "mcp" {
+            return handleMCP(query)
+        }
         if name == "status" {
             let ids = world.creatures.map { "\"\($0.species.id)\"" }.joined(separator: ",")
             let primaryTop = Double(NSScreen.screens.first?.frame.maxY ?? 0)
@@ -933,7 +1434,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let h = presence.hidden.map { "\"\($0.rawValue)\"" } ?? "null"
             let jobs = world.creatures.compactMap { c -> String? in
                 guard let j = c.job, j.kind == .claude else { return nil }
-                return #"{"gremlet":"\#(c.species.id)","phase":"\#(j.phase)","blocks":\#(j.blocks),"work":\#(Int(j.workSeconds)),"window":\#(j.windowID.map(String.init) ?? "null"),"side":\#(j.shelfSide.map { String(Int($0)) } ?? "null"),"label":"\#(j.label ?? "")"}"#
+                return #"{"gremlet":"\#(c.species.id)","phase":"\#(j.phase)","blocks":\#(j.blocks),"work":\#(Int(j.workSeconds)),"window":\#(j.windowID.map(String.init) ?? "null"),"side":\#(j.shelfSide.map { String(Int($0)) } ?? "null"),"label":"\#(j.label ?? "")","onTextBox":\#(world.isOnTextBox(c)),"box":\#(j.windowID.flatMap { world.textBoxes[$0] }.map { "[\(Int($0.minX)),\(Int($0.maxX)),\(Int($0.up))]" } ?? "null"),"exact":\#(textBoxes.isExact),"pose":"\#(c.workingPose ?? "")"}"#
             }.joined(separator: ",")
             let trees = world.bonsaiPlacements.map { #"{"project":"\#($0.project)","slot":\#($0.slot),"window":\#($0.windowID.map(String.init) ?? "null"),"x":\#(Int($0.base.x)),"y":\#(Int($0.base.y)),"scale":\#($0.scale)}"# }.joined(separator: ",")
             // Expeditions underway (legs done / planned, the current move), chests and what's been built.
@@ -946,10 +1447,69 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 #"{"id":\#(c.id),"species":"\#(c.species.id)","activity":"\#(c.activity)","grounded":\#(c.isGrounded),"x":\#(Int(c.pos.x)),"y":\#(Int(primaryTop - c.pos.y)),"job":\#(c.job != nil),"home":\#(c.homeUntil != nil),"ground":\#(c.groundOwner.map(String.init) ?? "null")}"#
             }.joined(separator: ",")
             let chests = world.chests.map { #"{"id":\#($0.id),"x":\#(Int($0.pos.x)),"y":\#(Int(primaryTop - $0.pos.y)),"golden":\#($0.golden),"carriedBy":\#($0.carriedBy.map(String.init) ?? "null")}"# }.joined(separator: ",")
-            return (200, #"{"ok":true,"gremlets":[\#(ids)],"focus":\#(f),"paused":\#(paused),"hidden":\#(h),"away":\#(presence.isAway),"focusToday":\#(Int(focusLog.todayMinutes)),"streak":\#(focusLog.streak),"busy":[\#(busy)],"claude":[\#(jobs)],"ledges":\#(world.terminalLedges.count),"trees":[\#(trees)],"expeditions":[\#(runs)],"chests":[\#(chests)],"who":[\#(who)],"door":\#(world.door.map { String(Int($0)) } ?? "null"),"flags":\#(world.flags.count),"ziplines":\#(world.ziplines.count),"stairs":\#(world.stairs.count),"rails":\#(world.rails.count),"widgets":\#(world.widgetIDs.count),"pantry":\#(world.pantry),"care":\#(world.homeCare),"houseStage":\#(world.houseStage),"birds":\#(world.birds.count),"critters":\#(world.critters.count),"ownDay":\#(world.ownDay),"barrel":\#((world.rainBarrel * 100).rounded() / 100),"patch":"\#(world.patchSaved)","mail":\#(world.mailbox.count),"unread":\#(world.unreadMail),"mailOpen":\#(world.mailOpen),"lanterns":\#(world.mossLanterns.count),"seeds":"\#(world.seedTinSaved)","leaves":\#((world.porchLeaves * 100).rounded() / 100),"snow":\#((world.roofSnow * 100).rounded() / 100),"jar":\#(world.fireflyJar),"hive":\#(world.hasHive),"basket":\#(world.basket.map { "\"\($0.phase)\"" } ?? "null"),"basketLanding":\#(world.basketLanding().map { String(Int($0.y)) } ?? "null"),"ax":\#(AXIsProcessTrusted()),"menuBar":[\#(world.menuBars.map { b in b.map { b in "[" + b.clear.map { "[\(Int($0.lo)),\(Int($0.hi))]" }.joined(separator: ",") + "]" } ?? "null" }.joined(separator: ","))],"topWalks":[\#(world.surfaces.filter { t in t.kind == .windowTop && t.y > (world.screens.first?.maxY ?? .infinity) - 40 }.map { "[\(Int($0.minX)),\(Int($0.maxX)),\(Int($0.y))]" }.joined(separator: ","))]}"#)
+            return (200, #"{"ok":true,"gremlets":[\#(ids)],"focus":\#(f),"paused":\#(paused),"hidden":\#(h),"away":\#(presence.isAway),"focusToday":\#(Int(focusLog.todayMinutes)),"streak":\#(focusLog.streak),"busy":[\#(busy)],"claude":[\#(jobs)],"ledges":\#(world.terminalLedges.count),"trees":[\#(trees)],"expeditions":[\#(runs)],"chests":[\#(chests)],"who":[\#(who)],"door":\#(world.door.map { String(Int($0)) } ?? "null"),"flags":\#(world.flags.count),"ziplines":\#(world.ziplines.count),"stairs":\#(world.stairs.count),"rails":\#(world.rails.count),"widgets":\#(world.widgetIDs.count),"pantry":\#(world.pantry),"care":\#(world.homeCare),"houseStage":\#(world.houseStage),"birds":\#(world.birds.count),"critters":\#(world.critters.count),"ownDay":\#(world.ownDay),"pace":"\#(world.pace?.rawValue ?? "none")","barrel":\#((world.rainBarrel * 100).rounded() / 100),"patch":"\#(world.patchSaved)","mail":\#(world.mailbox.count),"unread":\#(world.unreadMail),"mailOpen":\#(world.mailOpen),"lanterns":\#(world.mossLanterns.count),"seeds":"\#(world.seedTinSaved)","leaves":\#((world.porchLeaves * 100).rounded() / 100),"snow":\#((world.roofSnow * 100).rounded() / 100),"jar":\#(world.fireflyJar),"hive":\#(world.hasHive),"basket":\#(world.basket.map { "\"\($0.phase)\"" } ?? "null"),"basketLanding":\#(world.basketLanding().map { String(Int($0.y)) } ?? "null"),"ax":\#(AXIsProcessTrusted()),"menuBar":[\#(world.menuBars.map { b in b.map { b in "[" + b.clear.map { "[\(Int($0.lo)),\(Int($0.hi))]" }.joined(separator: ",") + "]" } ?? "null" }.joined(separator: ","))],"topWalks":[\#(world.surfaces.filter { t in t.kind == .windowTop && t.y > (world.screens.first?.maxY ?? .infinity) - 40 }.map { "[\(Int($0.minX)),\(Int($0.maxX)),\(Int($0.y))]" }.joined(separator: ","))]}"#)
         }
         guard method == "POST" else { return (405, #"{"ok":false,"error":"use POST"}"#) }
         switch name {
+#if DEBUG
+        case "typing":   // test builds only: as if you were typing in the first helper's window
+            pretendTypingUntil = CACurrentMediaTime() + (Double(query["seconds"] ?? "") ?? 0)
+            world.typingStage = query["stage"] == "paused" ? .paused : query["stage"] == "glance" ? .glance : .writing
+            world.typedKeys = Int(query["keys"] ?? "") ?? 20
+            world.typingWindow = pretendTypingUntil > CACurrentMediaTime() ? world.creatures.compactMap { $0.job?.kind == .claude ? $0.job?.windowID : nil }.first : nil
+            return (200, #"{"ok":\#(world.typingWindow != nil)}"#)
+        case "tree":   // `gremlet tree water|prune|shake|hug|read|nap|swing|lounge|dangle|lookout|hide`
+            #if DEBUG
+            if let x = query["drop"].flatMap(Double.init), let t = world.bonsaiPlacements.first, let c = world.creatures.first(where: { $0.job == nil }) {
+                world.beginDrag(c, at: c.pos, time: 0); world.drag(c, to: t.base + Vec2(x, 60), time: 0.5); world.endDrag(c, time: 2)
+            }
+            #endif
+            let ok = TreeChore(rawValue: query["do"] ?? "").map { world.startTreeChore($0) } ?? false
+            schedule(rate: 60)
+            return (200, #"{"ok":\#(ok)}"#)
+        case "mouse":   // test builds only: as if the pointer were here, for the see-through bubble
+            overlay.pretendMouse = query["x"].flatMap(Double.init).flatMap { x in query["y"].flatMap(Double.init).map { CGPoint(x: x, y: $0) } }
+            overlay.updateSeeThrough()
+            return (200, #"{"ok":true,"overTree":\#(overlay.seeThrough.overTree),"trees":[\#((overlay.fx.treeLayers + overlay.bonsaiFX.treeLayers + overlay.shelfTrees).map { "[\(Int($0.frame.minX)),\(Int($0.frame.minY)),\(Int($0.frame.width)),\(Int($0.frame.height))]" }.joined(separator: ","))]}"#)
+        case "motion":   // test builds only: flips Reduce Motion the way the system tells of it, and counts what never stops moving
+            if query["plants"] == "1" { world.showAllPlants() }
+            if let r = query["reduced"] {
+                Motion.pretend = r == "1"
+                NSWorkspace.shared.notificationCenter.post(name: NSWorkspace.accessibilityDisplayOptionsDidChangeNotification, object: nil)
+            }
+            var endless: [String: Int] = [:]
+            func look(_ l: CALayer) {
+                for k in l.animationKeys() ?? [] where l.animation(forKey: k)?.repeatCount == .infinity { endless[k, default: 0] += 1 }
+                for s in l.sublayers ?? [] { look(s) }
+            }
+            for s in overlay.screenRefs { look(s.root) }
+            return (200, #"{"ok":true,"reduced":\#(Motion.reduced),"gentle":\#(world.gentle),"endless":\#(endless.values.reduce(0, +)),"which":"\#(endless.sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", "))"}"#)
+        case "film":   // test builds only (Film.swift)
+            let notes = overlay.film(query, prepare: { c in
+                if query["bare"] == "1" { world.mossMinutes = 0 }
+                if let m = query["moss"].flatMap(Double.init) { world.mossMinutes = m }
+                world.filmReady(c, asleep: query["asleep"] == "1", doing: query["do"] ?? "")
+            }, step: {
+                world.step(1.0 / 60)
+                overlay.handle(world.drainEvents()); overlay.fx.handle(world.drainMossEvents())
+            })
+            lastTick = CACurrentMediaTime()
+            return notes.map { (200, $0) } ?? (400, #"{"ok":false}"#)
+        case "snapshot":
+            // Test builds only: the Gremlets' own layers, drawn to a PNG (nothing of the screen behind them).
+            guard let path = query["path"], let r = overlay.screenRefs.first else { return (400, #"{"ok":false}"#) }
+            let k = 2.0, w = Int(r.frame.width * k), h = Int(r.frame.height * k)
+            guard let ctx = CGContext(data: nil, width: w, height: h, bitsPerComponent: 8, bytesPerRow: 0, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue) else { return (500, #"{"ok":false}"#) }
+            ctx.scaleBy(x: k, y: k)
+            ctx.interpolationQuality = .none
+            // (Drawing a layer to a picture goes by the order they were added, not their depth: put them in order first.)
+            r.root.sublayers = (r.root.sublayers ?? []).enumerated().sorted { ($0.element.zPosition, $0.offset) < ($1.element.zPosition, $1.offset) }.map(\.element)
+            CATransaction.flush()
+            (r.root.presentation() ?? r.root).render(in: ctx)
+            guard let img = ctx.makeImage(), let png = NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:]) else { return (500, #"{"ok":false}"#) }
+            try? png.write(to: URL(fileURLWithPath: path))
+            return (200, #"{"ok":true}"#)
+#endif
         case "focus":
             let minutes = Double(query["minutes"] ?? "") ?? 25
             focus.startFocus(minutes: min(max(minutes, 1), 180))
@@ -960,6 +1520,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "unfocus":
             plantFinished(garden.finish(minFocusSeconds: 300))
             focus.stop(); world.focusMode = false; rebuildMenu()
+#if !PUBLIC_BUILD
+        case "test-click":
+            // Test only: a click at a global point (bottom-left origin), as if the mouse went down there.
+            guard let x = query["x"].flatMap(Double.init), let y = query["y"].flatMap(Double.init) else { return (400, #"{"ok":false}"#) }
+            let what = overlay.whatsAt(CGPoint(x: x, y: y))
+            overlay.mouseDown(at: CGPoint(x: x, y: y), time: CACurrentMediaTime())
+            if let dy = query["drag"].flatMap(Double.init) { overlay.mouseDragged(to: CGPoint(x: x, y: y + dy), time: CACurrentMediaTime()) }
+            overlay.mouseUp(at: CGPoint(x: x, y: y + (query["drag"].flatMap(Double.init) ?? 0)), time: CACurrentMediaTime())
+            return (200, #"{"ok":true,"home":\#(homeWindow.isOpen),"on":\#(!paused),"hit":"\#(what)","houses":[\#(overlay.fx.houseLayers.compactMap { l in l is HouseLayer ? overlay.screenFrame(root: l.superlayer ?? l).map { "[\(Int(l.frame.minX + $0.minX)),\(Int(l.frame.minY + $0.minY)),\(Int(l.frame.width)),\(Int(l.frame.height))]" } : nil }.joined(separator: ","))]}"#)
+#endif
+        case "power":
+            // `gremlet power on|off`: the switch in the Gremlets window.
+            setOn((query["on"] ?? "1") != "0")
+            return (200, #"{"ok":true,"on":\#(!paused)}"#)
+        case "agents":
+            // `gremlet agents`: open the Agents window.
+#if DEBUG
+            if query["unseen"] == nil { agents.show() }
+#else
+            agents.show()
+#endif
+#if DEBUG
+            let m = agents.model
+            switch query["page"] ?? "" { case "plan": m.page = .plan; case "needs": m.page = .chats(.state(.needsYou)); case "all": m.page = .chats(.all); default: break }
+            if let q = query["search"] { m.search = q }
+            if let id = query["pick"] { m.selected = id }
+            if let q = query["palette"] { m.palette = q }
+            if query["new"] != nil { m.newAgent(prompt: "Tidy up the settings page") }
+            if let k = query["press"].flatMap(UInt16.init), let ch = query["char"], let n = agents.windowNumber,
+               let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: query["cmd"] != nil ? .command : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: n, context: nil, characters: ch, charactersIgnoringModifiers: ch, isARepeat: false, keyCode: k) { NSApp.postEvent(e, atStart: false) }
+            if let t = query["plan"]?.removingPercentEncoding { m.addPlan(t, chat: query["for"].flatMap { id in m.chats.first { $0.id == id } }) }
+            if let t = query["leave"]?.removingPercentEncoding, let c = m.current { m.reply = t; if c.state == .working { m.send(c) } }
+            if query["handled"] != nil, let c = m.current { m.handled(c) }
+            if let a = query["answer"], let k = m.asks.values.first { m.answer(k, a) }
+            if query["next"] != nil { m.nextWaiting() }
+            if let who = query["menu"], let t = m.team.team.mates.first(where: { $0.name == who }) {
+                let l = answerItems(t)
+                if let pick = query["choose"]?.removingPercentEncoding { l.first { $0.title == pick }.map(runItem) }
+                return (200, String(decoding: (try? JSONSerialization.data(withJSONObject: ["items": l.map(\.title), "out": t.conversation.flatMap { buddy.creatureID(session: $0) }.flatMap { id in world.creatures.first { $0.id == id }?.species.id } ?? "", "keeper": m.book.keepers[t.chatID] ?? "", "all": world.creatures.map(\.species.id), "saved": UserDefaults.standard.stringArray(forKey: rosterKey) ?? [], "bubble": overlay.hasBubbles, "waiting": world.creatures.contains { $0.job?.needsYou == true }] as [String: Any])) ?? Data(), as: UTF8.self))
+            }
+            if let op = query["do"] { return (200, teamTest(m, op, query.mapValues { $0.removingPercentEncoding ?? $0 })) }
+            if query["shut"] != nil { agents.toggle(); return (200, #"{"ok":true}"#) }
+            if query["close"] != nil { m.draft = nil; m.palette = nil }
+            if let path = query["shot"], path.hasPrefix("/private/tmp/") { _ = agents.snapshot(to: path) }
+            return (200, #"{"ok":true,"ready":\#(m.ready),"chats":\#(m.chats.count),"shown":[\#(m.shown.map { "[\"\($0.id)\",\"\($0.state)\",\"\(m.book.keepers[$0.id] ?? "")\"]" }.joined(separator: ","))],"hits":\#(m.hits.count),"asks":\#(m.asks.count),"selected":"\#(m.selected ?? "")","palette":\#(m.palette != nil),"draft":\#(m.draft != nil),"left":\#(m.current.map { m.left($0).count } ?? 0),"pins":\#(m.book.pinned.count),"inUse":\#(agents.isInUse)}"#)
+#else
+            return (200, "{\"ok\":true}")
+#endif
         case "open-home":
             // `gremlet open-home`: open the Home window.
             homeWindow.show()
@@ -967,14 +1575,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if let path = query["shot"], path.hasPrefix("/private/tmp/") { _ = homeWindow.snapshot(to: path, settings: query["settings"] == "1") }
 #endif
             return (200, "{\"ok\":true}")
-        case "workshop":
-            // `gremlet workshop`: today's counts (and `?open=1` opens the window).
-            if query["open"] == "1" { workshopWindow.show() }
-#if !PUBLIC_BUILD
-            if let path = query["shot"], path.hasPrefix("/private/tmp/") { workshopWindow.show(); _ = workshopWindow.snapshot(to: path) }
-#endif
-            let w = workshop.shop
-            return (200, #"{"ok":true,"minutes":\#(w.today.minutes),"keys":\#(w.today.keys),"clicks":\#(w.today.clicks),"current":"\#(w.current?.rawValue ?? "")","front":"\#(workshop.frontApp?.id ?? "")","off":\#(w.off),"dream":"\#(w.progress.dream)","step":"\#(w.progress.step)"}"#)
         case "event":
             guard let k = SpectacleKind(rawValue: query["kind"] ?? "") else { return (400, #"{"ok":false,"error":"kind must be meteors, festival or lanterns"}"#) }
             guard world.startEvent(k) else { return (409, #"{"ok":false,"error":"an event is already running"}"#) }
@@ -989,13 +1589,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             schedule(rate: 60)
             return (200, #"{"ok":true,"seconds":\#(Int(seconds)),"region":"\#(Int(r.minX)),\#(Int(r.minY)),\#(Int(r.width)),\#(Int(r.height))"}"#)
-        case "season":
-            let names = ["winter": 1, "spring": 4, "summer": 7, "autumn": 10, "fall": 10]
-            let arg = (query["name"] ?? "auto").lowercased()
-            if arg == "auto" { seasonOverride = nil } else if let m = names[arg] ?? Int(arg), (1...12).contains(m) { seasonOverride = (m, Date().addingTimeInterval(600)) }
-            else { return (400, #"{"ok":false,"error":"season must be winter, spring, summer, autumn, a month number or auto"}"#) }
-            housekeeping(elapsed: 0); overlay.fx.rebuild(); overlay.bonsaiFX.rebuild(); schedule(rate: 60)
-            return (200, #"{"ok":true,"month":\#(world.month)}"#)
         case "night":
             let arg = (query["on"] ?? "auto").lowercased()
             if arg == "auto" { nightOverride = nil } else { nightOverride = (["on", "1", "true", "yes"].contains(arg), Date().addingTimeInterval(600)) }
@@ -1007,63 +1600,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 return (409, #"{"ok":false,"error":"nobody free to fly one right now"}"#)
             }
             return (200, #"{"ok":true}"#)
-#endif
-#if !PUBLIC_BUILD
-        case "office":
-            switch query["do"] ?? "status" {
-            case "selftest":
-                office.selfTest { codes in NSLog("Back Office selftest: \(codes)") }
-                return (202, #"{"ok":true,"note":"knocking; see gremlet office status in a second"}"#)
-            case "test":
-                let sev = OfficeEvent.Severity(rawValue: query["severity"] ?? "good") ?? .good
-                return office.fake(sev) ? (200, #"{"ok":true}"#) : (409, #"{"ok":false,"error":"Back Office is off"}"#)
-            case "settings":
-                office.showSettings(); return (200, #"{"ok":true}"#)
-            case "open":
-                office.showOffice(); return (200, #"{"ok":true}"#)
-            case "report":
-                office.saveReport(); return (200, #"{"ok":true}"#)
-            case "demo":
-                let on = office.toggleDemo(); return (200, #"{"ok":true,"demo":\#(on)}"#)
-            case "sync":
-                office.feeds.now(); return (200, #"{"ok":true}"#)
-            case "pin", "clear", "update":
-                // From a Claude session (or a script on this Mac): a note on the Notice Board.
-                let title = Self.decoded(query["title"] ?? "").trimmingCharacters(in: .whitespaces)
-                guard !title.isEmpty else { return (400, #"{"ok":false,"error":"title= please"}"#) }
-                let kind = query["do"] == "pin" ? "reminder" : query["do"] == "clear" ? "cleared" : "updated"
-                let link = Self.decoded(query["link"] ?? "")
-                let detail = Self.decoded(query["detail"] ?? "")
-                office.ingest(OfficeEvent(source: "board", kind: kind, title: String(title.prefix(80)), detail: detail.isEmpty ? nil : String(detail.prefix(200)),
-                                          severity: kind == "reminder" ? .warn : .info, link: link.hasPrefix("https://") ? link : nil, at: Date().timeIntervalSince1970))
-                return (200, #"{"ok":true}"#)
-            case "event":
-                // Any room, from a Claude session or a script on this Mac: the same JSON the door takes.
-                let body = Data(Self.decoded(query["json"] ?? "").utf8)
-                guard let e = try? OfficeEvent.parse(body, now: Date().timeIntervalSince1970) else { return (400, #"{"ok":false,"error":"json= one event, like the door takes"}"#) }
-                office.ingest(e)
-                return (200, #"{"ok":true}"#)
-            case "standup":
-                guard world.mailboxSpot != nil else { return (409, #"{"ok":false,"error":"no hanging home showing"}"#) }
-                guard let text = office.standupNow() else { return (404, #"{"ok":false,"error":"nothing happened yesterday"}"#) }
-                return (200, #"{"ok":true,"text":"\#(text.replacingOccurrences(of: "\"", with: "'"))"}"#)
-            case "visit":
-                guard let id = world.floatToOffice() else { return (409, #"{"ok":false,"error":"nobody free to go"}"#) }
-                return (200, #"{"ok":true,"who":\#(id)}"#)
-            case "rain":
-                office.renderer.previewRainUntil = CACurrentMediaTime() + 20; return (200, #"{"ok":true}"#)
-            case "lap":
-                office.renderer.runLap(Double(query["pnl"] ?? "") ?? 40); return (200, #"{"ok":true}"#)
-            case "fireworks":
-                office.renderer.fireworks(); return (200, #"{"ok":true}"#)
-            case "board":
-                let notes = office.office.notes.map { ["title": $0.title, "reminder": $0.reminder, "detail": $0.detail ?? ""] as [String: Any] }
-                let data = (try? JSONSerialization.data(withJSONObject: ["ok": true, "notes": notes])) ?? Data()
-                return (200, String(data: data, encoding: .utf8) ?? "{}")
-            default:
-                let o = office.office, now = Date().timeIntervalSince1970
-                return (200, #"{"ok":true,"on":\#(office.enabled),"events":\#(o.log.count),"today":\#(o.today(now: now).count),"desks":\#(o.workersAtDesks),"lantern":\#(o.lanternOn(.workshop, now: now)),"flag":\#(o.flagUp(now: now)),"lastSelfTest":"\#(office.lastSelfTest)","fish":[\#(o.fish.values.map { "\"\($0.name) \(String(format: "%.2f", $0.pnl))\($0.paused ? " zz" : "")\($0.error ? " murky" : "")\"" }.joined(separator: ","))],"sales":\#(o.report(now: now).sales),"discord":"\#(office.discord.state)","mail":"\#(office.mailState)","phone":"\#(PhoneSource.state)","roofs":"\#(world.officeRoofs.map { "\(Int($0.minX))-\(Int($0.maxX))@\(Int($0.y))" }.joined(separator: " "))","floor":"\#(world.surfaces.filter { $0.kind == .floor }.map { "\($0.ownerID):\(Int($0.y))" }.joined(separator: " "))","level":\#(office.level),"points":\#(office.points)}"#)
-            }
 #endif
         case "postcard":
             // A sample postcard in the mailbox (what a session finishing while you're away leaves).
@@ -1209,26 +1745,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard world.sproutNow(kind) else { return (409, #"{"ok":false,"error":"no window top to grow on"}"#) }
             schedule(rate: 60)
             return (200, #"{"ok":true}"#)
-        case "weather":
-            // Preview a sky for two minutes (rain, drizzle, storm, snow, wind, clear), start a snow-Gremlet, or set the city.
-            if let city = query["city"].map(Self.decoded), !city.isEmpty {
-                weatherService.setCity(city) { [weak self] _ in self?.rebuildMenu() }
-                return (202, #"{"ok":true,"looking_up":true}"#)
-            }
-            if query["do"] == "snowman" {
-                guard world.startSnowmanNow() else { return (409, #"{"ok":false,"error":"nobody free on the floor right now"}"#) }
-                schedule(rate: 60)
-                return (200, #"{"ok":true}"#)
-            }
-            if let s = query["sky"] {
-                if s == "live" { world.setWeather(nil, previewSeconds: 0) }
-                else if s == "wind" { world.setWeather(LocalWeather(sky: .clear, windKmh: 35, place: "preview"), previewSeconds: 120) }
-                else if let sky = Sky(rawValue: s) { world.setWeather(LocalWeather(sky: sky, windKmh: sky == .storm ? 30 : 8, tempC: sky == .snow ? -2 : 10, place: "preview"), previewSeconds: 120) }
-                else { return (400, #"{"ok":false,"error":"sky is one of clear, cloudy, fog, drizzle, rain, storm, snow, wind, live"}"#) }
-                schedule(rate: 60)
-            }
-            let w = world.weather
-            return (200, #"{"ok":true,"sky":"\#(w?.sky.rawValue ?? "off")","wind_kmh":\#(Int(w?.windKmh ?? 0)),"snow":\#(Int(world.snowDepth * 100)),"snowmen":\#(world.snowmen.count),"place":"\#(weatherService.place?.name ?? "")"}"#)
         case "garden":
             switch query["do"] ?? "" {
             case "water": waterGarden()
@@ -1301,7 +1817,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 let parts = Self.decoded(query["month"] ?? "").split(separator: "-").compactMap { Int($0) }
                 let c = Calendar.current.dateComponents([.year, .month], from: Date())
                 let (y, mo) = parts.count == 2 && (1...12).contains(parts[1]) ? (parts[0], parts[1]) : (c.year ?? 2026, c.month ?? 1)
-                m = WrappedPoster.gather(year: y, month: mo, world: world, log: dayLog, sessions: buddy.sessionLog.recent, stats: stats.days, shop: workshop.shop)
+                m = WrappedPoster.gather(year: y, month: mo, world: world, log: dayLog, sessions: buddy.sessionLog.recent, stats: stats.days)
                 if m.edits == 0 && m.tasks == 0 && !m.hasWork { return (404, #"{"ok":false,"error":"nothing logged for that month yet (try gremlet wrapped --sample)"}"#) }
             }
             guard let url = WrappedPoster.make(m, world: world) else { return (500, #"{"ok":false}"#) }
@@ -1348,10 +1864,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         case "hobby":
             let craft = query["craft"].flatMap { Craft(rawValue: $0) }
             let shelf: Bool? = query["shelf"].map { $0 == "1" }
-            let style = query["style"].flatMap { ShelfStyle(rawValue: $0) }
+            let style = query["style"].flatMap { ShelfStyle(rawValue: $0) }.flatMap { $0.retired ? nil : $0 }
             guard world.startHobbyNearCursor(craft: craft, onWindow: shelf, style: style) else {
                 return (409, #"{"ok":false,"error":"no free Gremlet on the floor or a window"}"#)
             }
+        case "desk/ask":
+            return desk.ask(query["_body"])
+        case "desk/wait":
+            return desk.wait(query)
+        case "job":
+            return desk.job(query, decoded: Self.decoded)
         case "claude":
             UserDefaults.standard.set(Date().timeIntervalSince1970, forKey: "claude.lastSeen")
             world.claudeAround = true
@@ -1415,6 +1937,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         idleSeconds = SystemSignals.idleSeconds()
         world.userActive = idleSeconds < 90 && !presence.isHidden
+#if DEBUG
+        if ProcessInfo.processInfo.environment["GREMLETS_PRETEND_IDLE"] == "0" { world.userActive = true }
+#endif
         lowPower = SystemSignals.lowPowerMode
         for e in presence.update(presenceInput()) {
             switch e {
@@ -1503,33 +2028,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildMenu()
     }
 
+    /// Everything that grows, saved together: on quitting, when the Mac goes to sleep, and once a minute.
+    private func saveAll() {
+        guard gardenLoaded else { return }
+        saveGrove(); saveBonsai(); saveMoss(); bonds.save(); saveFriendships(); saveStats(force: true)
+    }
+
+    private func saveFriendships() {
+        guard let data = try? JSONEncoder().encode(world.friendships) else { return }
+        UserDefaults.standard.set(data, forKey: "friends.v1")
+        // (The show's own tree isn't anybody's to look after.)
+        if !showcase.running, let care = try? JSONEncoder().encode(world.treeCare) { UserDefaults.standard.set(care, forKey: "treecare.v1") }
+    }
+
+    /// True once every `seconds`, by the clock rather than by catching the right second.
+    private func due(_ chore: String, every seconds: Double) -> Bool {
+        let now = CACurrentMediaTime()
+        guard now >= nextDue[chore] ?? 0 else { return false }
+        nextDue[chore] = now + seconds
+        return true
+    }
+
     private func saveBonsai() {
+        guard !showcase.running else { return }   // the show plays with a garden of its own
         if let d = world.bonsaiBook.encoded() { UserDefaults.standard.set(d, forKey: bonsaiKey) }
         bonsaiDirty = false
     }
 
     private func saveGrove() {
+        guard !showcase.running else { return }
         if let d = world.grove.encoded() { UserDefaults.standard.set(d, forKey: groveKey) }
     }
 
     private func housekeeping(elapsed: Double) {
         updatePresence()
-        workshopTick(elapsed: elapsed)
         if world.userActive { postMorningCard() }
-#if !PUBLIC_BUILD
-        office?.housekeeping()
-        office?.checkQuiet()
-#endif
+        _ = claudeBoard.prune(now: Date().timeIntervalSince1970)
+        // The iPhone widget posts only when the scene changed or the heartbeat is due.
+        offerWidgets()
         // Where each one spends its time (for its favourite spot); out of full screen only, so it's their own choice.
         if !world.compact && !presence.isHidden {
             for c in world.creatures { if let p = world.placeName(of: c) { bonds.addSpot(c.species.id, p, seconds: min(elapsed, 2)) } }
-            if Int(CACurrentMediaTime()) % 300 == 0 { bonds.save() }
         }
+        if due("pace", every: 10) { readYourPace() }
         // Claude Code used on this Mac in the last day? If not, the Gremlets keep their own busy day.
         world.claudeAround = Date().timeIntervalSince1970 - UserDefaults.standard.double(forKey: "claude.lastSeen") < 18 * 3600
         dock.tick(now: CACurrentMediaTime(), fullScreen: world.compact)
         // Lunchtime picnic (once a day, around noon) and a blanket late at night (once a night), while you're here.
-        if world.userActive && !world.compact && !presence.isHidden && Int(CACurrentMediaTime()) % 15 == 0 {
+        if world.userActive && !world.compact && !presence.isHidden && due("treats", every: 15) {
             let hour = Calendar.current.component(.hour, from: Date()), day = BondStore.dayKey()
             if hour == 12, UserDefaults.standard.string(forKey: "garden.lastPicnic") != day, world.startPicnic() {
                 UserDefaults.standard.set(day, forKey: "garden.lastPicnic")
@@ -1540,7 +2086,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
         }
         // Anniversaries: a flower crown all day, and a line in the scrapbook.
-        if Int(CACurrentMediaTime()) % 20 == 0 {
+        if due("anniversaries", every: 20) {
             let crowned = Set(world.creatures.filter { bonds.isAnniversary($0.species.id) }.map(\.id))
             world.birthdayIDs = crowned
             for c in world.creatures where crowned.contains(c.id) && !world.crowned.contains(c.id) {
@@ -1552,8 +2098,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             world.crowned = crowned
         }
-        world.eventsAllowed = epicEvents && !paused && !presence.isHidden && !focus.isFocusing
-        if bonsaiDirty || Int(CACurrentMediaTime()) % 60 == 0 { saveBonsai() }
+        world.eventsAllowed = epicEvents && !Motion.reduced && !paused && !presence.isHidden && !focus.isFocusing
+        if bonsaiDirty { saveBonsai() }
         world.checkLanternFestival(hour: Calendar.current.component(.hour, from: Date()))
         // Unless you've chosen a side, the nursery hangs on whichever screen edge has fewer desktop icons.
         if (UserDefaults.standard.object(forKey: "nursery.side") as? Double ?? 0) == 0, icons.enabled, let main = NSScreen.screens.first {
@@ -1562,16 +2108,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let side: Double = left < right ? -1 : 1
             if side != world.nurserySide { world.nurserySide = side }
         }
-        // Once: what's new in this version, from whoever's out.
-        if !UserDefaults.standard.bool(forKey: "tour.grownWorld"), Int(CACurrentMediaTime() - launchTime) > 25, world.userActive, !presence.isHidden, let id = world.say() {
-            UserDefaults.standard.set(true, forKey: "tour.grownWorld")
-            overlay.showBubble("New: your Claude projects grow bonsai on their terminals now. Start a Claude Code session and watch, or try 'gremlet demo'. The Journal is in the menu.", on: id, seconds: 16)
-            world.receive(.wave)
-        }
-        if Int(CACurrentMediaTime()) % 60 == 0 {
-            world.checkWishwillow(day: Int(Date().timeIntervalSinceReferenceDate / 86400))
-            saveGrove()
-        }
+        if due("wish", every: 60) { world.checkWishwillow(day: Int(Date().timeIntervalSinceReferenceDate / 86400)) }
         // Clear nights bring the odd meteor shower (about one every couple of hours of evening work).
         if world.isNight && world.userActive && world.spectacle == nil && Double.random(in: 0..<1) < elapsed / (100 * 60) {
             world.requestEvent(.meteors)
@@ -1579,12 +2116,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         focus.update()
         careTick(elapsed)
         buddy.tick()
+        seeGuestsOff()
         dailyMoments()
-        if icons.enabled && Int(Date().timeIntervalSince1970) % 15 == 0 { icons.refresh() }
+        if icons.enabled, world.userActive, due("icons", every: 45) { icons.refresh() }
         // Seasons and night-time for the garden; now and then a shooting star at night grants a wish.
         let cal = Calendar.current, nowDate = Date()
         // Previews (gremlet season winter / gremlet night on) hold for ten minutes.
-        if let (m, until) = seasonOverride, Date() < until { world.month = m } else { seasonOverride = nil; world.month = cal.component(.month, from: nowDate) }
+        world.month = 7   // always summer (Braydon, Dec 15: one season, no seasons)
         if let (n, until) = nightOverride, Date() < until { world.isNight = n } else { nightOverride = nil; world.isNight = PropArt.isEvening }
         if world.isNight && world.userActive && !presence.isHidden && Double.random(in: 0..<1) < elapsed / (40 * 60) {
             wishOnAStar()
@@ -1623,9 +2161,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         let hour = Calendar.current.component(.hour, from: Date())
         world.sleepyFactor = (hour >= 23 || hour < 5) ? 3 : 1     // gentle "time to log off" hint
-        if Int(CACurrentMediaTime()) % 60 == 0 {
+        if due("save", every: 60) {
             for id in Set(world.creatures.map(\.species.id)) { bonds.markSeenToday(id) }
-            bonds.save()
+            saveAll()
         }
     }
 
@@ -1642,12 +2180,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
 
+    private var typing = TypingWatch(), pretendTypingUntil = 0.0, lastButton = 0.0
+    /// The app in front, kept up to date by the system telling us (asking for it every frame isn't free).
+    private lazy var frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+    /// Typing in an AI's window: the Gremlets keep clear of the text until you send it (see `TypingWatch`).
+    /// (Only how many keys were pressed, from the system's own counter: never which ones, and no permission needed.)
+    private func updateTypingWindow(_ now: Double) {
+        if now < pretendTypingUntil { return }
+        if world.typingSent { world.typingSent = false; typing.sent(now) }
+        let pid = frontPID
+        let front = world.windowOrder.first { WindowTracker.owners[$0]?.pid == pid }
+            .flatMap { id in world.windows[id].flatMap { TextBoxFinder.usual(WindowTracker.owners[id]?.name ?? "", $0) } != nil ? id : nil }
+        typing.update(now, count: CGEventSource.counterForEventType(.combinedSessionState, eventType: .keyDown), front: front)
+        world.typingWindow = typing.window; world.typingStage = typing.stage; world.typedKeys = typing.keys
+    }
+
     /// Typing fast for a while: the Gremlets hush and tiptoe. A pause after a long stretch: they stretch and play.
     /// (Only when the last key was pressed, from the system's idle counter: no key logging, no permission.)
     private func updateTyping() {
         let now = CACurrentMediaTime()
-        guard now - lastTypingCheck >= 0.25 else { return }
+        guard now - lastTypingCheck >= 0.08 else { return }
         lastTypingCheck = now
+        updateTypingWindow(now)
         let sinceKey = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: .keyDown)
         if sinceKey < 1.2 {
             if typingSince == nil { typingSince = now }
@@ -1659,12 +2213,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if streak > 30 && !world.compact { world.stretchBreak() }
             }
         }
+        world.youAreTyping = typingSince != nil
         if let start = typingSince, now - start > 12, !world.hushed { world.hushed = true }
     }
 
     /// Double-click a Gremlet: it turns and waves, and a little card says who it is, how long you've been together and
     /// where it likes to be.
     /// Right-click a Gremlet: what it could do for you right now.
+    /// A teammate waiting for you: what it wants, and your answer, right on its Gremlet.
+    private func answerItems(_ m: Teammate) -> [NSMenuItem] {
+        guard let a = agents.model.team.status[m.id]?.asks.first else { return [] }
+        func item(_ t: String, _ run: (() -> Void)?) -> NSMenuItem {
+            let i = NSMenuItem(title: t, action: run == nil ? nil : #selector(runItem(_:)), keyEquivalent: ""); i.target = self; i.isEnabled = run != nil; i.representedObject = run; return i
+        }
+        let team = agents.model.team
+        var out = [NSMenuItem.separator(), item("\(m.name): \(a.questions.first?.text ?? a.title)", nil)]
+        // More than a line or two is for the window, where you can read all of it.
+        if a.questions.count == 1, !a.questions[0].many {
+            out += a.questions[0].options.map { o in item(o) { team.choose(m.id, a, [a.questions[0].text: o]) } }
+        } else if a.questions.isEmpty, a.tool != "ExitPlanMode", let d = a.detail ?? Optional(a.title), d.count <= 140, !d.contains("\n") {
+            if a.detail != nil { out.append(item(d, nil)) }
+            out += [item("Allow Once") { team.allow(m.id, a) }, item("No") { team.deny(m.id, a) }]
+        }
+        return out + [.separator()]
+    }
+    @objc private func runItem(_ i: NSMenuItem) { (i.representedObject as? () -> Void)?() }
+
     private func showAskMenu(_ id: Int) {
         guard let c = world.creatures.first(where: { $0.id == id }) else { return }
         let menu = NSMenu()
@@ -1677,6 +2251,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let busy = NSMenuItem(title: "Busy on your session\(j.label.map { ": \($0)" } ?? "")", action: nil, keyEquivalent: "")
             busy.isEnabled = false
             menu.addItem(busy)
+            let key = buddy.sessionKey(ofCreature: id)
+            if let m = key.flatMap(agents.model.team.mate(conversation:)) { answerItems(m).forEach(menu.addItem) }
+            if let chat = key.flatMap({ key in agents.model.chats.first { $0.conversation == key } }) {
+                let go = NSMenuItem(title: "Show its agent", action: #selector(openAgent(_:)), keyEquivalent: "")
+                go.target = self; go.representedObject = chat.id
+                menu.addItem(go)
+            }
         }
         let ideas = world.ideas(for: c)
         if !ideas.isEmpty {
@@ -1713,14 +2294,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         schedule(rate: 60)
     }
 
+    /// You clicked one: it answers, in its own words.
+    private func answerClick(_ c: Creature, wasAsleep: Bool) {
+        let n = voice.click(c.id, now: CACurrentMediaTime())
+        let moment: Voice.Moment, sp = c.species
+        var note: String?
+        if wasAsleep { moment = .woken }
+        else if n >= 3 { moment = .pestered(n) }
+        else if let j = c.job, j.kind == .claude {
+            let ai = buddy.ai(for: c.id)
+            note = [PropArt.status(j), PropArt.numbers(j)].compactMap { $0 }.joined(separator: " · ")
+            moment = j.needsYou ? .needsYou(ai: ai) : j.phase == .finished || j.phase == .leaving ? .done
+                : j.weather == .rain || j.weather == .storm ? .failed : .working(j.lastTool, ai: ai)
+        } else { moment = .idle(hour: Calendar.current.component(.hour, from: Date()), days: bonds.daysTogether(sp.id)) }
+        overlay.showBubble(voice.line(sp.id, moment), on: c.id, seconds: 4, name: sp.name, note: note)
+        // It hops first, then turns to you and says it.
+        DispatchQueue.main.asyncAfter(deadline: .now() + (wasAsleep ? 1.2 : 0.55)) { [weak self] in self?.world.talk(c, seconds: 1.9) }
+        schedule(rate: 60)
+    }
+
     private func sayHello(_ id: Int) {
         guard let c = world.creatures.first(where: { $0.id == id }) else { return }
         world.sayHello(c)
-        let key = c.species.id
-        let days = bonds.daysTogether(key)
-        let together = days <= 1 ? "We met today!" : "We've been together \(days) days."
-        let spot = bonds.favouriteSpot(key).map { " Favourite spot: \($0)." } ?? ""
-        overlay.showBubble("Hi, I'm \(c.species.name)! \(together)\(spot)", on: id, seconds: 6)
+        let key = c.species.id, days = bonds.daysTogether(key)
+        let spot = bonds.favouriteSpot(key).map { " · likes \($0)" } ?? ""
+        // (Two clicks: it introduces itself properly, with what you've been through together in small print.)
+        overlay.showBubble("I'm \(c.species.name). " + voice.line(key, .idle(hour: 12, days: 0), roll: 1), on: id, seconds: 6,
+                           name: c.species.name, note: (days <= 1 ? "met today" : "\(days) days together") + spot)
+        world.talk(c, seconds: 2.2)
         schedule(rate: 60)
     }
 
@@ -1832,8 +2433,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let line: String = {
             guard kind == "evening" else { return ["Good morning! The garden missed you.", "Morning! Ready when you are. ☀️"].randomElement()! }
             var bits: [String] = []
-            let worked = workshop.shop.today.minutes
-            if worked > 0 { bits.append(worked >= 60 ? "\(worked / 60) h \(worked % 60) min of your work" : "\(worked) min of your work") }
             if focusLog.todayMinutes >= 1 { bits.append("\(Int(focusLog.todayMinutes.rounded())) min focused") }
             if overlay.seedBook.today > 0 { bits.append("\(overlay.seedBook.today) plants grown") }
             return bits.isEmpty ? "Long day? Remember to rest. We'll be here tomorrow. 🌙" : "Today: " + bits.joined(separator: ", ") + ". Nice work! Time to rest? 🌙"
@@ -1841,15 +2440,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let show: () -> Void = { [weak self] in
             self?.world.receive(.wave)
             self?.overlay.showBubble(line, on: id, seconds: 8)
-            // In the morning, what yesterday added up to (the garden journal has the rest).
-            // In the evening, today's flower goes into the scrapbook.
-            if kind == "evening", let self, let k = Scrapbook.pressed(self.dayLog[Date()]) {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 9) {
-                    self.overlay.showBubble("Pressed a \(k == .berries ? "berry sprig" : k == .dandelion ? "dandelion" : k.rawValue) into today's journal page.", on: id, seconds: 7)
-                }
-            }
+            // In the morning, what yesterday added up to.
             if kind == "morning", let y = self?.dayLog.yesterdayLine {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self?.overlay.showBubble(y + " The journal's in the menu.", on: id, seconds: 10) }
+                DispatchQueue.main.asyncAfter(deadline: .now() + 9) { self?.overlay.showBubble(y, on: id, seconds: 10) }
             }
         }
         show()
@@ -1863,8 +2456,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             var q: [String: String] = [:]
             for item in URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? [] { q[item.name] = item.value.map { $0.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? $0 } }
             switch action {
-            case "journal": openJournal()
-            case "scrapbook": openJournal()
             case "wrapped": saveWrapped()
             case "demo": playDemo()
             default: _ = handleControl(method: "POST", path: "/" + action, query: q)
@@ -1939,35 +2530,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return NotchHome(minX: s.frame.midX - 95, maxX: s.frame.midX + 95, menuBottom: s.visibleFrame.maxY)
     }
 
-    @objc private func askWeatherCity() {
-        let alert = NSAlert()
-        alert.messageText = "Weather where you are"
-        alert.informativeText = "Type your city. The Gremlets get the weather there from Open-Meteo every 20 minutes (no account, no location permission)."
-        let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 240, height: 24))
-        field.placeholderString = "e.g. Portland"
-        field.stringValue = weatherService.place?.name ?? ""
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Use This City"); alert.addButton(withTitle: "Cancel")
-        NSApp.activate(ignoringOtherApps: true)
-        alert.window.initialFirstResponder = field
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        weatherService.setCity(field.stringValue) { [weak self] found in
-            if found == nil {
-                let a = NSAlert(); a.messageText = "Couldn't find that city"; a.informativeText = "Try just the city's name, like \"Austin\"."; a.runModal()
-            }
-            self?.rebuildMenu()
-        }
-    }
-
-    @objc private func weatherOff() { weatherService.place = nil; rebuildMenu() }
 
 
     /// Clicking a Claude session's Gremlet brings its window to the front (Terminal: that exact window).
     private func focusSession(of c: Creature) {
         guard let wid = c.job?.windowID,
-              let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(wid)) as? [[String: Any]])?.first,
-              let pid = info[kCGWindowOwnerPID as String] as? Int32, let app = NSRunningApplication(processIdentifier: pid) else { return }
+              CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(wid)) != nil else { return }
         overlay.showBubble("This way! →", on: c.id, seconds: 1.5)
+        raise(window: wid)
+    }
+
+    private func raise(window wid: Int) {
+        guard let info = (CGWindowListCopyWindowInfo([.optionIncludingWindow], CGWindowID(wid)) as? [[String: Any]])?.first,
+              let pid = info[kCGWindowOwnerPID as String] as? Int32, let app = NSRunningApplication(processIdentifier: pid) else { return }
         if app.localizedName == "Terminal" {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
@@ -1982,86 +2557,105 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: Workshop
 
-    @objc private func openWorkshop() { workshopWindow.show() }
     @objc func openHome() { homeWindow.show() }
-    @objc private func workshopRest() {
-        workshop.change { $0.startRest(now: Date().timeIntervalSince1970) }
-        if let id = world.creatures.first?.id { overlay.showBubble("Rest time. Back in \(workshop.shop.restMinutes).", on: id, seconds: 4) }
-        rebuildMenu()
+    @objc func openSettings() { homeWindow.show(settings: true) }
+
+    /// Right click on a hanging house: the four things you'd want in a hurry.
+    private func houseMenu(at p: CGPoint) {
+        let m = NSMenu(), parts = menuParts()
+        for (t, sel) in [("Agents", #selector(openAgents)), ("Open Gremlets", #selector(openHome)), ("Settings", #selector(openSettings))] {
+            let it = NSMenuItem(title: t, action: sel, keyEquivalent: ""); it.target = self; m.addItem(it)
+        }
+        m.addItem(.separator())
+        for it in [parts.pause, parts.hide].compactMap({ $0 }) { m.addItem(it) }
+        m.addItem(.separator())
+        parts.quit.map { m.addItem($0) }
+        m.popUp(positioning: nil, at: p, in: nil)
     }
 
-    /// The Gremlet working beside you: the same one for the whole session, the one nearest the pointer when it began.
-    private var workshopBuddy: Int?
-    private func crafter() -> Creature? {
-        if let id = workshopBuddy, let c = world.creatures.first(where: { $0.id == id }) { return c }
-        let cur = world.cursor ?? Vec2(0, 0)
-        let free = world.creatures.filter { $0.job == nil || $0.job?.isHobby == true }
-        let pick = free.min { abs($0.pos.x - cur.x) + abs($0.pos.y - cur.y) < abs($1.pos.x - cur.x) + abs($1.pos.y - cur.y) }
-        workshopBuddy = pick?.id
-        return pick
+    /// What you're up to on the Mac (the app in front, music or video playing, away from the keys): the Gremlets
+    /// match your pace, and now and then one says something cute about it. Quiet during calls and the focus timer.
+    private var chatter = Chatter()
+    static let musicApps = ["com.apple.Music", "com.spotify.client", "com.tidal.desktop", "com.deezer.deezer-desktop", "com.apple.podcasts"]
+    /// Gremlets Version Two: only in Braydon's own build, for testing (they come with the vinyl toys).
+#if PUBLIC_BUILD
+    private static let versionTwoFamily: [(String, String)] = []
+#else
+    private static let versionTwoFamily: [(String, String)] = [("versiontwo", "Gremlets Version Two (testing)")]
+#endif
+    private var yourActivity: MacActivity?
+    private var busySeconds = 0.0
+
+    /// "You're coding · they're hard at work in the garden"
+    /// The one line that says what they're doing just now, in the menu and on Home.
+    private var buddyLine: String {
+        if paused { return "They're off just now" }
+        switch presence.hidden {
+        case .call?: return "They're out of sight while you're on a call"
+        case .manual?: return "They're out of sight until you bring them back"
+        case nil: if presence.isAway { return "You're away · they're napping until you're back" }
+        }
+        let you: String
+        switch yourActivity {
+        case .claude: you = "You're working with Claude"
+        case .coding: you = "You're coding"
+        case .design: you = "You're designing"
+        case .writing: you = "You're writing"
+        case .email: you = "You're on email"
+        case .numbers: you = "You're in a spreadsheet"
+        case .music: you = "You're listening to music"
+        case .video: you = "You're watching something"
+        case .browsing: you = "You're browsing"
+        case .chatting: you = "You're chatting"
+        case .gaming: you = "You're gaming"
+        case .idle: you = "You're away"
+        case nil: you = "Hanging out"
+        }
+        let them: String
+        switch world.pace {
+        case .busy: them = "they're hard at work in the garden"
+        case .music: them = "they're gardening to the beat"
+        case .watching: them = "they're tending the plants quietly"
+        case .play: them = "they're gardening and playing"
+        case .away: them = "they're keeping the garden going"
+        case nil: them = "they're tending the garden"
+        }
+        return you + " · " + them
     }
 
-    /// Once a second: what you did moves the dreams along, and the Gremlet whose craft it is works beside you.
-    private var workshopQuarters = 0, workshopQuarterDay = ""
-    private func workshopTick(elapsed: Double) {
-        let events = workshop.tick(elapsed: elapsed)
-        world.youAreWorking = workshop.shop.current != nil && !workshop.shop.resting
-        let now = CACurrentMediaTime()
-        // While you work, its creation grows from your work (a nudge every little while, not a clock of its own).
-        if workshop.shop.current != nil, let g = crafter(), g.job?.isHobby == true, now - lastWorkshopTend > 45 {
-            lastWorkshopTend = now
-            world.tendCreation(workerID: g.id)
+    private func readYourPace() {
+        let ws = NSWorkspace.shared
+        let front = ws.frontmostApplication
+        let mine = front?.processIdentifier == ProcessInfo.processInfo.processIdentifier
+        let music = ws.runningApplications.contains { a in Self.musicApps.contains(a.bundleIdentifier ?? "") && SystemSignals.isPlayingAudio(pid: a.processIdentifier) }
+        let frontAudio = front.map { SystemSignals.isPlayingAudio(pid: $0.processIdentifier) } ?? false
+        let idle = SystemSignals.idleSeconds()
+        let activity = MacActivity.classify(front: mine ? nil : front?.bundleIdentifier, frontPlayingAudio: frontAudio, musicPlaying: music, idleSeconds: idle)
+        let pace: World.Pace?
+        switch activity {
+        case .claude, .coding, .design, .writing, .email, .numbers: pace = .busy
+        case .music: pace = .music
+        case .video: pace = .watching
+        case .browsing, .chatting, .gaming: pace = .play
+        case .idle: pace = .away
+        case nil: pace = idle > 300 ? .away : nil
         }
-        // Every 15 minutes of your own work feeds the Grove like a finished Claude task does: its plants grow, new
-        // plots open, and there's another dig for gems to trade with the merchant.
-        let quarter = workshop.shop.today.minutes / 15
-        if workshopQuarterDay != workshop.shop.today.day { workshopQuarterDay = workshop.shop.today.day; workshopQuarters = quarter }
-        if quarter > workshopQuarters {
-            workshopQuarters = quarter
-            world.feedGrove()
-            saveGrove()
-        }
-        guard !events.isEmpty else { return }
-        for e in events {
-            switch e {
-            case .began:
-                guard let g = crafter() else { break }
-                if g.job == nil { _ = world.startHobby(g) }
-                overlay.showBubble(["Let's go.", "I'll work too.", "Side by side."].randomElement()!, on: g.id, seconds: 3)
-            case .paused:
-                if workshop.shop.current == nil {
-                    if let g = crafter(), g.job?.isHobby == true { world.endJob(g.id) }
-                    workshopBuddy = nil
-                }
-            case .step(_, let step, _):
-                sounds.play(.bloom)
-                if let g = crafter() {
-                    world.tendCreation(workerID: g.id)
-                    overlay.showBubble("Done: \(step)!", on: g.id, seconds: 5)
-                }
-            case .dreamFinished(let title):
-                sounds.play(.milestone)
-                world.celebrate(around: crafter()?.id)
-                if let g = crafter() ?? world.creatures.first { overlay.showBubble("\(title) is finished. We did it!", on: g.id, seconds: 8) }
-            case .goalReached(let m):
-                sounds.play(.fruit)
-                if let g = world.creatures.first { overlay.showBubble("\(m) minutes today. That's the goal!", on: g.id, seconds: 6) }
-            case .restSuggested(let m):
-                if let g = (workshop.shop.current != nil ? crafter() : nil) ?? world.creatures.first {
-                    overlay.showBubble("\(m) minutes straight. Rest with me?", on: g.id, seconds: 8)
-                }
-            case .restOver:
-                if let g = world.creatures.first { overlay.showBubble("Rested. Ready when you are.", on: g.id, seconds: 5) }
-            }
-        }
-        if workshopWindow.isOpen { workshopWindow.rebuild() }
+        world.pace = pace
+        world.youAreWorking = pace == .busy
+        yourActivity = activity
+        // Every 15 minutes of you being busy feeds the Grove (it used to come from the Workshop's count).
+        if pace == .busy { busySeconds += 10; if busySeconds >= 900 { busySeconds = 0; world.feedGrove(); saveGrove() } }
+        let onCall = SystemSignals.cameraInUse() || SystemSignals.microphoneInUse()
+        guard UserDefaults.standard.object(forKey: "chatter.on") as? Bool ?? true, !onCall, !paused, !presence.isHidden, !focus.isFocusing, !world.compact,
+              let line = chatter.update(activity, now: CACurrentMediaTime()), let id = world.say() else { return }
+        overlay.showBubble(line, on: id, seconds: 5)
     }
-
     // MARK: Overgrowth
 
     private let mossKey = "moss.v1"
     private var lastMossSave: CFTimeInterval = 0
     func saveMoss() {
+        guard !showcase.running else { return }   // (moss grows at top speed in the show, and none of it is yours)
         UserDefaults.standard.set(world.mossMinutes, forKey: mossKey)
         UserDefaults.standard.set(world.mossCare, forKey: "moss.care")
         UserDefaults.standard.set(world.houseDaisies, forKey: "house.daisies")
@@ -2102,20 +2696,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func groveMenuItem() -> NSMenuItem {
         let g = world.grove
-        let item = NSMenuItem(title: "Grove · \(g.tasks) feeding\(g.tasks == 1 ? "" : "s")", action: nil, keyEquivalent: "")
+        let item = NSMenuItem(title: "Corner Plants · \(g.plants.count) plant\(g.plants.count == 1 ? "" : "s")", action: nil, keyEquivalent: "")
         let sub = NSMenu()
         func info(_ t: String, tip: String? = nil) { let i = NSMenuItem(title: t, action: nil, keyEquivalent: ""); i.isEnabled = false; i.toolTip = tip; sub.addItem(i) }
-        info("Every 15 minutes of your work (and every Claude task) grows every plant here.")
+        info("Every 15 minutes of your work, and every AI task, counts as a task and grows every plant here.")
         let houses = g.village.filter { !$0.biome.hasPrefix("item:") && $0.biome != "mine" }.count
-        info("Today: \(world.tasksToday) feeding\(world.tasksToday == 1 ? "" : "s") · village: \(houses) building\(houses == 1 ? "" : "s")")
+        info("Today: \(world.tasksToday) task\(world.tasksToday == 1 ? "" : "s") · village: \(houses) building\(houses == 1 ? "" : "s")")
         sub.addItem(.separator())
         for p in g.plants {
             let bar = String(repeating: "■", count: Int((p.levelProgress * 6).rounded())) + String(repeating: "□", count: 6 - Int((p.levelProgress * 6).rounded()))
             info("\(p.kind.name)  Lv \(p.level)  \(p.level < 5 ? bar : "MAX")", tip: p.kind.power.prefix(1).uppercased() + p.kind.power.dropFirst())
         }
         if let next = g.nextUnlock {
-            let k = GroveKind.allCases[min(g.plants.count, GroveKind.allCases.count - 1)]
-            info("Next plot (\(k.name)) in \(next - g.tasks) more feeding\(next - g.tasks == 1 ? "" : "s")")
+            info("Next plant in \(next - g.tasks) more task\(next - g.tasks == 1 ? "" : "s")")
         }
         sub.addItem(.separator())
         func action(_ t: String, _ sel: Selector, tag: Int = 0, tip: String? = nil) {
@@ -2174,6 +2767,78 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return item
     }
 
+    // MARK: Claude talking to the Gremlets (scripts/gremlets-mcp.py)
+
+    private func handleMCP(_ q: [String: String]) -> (Int, String) {
+        func esc(_ s: String) -> String { String(String(data: (try? JSONSerialization.data(withJSONObject: [s])) ?? Data(), encoding: .utf8)?.dropFirst().dropLast() ?? "\"\"") }
+        let project = Self.decoded(q["project"] ?? "")
+        let worker = world.creatures.first { $0.job?.kind == .claude && $0.job?.label == project }
+            ?? world.creatures.first { $0.job?.kind == .claude } ?? world.creatures.first
+        let text = String(Self.decoded(q["text"] ?? q["message"] ?? q["reason"] ?? q["current"] ?? "").prefix(80))
+        schedule(rate: 60)
+        switch q["action"] ?? "" {
+        case "pin":
+            // Claude pins a page (an artifact it made, or one you pinned on claude.ai) to the phone's home screen.
+            guard let p = desk.pins.pin(link: Self.decoded(q["url"] ?? ""), title: q["title"].map(Self.decoded)) else {
+                return (400, #"{"ok":false,"error":"url must be an https link"}"#)
+            }
+            return (200, #"{"ok":true,"pinned":\#(esc(p.title))}"#)
+        case "brief":
+            // The morning briefing: one card on the phone (and an alert on its Lock Screen).
+            let b = DeskBrief(at: Date().timeIntervalSince1970, headline: Self.decoded(q["headline"] ?? ""),
+                              top: DeskBrief.items(q["top"].map(Self.decoded)), prep: DeskBrief.items(q["prep"].map(Self.decoded)),
+                              skip: DeskBrief.items(q["skip"].map(Self.decoded)))
+            guard !b.isEmpty else { return (400, #"{"ok":false,"error":"give a headline and at least one priority"}"#) }
+            desk.postBrief(b)
+            return (200, #"{"ok":true,"sent":\#(widget.isPaired ? "true" : "false")}"#)
+        case "nudge":
+            let now = Date().timeIntervalSince1970
+            guard let n = DeskNudge.make(id: "n-" + String(UInt64(now * 1000), radix: 36), text: Self.decoded(q["text"] ?? ""),
+                                         detail: q["detail"].map(Self.decoded), when: q["when"].map(Self.decoded),
+                                         place: q["place"].map(Self.decoded), leaving: q["leaving"] == "True" || q["leaving"] == "true",
+                                         now: now) else {
+                return (400, #"{"ok":false,"error":"give text, and a place or a future time (2026-12-08T17:30, 17:30, tomorrow 9:00)"}"#)
+            }
+            desk.addNudge(n)
+            return (200, #"{"ok":true,"reminder":\#(esc(n.line(now: now)))}"#)
+        case "goals", "goal_log", "week":
+            // Weekly goals and the weekly review never shipped on the phone (the draft is in archive/B-while-your-ai-works).
+            return (501, #"{"ok":false,"error":"weekly goals and reviews aren't in this version of Gremlets yet"}"#)
+        case "say":
+            guard let w = worker, !text.isEmpty else { return (400, #"{"ok":false,"error":"nothing to say, or no Gremlets out"}"#) }
+            overlay.showBubble(text, on: w.id, seconds: 6)
+            return (200, #"{"ok":true,"gremlet":\#(esc(w.species.name))}"#)
+        case "celebrate":
+            world.celebrate(around: worker?.id)
+            if let w = worker {
+                overlay.sparkle(at: w.pos + Vec2(0, w.size.y))
+                overlay.showBubble(text.isEmpty ? "🎉" : "🎉 " + text, on: w.id, seconds: 4)
+            }
+            return (200, #"{"ok":true}"#)
+        case "plan":
+            guard let w = worker, w.job?.kind == .claude, let total = q["total"].flatMap(Int.init), let done = q["done"].flatMap(Int.init) else {
+                return (409, #"{"ok":false,"error":"no Claude session Gremlet for this project right now (the plan shows on its terminal)"}"#)
+            }
+            world.claudePlan(workerID: w.id, total: total, done: done)
+            if !text.isEmpty { overlay.showBubble("Next: " + text, on: w.id, seconds: 4) }
+            return (200, #"{"ok":true}"#)
+        case "request_review":
+            guard let w = worker else { return (409, #"{"ok":false,"error":"no Gremlets out"}"#) }
+            world.requestReview(workerID: w.id)
+            overlay.showBubble(text.isEmpty ? "Come take a look?" : text, on: w.id, seconds: 10)
+            return (200, #"{"ok":true}"#)
+        case "status":
+            let list = world.creatures.map { c -> String in
+                let doing: String = c.job?.kind == .claude ? "helping Claude on \(c.job?.label ?? "a project")"
+                    : c.expedition != nil ? "on an expedition" : c.isSwinging ? "on the tree swing" : c.isPerched || c.job?.isTreetop == true ? "playing in a tree" : c.isClimbing ? "climbing a vine" : c.isAsleep ? "asleep" : "\(c.activity)"
+                return #"{"name":\#(esc(c.species.name)),"doing":\#(esc(doing))}"#
+            }.joined(separator: ",")
+            return (200, #"{"ok":true,"gremlets":[\#(list)],"moss_minutes":\#(Int(world.mossMinutes))}"#)
+        default:
+            return (400, #"{"ok":false,"error":"unknown action"}"#)
+        }
+    }
+
     /// Query values arrive raw from the control server.
     static func decoded(_ raw: String) -> String {
         raw.replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? raw
@@ -2221,11 +2886,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         rebuildMenu()
     }
 
-    @objc private func openJournal() {
-        let port = ProcessInfo.processInfo.environment["GREMLETS_PORT"] ?? "47920"
-        if let url = URL(string: "http://127.0.0.1:\(port)/journal") { NSWorkspace.shared.open(url) }
-    }
-
     @objc private func toggleSounds() { sounds.enabled.toggle(); if sounds.enabled { sounds.play(.bloom) }; rebuildMenu() }
 
     @objc private func toggleNurserySide() {
@@ -2252,10 +2912,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func saveWrapped() {
         let c = Calendar.current.dateComponents([.year, .month], from: Date())
-        let m = WrappedPoster.gather(year: c.year ?? 2026, month: c.month ?? 1, world: world, log: dayLog, sessions: buddy.sessionLog.recent, stats: stats.days, shop: workshop.shop)
+        let m = WrappedPoster.gather(year: c.year ?? 2026, month: c.month ?? 1, world: world, log: dayLog, sessions: buddy.sessionLog.recent, stats: stats.days)
         guard let url = WrappedPoster.make(m, world: world) else { NSSound.beep(); return }
         NSWorkspace.shared.activateFileViewerSelecting([url])
     }
+
+    @objc private func allowTextBox() { controls.requestAccess() }
 
     @objc private func toggleDock() {
         if dock.enabled && !dock.trusted { controls.requestAccess(); return }

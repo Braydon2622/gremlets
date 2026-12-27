@@ -115,7 +115,7 @@ extension World {
             t.acting = true; c.mossTask = t
             c.facing = 1
             c.carrying = "can"
-            c.workPose = "crouch"; c.set(.work, duration: 1.8)
+            c.workPose = "water"; c.set(.work, duration: 1.8)
             return
         }
         c.mossTask = nil

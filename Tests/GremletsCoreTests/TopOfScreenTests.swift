@@ -51,4 +51,53 @@ import Testing
         for _ in 0..<(60 * 3) where !landed { w.step(1.0 / 60); landed = c.groundOwner == 1 }
         #expect(landed)
     }
+
+    /// Walks to idle and back: how often in any six seconds.
+    func flaps(_ log: [(t: Double, a: Activity)]) -> Int {
+        log.indices.map { i in log[i...].prefix { $0.t < log[i].t + 6 && [.walk, .idle].contains($0.a) }.count }.max() ?? 0
+    }
+
+    /// The top carries on under a busy bit of menu bar: walking off that end isn't a way down, so no trip plans it, and
+    /// nobody stands there turning back over and over.
+    @Test func nobodyGetsStuckWhereTheMenuBarIsBusy() throws {
+        let low = WindowInfo(id: 2, frame: Rect(x: 640, y: 57, w: 800, h: 500))
+        for seed in 510..<516 as Range<UInt64> {
+            let w = World(seed: seed)
+            w.maxHobbies = 0
+            w.setEnvironment(screens: [scr], windowsFrontToBack: [low, full], menuBars: [bar])
+            let c = w.spawn(testSpecies(scale: 24), at: Vec2(600, 940))
+            for _ in 0..<600 where c.groundOwner != 1 { w.step(1.0 / 60) }
+            #expect(c.groundOwner == 1)
+            let piece = try #require(w.supportingSurface(for: c)), below = try #require(w.surfaces.first { $0.ownerID == 2 })
+            if let (l, _) = w.leg(from: piece, to: below, for: c, nodes: w.routeNodes()) { #expect(l.method != .drop) }
+            _ = w.startExpedition(c, .plant(2))
+            var log: [(t: Double, a: Activity)] = [], last: Activity?
+            for i in 0..<(60 * 60) {
+                w.step(1.0 / 60)
+                if c.activity != last { log.append((Double(i) / 60, c.activity)); last = c.activity }
+            }
+            #expect(flaps(log) < 8, "\(log.map { "\($0.t) \($0.a)" })")
+        }
+    }
+
+    /// Whatever turned it back, it isn't sent to the same spot again: the leg is off the map, and the trip ends if
+    /// there's no other way.
+    @Test func turnedBackMeansAnotherWayOrHome() throws {
+        let w = World(seed: 520)
+        w.maxHobbies = 0
+        w.setEnvironment(screens: [scr], windowsFrontToBack: [full], menuBars: [bar])
+        let c = w.spawn(testSpecies(scale: 24), at: Vec2(600, 940))
+        settle(w, 1)
+        let s = try #require(w.supportingSurface(for: c)), floor = try #require(w.surfaces.first { $0.kind == .floor })
+        let bad = Leg(from: s, to: floor, method: .drop, actX: s.maxX + 14, dir: 1)
+        c.expedition = Expedition(goal: .summit, legs: [bad], legStarted: w.clock, startedAt: w.clock)
+        var log: [(t: Double, a: Activity)] = [], last: Activity?
+        for i in 0..<(60 * 20) {
+            w.step(1.0 / 60)
+            if c.activity != last { log.append((Double(i) / 60, c.activity)); last = c.activity }
+            if let l = c.expedition?.leg { #expect(!(l.method == .drop && l.dir == 1 && c.expedition!.refused.count > 0)) }
+        }
+        #expect(flaps(log) < 8)
+        #expect(c.expedition?.legs.contains { $0.method == .drop && $0.dir == 1 } != true)
+    }
 }

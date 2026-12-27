@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : false,
   "floats" : false,
+  "hands" : 18.199999999999999,
   "jumpPower" : 1,
   "name" : "Alpocco",
   "scale" : 3,

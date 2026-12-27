@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : false,
   "floats" : false,
+  "hands" : 16.5,
   "jumpPower" : 1.3999999999999999,
   "name" : "Lilypip",
   "scale" : 3,

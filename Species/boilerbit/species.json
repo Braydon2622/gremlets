@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : false,
   "floats" : false,
+  "hands" : 17.399999999999999,
   "jumpPower" : 1,
   "name" : "Boilerbit",
   "scale" : 3,

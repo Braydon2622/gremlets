@@ -111,7 +111,9 @@ for sp in roster {
     let dir = outDir.appendingPathComponent(sp.id)
     try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
     var frames: [Canvas] = [], frameJSON: [[String: Any]] = [], tags: [[String: Any]] = []
-    for a in anims {
+    // (No twirl for the ones whose face is part of the body itself: from behind they'd still be looking at you.)
+    let noBack = sp.family == "versiontwo" || ["inklet", "puffling"].contains(sp.id)
+    for a in anims where !(noBack && a.name == "twirl") {
         let from = frames.count
         for (pose, ms) in a.frames {
             frameJSON.append(["filename": "\(sp.id) \(frames.count).aseprite",
@@ -125,9 +127,12 @@ for sp in roster {
                    "meta": ["app": "gremlets-spritegen", "image": "sheet.png", "format": "RGBA8888",
                             "size": ["w": frames.count * W, "h": H], "scale": "1", "frameTags": tags]],
                   to: dir.appendingPathComponent("sheet.json"))
+    // Where its raised hands are in the hang pose, in pixels above its feet: what it's floating from is tied there.
+    let hang = anims.first { $0.name == "hang" }!.frames[0].0
+    let hands: [String: Any] = sp.noArms ? [:] : ["hands": (handsUp(sp, hang) * 10).rounded() / 10]
     try writeJSON(["name": sp.name, "element": sp.element, "family": sp.family, "description": sp.blurb, "scale": 3,
                    "walkSpeed": sp.walkSpeed, "jumpPower": sp.jumpPower, "sleepiness": sp.sleepiness,
-                   "flies": sp.flies, "floats": sp.floats, "special": sp.special],
+                   "flies": sp.flies, "floats": sp.floats, "special": sp.special].merging(hands) { a, _ in a },
                   to: dir.appendingPathComponent("species.json"))
 
     func at(_ name: String, _ i: Int) -> Canvas {
@@ -139,7 +144,7 @@ for sp in roster {
     try writePNG(key, to: dir.appendingPathComponent("preview.png"), scale: 5, background: 0xF3EFE6, pad: 6)
     lineup.append(frames[0])
     // 512×512 portrait for NFT metadata / marketplaces: idle frame at 16× on a soft family-coloured background.
-    let bg: [String: UInt32] = ["animal": 0xF4E9D8, "insect": 0xE3F1E0, "dragon": 0xEDE3F6, "dino": 0xE0EEF4, "mythic": 0xF6E3E8, "versionone": 0xE6E8D8, "versiontwo": 0xE4ECE0]
+    let bg: [String: UInt32] = ["animal": 0xF4E9D8, "insect": 0xE3F1E0, "dragon": 0xEDE3F6, "dino": 0xE0EEF4, "mythic": 0xF6E3E8, "versiontwo": 0xE4ECE0]
     try writePortrait(frames[0], to: dir.appendingPathComponent("portrait.png"), background: bg[sp.family] ?? 0xF3EFE6)
 }
 try writePNG(lineup, to: outDir.appendingPathComponent("lineup.png"), scale: 5, background: 0xF3EFE6, pad: 8, perRow: 10)

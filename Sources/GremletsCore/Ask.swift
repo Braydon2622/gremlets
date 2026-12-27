@@ -35,7 +35,7 @@ public enum Idea: String, CaseIterable, Sendable {
     /// The brain's names for the choices this covers.
     var choices: Set<String> {
         switch self {
-        case .garden: return ["plantMoss", "plantFar", "widgetMoss", "tendMoss", "waterMoss", "waterGrass", "mowGrass", "trimGrass", "trimMoss", "pruneMoss", "mowMoss", "tendTree", "buildPad", "climbVine", "waterSprout", "tend"]
+        case .garden: return ["plantMoss", "plantFar", "widgetMoss", "tendMoss", "waterMoss", "waterGrass", "mowGrass", "trimGrass", "trimMoss", "pruneMoss", "mowMoss", "waterTree", "pruneTree", "shakeTree", "buildPad", "climbVine", "waterSprout", "tend"]
         case .forage: return ["forage"]
         case .supper: return ["supper"]
         case .rainwater: return ["fetchWater"]
@@ -45,7 +45,7 @@ public enum Idea: String, CaseIterable, Sendable {
         case .sweep: return ["sweepPorch"]
         case .stairs: return ["stairs"]
         case .rail: return ["rail"]
-        case .nap: return ["notchNap", "goHome", "goInside", "cornerNap", "dockNap", "napInTree", "nap"]
+        case .nap: return ["notchNap", "goHome", "goInside", "cornerNap", "dockNap", "napUnderTree", "nap"]
         case .play: return ["tag", "greet", "highFive", "toss", "follow", "stack", "joinDance"]
         case .critters: return ["meetCritter", "chaseFirefly"]
         case .dock: return ["dockHop"]
@@ -110,7 +110,7 @@ extension World {
             c.bond = min(1, c.bond + 0.02)
             c.carrying = "berries"
             homeEvents.append(.supper(c.pos, by: c.id))
-            c.workPose = "crouch"; c.set(.work, duration: 2.2)
+            c.workPose = "sit"; c.set(.work, duration: 2.2)
             c.mossTask = MossTask(kind: .gift(to: -1, what: .berries), started: clock)
             return true
         case .visitFriend:

@@ -13,18 +13,18 @@ enum BonsaiArt {
     }
 
     static func palette(_ sp: BonsaiSpecies, month: Int) -> Palette {
-        let autumn = (9...11).contains(month), spring = (3...5).contains(month)
+        let autumn = (9...11).contains(month)
         switch sp {
         case .pine:
-            return Palette(bark: 0x7A5A44, barkLight: 0x9A7656, barkDark: 0x4E3828, leaf: 0x3A8448, leafLight: 0x62B85A, leafDark: 0x235A30, bloom: 0xC9A24A, bloomLight: 0xF2D37A)
+            return Palette(bark: 0x7A5A44, barkLight: 0x9A7656, barkDark: 0x4E3828, leaf: 0x3F9150, leafLight: 0x74C868, leafDark: 0x276338, bloom: 0xC9A24A, bloomLight: 0xF2D37A)
         case .maple:
-            let (l, ll, ld): (UInt32, UInt32, UInt32) = autumn ? (0xE0582C, 0xF7B45C, 0xA83A1E) : (0x5DBB46, 0x9BE36A, 0x2F7A2C)
+            let (l, ll, ld): (UInt32, UInt32, UInt32) = autumn ? (0xE0582C, 0xF7A24C, 0xA83A1E) : (0x5DBB46, 0xA2E468, 0x2F7F36)
             return Palette(bark: 0x8A6448, barkLight: 0xA8805E, barkDark: 0x5A3E2C, leaf: l, leafLight: ll, leafDark: ld, bloom: 0xE8574A, bloomLight: 0xFF9A8A)
         case .cherry:
-            let (l, ll, ld): (UInt32, UInt32, UInt32) = spring ? (0xF7B6D2, 0xFFE0EF, 0xD6789F) : (0x4FA83A, 0x8BD66A, 0x2F7A2C)
-            return Palette(bark: 0x5A3A2A, barkLight: 0x7A5232, barkDark: 0x3A2418, leaf: l, leafLight: ll, leafDark: ld, bloom: 0xFF8FB1, bloomLight: 0xFFE0EF)
+            let (l, ll, ld): (UInt32, UInt32, UInt32) = autumn ? (0xE88A4C, 0xF9BE76, 0xB85A34) : (0xF59CC2, 0xFFC9DF, 0xCB6495)   // always in blossom
+            return Palette(bark: 0x5A3A2A, barkLight: 0x7A5232, barkDark: 0x3A2418, leaf: l, leafLight: ll, leafDark: ld, bloom: 0xFFE9F2, bloomLight: 0xFFFFFF)
         case .juniper:
-            return Palette(bark: 0x8A4A3A, barkLight: 0xA8685A, barkDark: 0x5E2E22, leaf: 0x4E9A62, leafLight: 0x86CC90, leafDark: 0x2E6444, bloom: 0xF2D37A, bloomLight: 0xFFF3C4)
+            return Palette(bark: 0x8A4A3A, barkLight: 0xA8685A, barkDark: 0x5E2E22, leaf: 0x4E9A62, leafLight: 0x86CC90, leafDark: 0x2E6444, bloom: 0x8FA8E8, bloomLight: 0xC8D6FF)
         case .wisteria:
             return Palette(bark: 0x7A5A44, barkLight: 0x9A7656, barkDark: 0x4E3828, leaf: 0x5EA846, leafLight: 0x92DC6E, leafDark: 0x3A7A30, bloom: 0xB98CFF, bloomLight: 0xE0C2FF)
         case .olive:
@@ -55,65 +55,78 @@ enum BonsaiArt {
         let (ox, oy) = px(.zero)
         drawMossMound(&cv, width: layout.potWidth * k * 1.7, origin: (ox, oy), seed: b.seed, flowers: min(5, b.milestones.count), night: night, winter: winter)
 
-        // Trunk (behind the limbs), tapering, with a lit side and a shaded side.
-        var trunkPixels: [(Int, Int)] = []
-        let segs = layout.trunk.count - 1
-        for i in 0..<segs {
-            let t = Double(i) / Double(segs)
-            let thick = max(1, Int((layout.thickness * (1 - 0.62 * t) * k).rounded()))
-            pline(layout.trunk[i], layout.trunk[i + 1], pal.bark, width: thick)
-        }
-        // Bark texture: a light column on the left of the trunk, dark on the right.
-        for y in 0..<h { for x in 0..<w where cv.get(x, y) == pal.bark {
-            trunkPixels.append((x, y))
-            if cv.get(x - 1, y) == nil { cv.set(x, y, pal.barkLight) } else if cv.get(x + 1, y) == nil { cv.set(x, y, pal.barkDark) }
-        }}
-        // Surface roots over the soil.
-        for root in layout.roots { for i in 0..<(root.count - 1) { pline(root[i], root[i + 1], i == 0 ? pal.bark : pal.barkDark, width: i == 0 ? 2 : 1) } }
-        // Limbs and twigs.
-        for limb in layout.limbs {
-            for i in 0..<(limb.points.count - 1) {
-                let thick = max(1, Int((limb.thickness * (1 - 0.5 * Double(i) / Double(max(1, limb.points.count - 1))) * k).rounded()))
-                pline(limb.points[i], limb.points[i + 1], i == 0 ? pal.bark : pal.barkDark, width: thick)
-            }
-        }
-        // Old juniper: a silvered streak of deadwood up the trunk.
-        if b.species == .juniper && ageDays > 14 {
-            for i in 0..<segs { pline(layout.trunk[i] + Vec2(2, 0), layout.trunk[i + 1] + Vec2(2, 0), 0xE8E4DA, width: 1) }
-        }
-        // A little moss on old bark.
-        if ageDays > 7 {
-            for (x, y) in trunkPixels where r.next() < min(0.07, ageDays / 300) { cv.set(x, y, r.next() < 0.5 ? 0x7FB85A : 0x5E9E46) }
+        // Foliage at the back, in shadow, so the head has depth and the limbs show against it.
+        let ramp = Ramp(pal)
+        for pad in layout.pads where pad.rx * k > 5 {
+            let (cx, cy) = px(pad.center)
+            foliage(&cv, b.species, cx: cx, cy: cy - pad.ry * k * 0.3, rx: pad.rx * k * 0.8, ry: pad.ry * k * 0.8, ramp: ramp, shade: -2, r: &r)
         }
 
-        // Foliage.
-        for pad in layout.pads {
-            let (cx, cy) = px(pad.center)
-            let rx = pad.rx * k, ry = pad.ry * k
-            // A cloud pad: a few overlapping domes on a flat underside, drawn on its own so the bottom can be
-            // trimmed flat without cutting into the branch beneath.
-            var pc = PixelCanvas(w, h)
-            let lumps = rx > 9 ? 3 : 2
-            for i in 0..<lumps {
-                let f = (Double(i) + 0.5) / Double(lumps)
-                let lx = cx - rx * 0.6 + rx * 1.2 * f
-                let mid = i == lumps / 2
-                pc.blob(lx, cy + ry * (mid ? 0.28 : 0.0), rx * (lumps == 3 ? 0.52 : 0.64), ry * (mid ? 1.0 : 0.85), base: pal.leaf, light: pal.leafLight, shade: pal.leaf)
+        // Limbs, lit along the top.
+        let barkDeep = PixelCanvas.darken(pal.barkDark, 0.75)
+        for limb in layout.limbs {
+            let pts = curve(limb.points.map(px))
+            for (i, p) in pts.enumerated() {
+                let u = Double(i) / Double(max(1, pts.count - 1)), th = max(1, Int((limb.thickness * k * (1 - 0.6 * u)).rounded()))
+                for d in 0..<th { cv.set(Int(p.0), Int(p.1) - th / 2 + d, d == th - 1 && th > 1 ? pal.barkLight : d == 0 && th > 2 ? barkDeep : pal.bark) }
             }
-            texture(&pc, b.species, cx: cx, cy: cy, rx: rx, ry: ry, pal: pal, r: &r)
-            let flat = Int((cy - ry * 0.55).rounded())
-            for x in 0..<w { for y in 0..<h {
-                guard let c = pc.get(x, y) else { continue }
-                if y < flat { continue }                               // trimmed: a flat-bottomed pad
-                cv.set(x, y, y <= flat + 1 ? pal.leafDark : c)        // a dark underside, like real foliage pads
-            } }
+        }
+        // The trunk, row by row: it tapers, flares into the ground, and is rounded by the light from the left.
+        let tpts = layout.trunk.map(px), topY = tpts.last!.1, footY = tpts[0].1
+        for y in Int(footY)...max(Int(footY), Int(topY)) {
+            let yy = Double(y)
+            guard let i = (1..<tpts.count).first(where: { tpts[$0].1 >= yy }) else { continue }
+            let f = max(0, (yy - tpts[i - 1].1) / max(0.01, tpts[i].1 - tpts[i - 1].1))
+            let cx = tpts[i - 1].0 + (tpts[i].0 - tpts[i - 1].0) * f
+            let t = (yy - footY) / max(1, topY - footY)
+            let half = max(0.6, layout.thickness * k * 0.5 * (1 - 0.62 * t) + layout.thickness * k * 0.42 * exp(-t * 11))
+            for x in Int((cx - half).rounded())..<max(Int((cx - half).rounded()) + 1, Int((cx + half).rounded())) {
+                let u = (Double(x) + 0.5 - cx) / half   // -1 left edge ... 1 right edge
+                var c = u < -0.35 ? pal.barkLight : u > 0.4 ? pal.barkDark : pal.bark
+                if half > 2 {
+                    switch b.species {
+                    case .pine:       // plates
+                        if (y + (u > 0 ? 2 : 0)) % 4 == 0 || abs(u) < 0.12 { c = pal.barkDark }
+                    case .cherry:     // the pale bands of cherry bark
+                        if y % 5 == 1, u < 0.3 { c = 0xA8785E }
+                    case .juniper:    // a ribbon of silver deadwood winding up
+                        if abs(u - sin(yy * 0.32) * 0.55) < 0.24 { c = u < 0 ? 0xF0EBDD : 0xCFC6B4 }
+                    case .wisteria, .olive:   // twisted
+                        if (Double(y) * 0.55 + u * 2.2).truncatingRemainder(dividingBy: 3) < 0.8 { c = u < 0 ? pal.bark : barkDeep }
+                    case .maple:
+                        if x % 3 == 0, (y / 3 + x) % 3 != 0 { c = PixelCanvas.darken(c, 0.86) }
+                    }
+                }
+                cv.set(x, y, c)
+                if t < 0.55, ageDays > 7, u < 0.2, r.next() < min(0.12, ageDays / 250) { cv.set(x, y, r.next() < 0.5 ? 0x8BC865 : 0x5E9E46) }   // moss on old bark
+            }
+            // An old olive has a knot hole.
+            if b.species == .olive, half > 2.5, abs(t - 0.3) < 0.04 { cv.set(Int(cx), y, 0x2E2218); cv.set(Int(cx) + 1, y, 0x2E2218) }
+        }
+        // Roots gripping the moss.
+        for root in layout.roots {
+            for (i, p) in curve(root.map(px)).enumerated() { cv.set(Int(p.0), Int(p.1), pal.bark); if i % 7 < 5 { cv.set(Int(p.0), Int(p.1) - 1, pal.barkDark) } }
+        }
+
+        // The foliage in front: upper pads first, so the lower ones overlap them the way shelves of leaves do.
+        for pad in layout.pads.sorted(by: { $0.center.y > $1.center.y }) {
+            let (cx, cy) = px(pad.center)
+            foliage(&cv, b.species, cx: cx, cy: cy, rx: pad.rx * k, ry: pad.ry * k, ramp: ramp, shade: 0, r: &r)
+            // Wisteria: curtains of flowers under the leaves.
+            if b.species == .wisteria {
+                let rx = pad.rx * k, ry = pad.ry * k
+                for x in stride(from: Int(cx - rx * 0.85), through: Int(cx + rx * 0.85), by: 3) {
+                    let u = (Double(x) - cx) / rx, foot = Int(cy - ry * max(0, 1 - u * u).squareRoot() * 0.6)
+                    let len = max(2, Int(rx * r.range(0.35, 0.8)))
+                    for d in 0..<len {
+                        let c: UInt32 = d == len - 1 ? 0x8F62D8 : r.next() < 0.35 ? pal.bloomLight : pal.bloom
+                        cv.set(x, foot - d, c); if d < len * 2 / 3 { cv.set(x + 1, foot - d, d % 2 == 0 ? 0x9C70E4 : pal.bloom) }
+                    }
+                }
+            }
             if winter {
-                // Snow along the top of evergreen pads.
-                for x in Int(cx - rx)...Int(cx + rx) {
-                    let dx = (Double(x) + 0.5 - cx) / rx
-                    guard abs(dx) < 1 else { continue }
-                    let top = Int(cy + ry * (1 - dx * dx).squareRoot()) - 1
-                    if cv.get(x, top) != nil { cv.set(x, top, 0xFFFFFF) }
+                for x in Int(cx - pad.rx * k)...Int(cx + pad.rx * k) {
+                    if let top = (Int(cy)...Int(cy + pad.ry * k + 2)).last(where: { cv.get(x, $0) != nil }), cv.get(x, top + 1) == nil { cv.set(x, top, 0xFFFFFF) }
                 }
             }
         }
@@ -123,10 +136,11 @@ enum BonsaiArt {
                 let (x, y) = px(p)
                 switch b.species {
                 case .pine: cv.rect(Int(x), Int(y) - 1, 2, 3, pal.bloom); cv.set(Int(x), Int(y) + 1, pal.bloomLight)   // little cones
-                case .wisteria:   // hanging racemes
-                    let len = 3 + Int(r.range(0, 3))
-                    for d in 0..<len { cv.set(Int(x), Int(y) - d - 2, d == 0 ? pal.bloomLight : pal.bloom) }
-                default: cv.blob(x, y, 1.3, 1.3, base: pal.bloom, light: pal.bloomLight)
+                case .juniper: cv.set(Int(x), Int(y), pal.bloomLight); cv.set(Int(x) + 1, Int(y), pal.bloom)   // blue berries
+                default:   // a little five-petalled flower with a golden eye
+                    let (fx, fy) = (Int(x), Int(y))
+                    for (dx, dy) in [(0, 1), (-1, 0), (1, 0), (0, -1)] { cv.set(fx + dx, fy + dy, dy > 0 ? pal.bloomLight : pal.bloom) }
+                    cv.set(fx, fy, 0xF7C948)
                 }
             }
             for p in pad.fruit {
@@ -143,21 +157,55 @@ enum BonsaiArt {
         return (cv.image, anchor)
     }
 
-    /// Species-specific texture on a foliage pad.
-    private static func texture(_ cv: inout PixelCanvas, _ sp: BonsaiSpecies, cx: Double, cy: Double, rx: Double, ry: Double, pal: Palette, r: inout ArtRNG) {
-        let x0 = Int(cx - rx), x1 = Int(cx + rx), y0 = Int(cy - ry), y1 = Int(cy + ry)
-        guard x1 > x0, y1 > y0 else { return }
-        switch sp {
-        case .pine:
-            // Needle layers: dithered dark rows through the lower half, and a fringe hanging under the edge.
-            for y in y0...Int(cy) { for x in x0...x1 where (x + y) % 2 == 0 && cv.get(x, y) == pal.leaf { cv.set(x, y, pal.leafDark) } }
-            for x in stride(from: x0 + 1, through: x1 - 1, by: 3) where cv.get(x, y0) != nil && cv.get(x, y0 - 1) == nil { cv.set(x, y0 - 1, pal.leafDark) }
-        case .juniper:
-            for y in stride(from: y0, through: y1, by: 2) { for x in x0...x1 where cv.get(x, y) == pal.leaf && r.next() < 0.6 { cv.set(x, y, pal.leafDark) } }
-        case .olive:
-            for _ in 0..<Int(rx * ry / 3) { let x = Int(r.range(Double(x0), Double(x1))), y = Int(r.range(Double(y0), Double(y1))); if cv.get(x, y) == pal.leaf { cv.set(x, y, pal.leafLight) } }
-        case .maple, .cherry, .wisteria:
-            for _ in 0..<Int(rx * ry / 5) { let x = Int(r.range(Double(x0), Double(x1))), y = Int(r.range(Double(y0), Double(y1))); if cv.get(x, y) == pal.leaf { cv.set(x, y, r.next() < 0.5 ? pal.leafLight : pal.leafDark) } }
+    /// Five tones of leaf, from deep shade to a sunlit edge.
+    struct Ramp {
+        let tones: [UInt32]
+        init(_ p: Palette) { tones = [PixelCanvas.darken(p.leafDark, 0.72), p.leafDark, p.leaf, p.leafLight, Ramp.lift(p.leafLight)] }
+        static func lift(_ c: UInt32) -> UInt32 {
+            func up(_ v: UInt32, _ to: Double) -> UInt32 { UInt32(Double(v) + (to - Double(v)) * 0.4) }
+            return up(c >> 16 & 0xFF, 255) << 16 | up(c >> 8 & 0xFF, 252) << 8 | up(c & 0xFF, 190)
+        }
+    }
+
+    /// A smooth run of pixels through three or more points.
+    private static func curve(_ p: [(Double, Double)]) -> [(Double, Double)] {
+        guard p.count == 3 else { return p }
+        let n = max(2, Int(1.5 * (abs(p[2].0 - p[0].0) + abs(p[2].1 - p[0].1))))
+        return (0...n).map { i in
+            let t = Double(i) / Double(n), a = (1 - t) * (1 - t), b = 2 * t * (1 - t), c = t * t
+            return (a * p[0].0 + b * p[1].0 + c * p[2].0, a * p[0].1 + b * p[1].1 + c * p[2].1)
+        }
+    }
+
+    /// A mass of leaves: tufts heaped into a pad, each lit from the upper left, the whole mass darker underneath,
+    /// with a ragged leafy edge. `shade` drops every tone (foliage at the back).
+    private static func foliage(_ cv: inout PixelCanvas, _ sp: BonsaiSpecies, cx: Double, cy: Double, rx: Double, ry: Double, ramp: Ramp, shade: Int, r: inout ArtRNG) {
+        let flat = sp == .pine || sp == .juniper                     // shelves of needles; the rest are rounder
+        let tuft = max(1.5, min(rx * (sp == .olive ? 0.24 : flat ? 0.26 : 0.3), 4.2))
+        var tufts: [(Double, Double, Double)] = []
+        let rows = max(2, Int((ry * 2 / tuft).rounded()))
+        for row in 0..<rows {
+            let v = rows == 1 ? 0 : 1 - 2 * Double(row) / Double(rows - 1)   // 1 top ... -1 underneath
+            let span = rx * max(0.25, (1 - v * v * (v < 0 ? (flat ? 0.12 : 0.5) : 0.86))).squareRoot() - tuft * 0.5
+            let count = max(1, Int((span * 2 / (tuft * 1.25)).rounded()))
+            for i in 0..<count {
+                let u = count == 1 ? 0 : 2 * Double(i) / Double(count - 1) - 1
+                tufts.append((cx + u * span + r.range(-0.7, 0.7), cy + v * max(0, ry - tuft * 0.6) + r.range(-0.5, 0.5), tuft * r.range(0.82, 1.18)))
+            }
+        }
+        tufts.insert((cx, cy + ry - tuft * 0.55, tuft * 1.1), at: 0)      // no dip in the middle of the top
+        for (tx, ty, rad) in tufts {
+            let ryT = rad * (flat ? 0.68 : 0.9)
+            for y in Int(ty - ryT - 1)...Int(ty + ryT + 1) { for x in Int(tx - rad - 1)...Int(tx + rad + 1) {
+                let dx = (Double(x) + 0.5 - tx) / rad, dy = (Double(y) + 0.5 - ty) / ryT, d = dx * dx + dy * dy
+                guard d <= 1, d < (flat ? 0.85 : 0.72) || r.next() < 0.72 else { continue }          // ragged edges
+                let gy = (Double(y) - cy) / max(1, ry), gx = (Double(x) - cx) / max(1, rx)
+                let lit = 0.62 * (dy * 0.8 - dx * 0.45) + 0.62 * gy - 0.26 * gx + r.range(-0.16, 0.16) + (flat ? 0.2 : 0)
+                var tone = lit > 0.86 ? 4 : lit > 0.3 ? 3 : lit > -0.3 ? 2 : lit > -0.78 ? 1 : 0
+                if flat, y % 2 == 0, tone == 2, r.next() < 0.4 { tone = 1 }              // needles
+                if sp == .olive, tone == 2, r.next() < 0.22 { tone = 3 }                 // silvery flecks
+                cv.set(x, y, ramp.tones[max(0, min(4, tone + shade))])
+            } }
         }
     }
 
@@ -230,6 +278,16 @@ enum BonsaiArt {
         "mdmmdmm",
         ".ddmdd.",
     ], ["g": 0x6CC04A, "k": 0x6B4428, "m": 0x5E9E46, "L": 0x8BD66A, "d": 0x3E7A34])
+
+    /// The rope swing: two ropes `lengthPx` long and a plank with a sprig of moss.
+    static func swing(lengthPx: Int) -> CGImage {
+        let w = 13, h = max(6, lengthPx) + 2
+        var cv = PixelCanvas(w, h)
+        for y in 2..<h { for x in [2, 10] { cv.set(x, y, y % 3 == 0 ? 0x9A7A4E : 0xC9A872) } }
+        cv.rect(0, 1, w, 1, 0xB07A45); cv.rect(0, 0, w, 1, 0x7A5232)
+        cv.set(0, 1, 0x7DBE52); cv.set(1, 1, 0x5E9E46); cv.set(12, 1, 0x7DBE52)
+        return cv.image
+    }
 
     /// A nest of twigs with two small birds, for a tree whose session has run an hour.
     static let nest: CGImage = Effects.pixels([
@@ -307,14 +365,19 @@ enum BonsaiArt {
 enum MossArt {
     static let deep: UInt32 = 0x3E7A34, mid: UInt32 = 0x5E9E46, light: UInt32 = 0x8BD66A, pale: UInt32 = 0xB6E28A
 
+    /// How far below the flat top a rounded corner of radius `r` is, `x` in from its side.
+    static func cornerDrop(_ x: Double, _ r: Double) -> Double { x >= r ? 0 : r - (r * r - (r - max(0, x)) * (r - max(0, x))).squareRoot() }
+    static func cornerRows(_ r: Double) -> Int { Int(r.rounded(.up)) }
+
     /// A carpet of moss lying along an edge: `lengthPx` long, thicker and with more going on at higher `density`
     /// (0...1): clumps, a few drips hanging over the edge, then flowers, ferns and mushrooms. Its baseline is row 3
     /// (the edge itself); three rows hang below it.
-    static func carpet(lengthPx: Int, density: Double, seed: UInt64, night: Bool, dry: Bool = false, snow: Bool = false) -> CGImage {
+    /// `taperLeft` / `taperRight`: that end thins out into a few low tufts instead of stopping in a straight cut.
+    /// `dry` is ignored now: the grass is always green and lush (Braydon, Dec 15).
+    static func carpet(lengthPx: Int, density: Double, seed: UInt64, night: Bool, dry: Bool = false, snow: Bool = false,
+                       taperLeft: Bool = false, taperRight: Bool = false, corner: Double = 0) -> CGImage {
         let w = max(4, lengthPx), h = 14, base = 3
-        // Neglected moss dries out: olive and straw instead of green, and no flowers.
-        let (mid, light, deep, pale): (UInt32, UInt32, UInt32, UInt32) = dry ? (0x8E8A48, 0xB4AC62, 0x6A6434, 0xCBBE7A) : (MossArt.mid, MossArt.light, MossArt.deep, MossArt.pale)
-        let density = dry ? min(density, 0.3) : density
+        let (mid, light, deep, pale) = (MossArt.mid, MossArt.light, MossArt.deep, MossArt.pale)
         var cv = PixelCanvas(w, h)
         var r = ArtRNG(s: seed &* 2654435761 &+ 11)
         let thick = 1.6 + density * 4.2
@@ -369,8 +432,33 @@ enum MossArt {
                 snowy.append(top * w + xx)
             }
         }
+        // Tapered ends: over the last stretch the grass gets lower and patchier, down to the odd tuft.
+        let span = min(Double(w) / 3, 44)
+        for xx in 0..<w {
+            let d = min(taperLeft ? Double(xx) : .infinity, taperRight ? Double(w - 1 - xx) : .infinity)
+            guard d < span else { continue }
+            let u = d / span                                     // 0 at the very end, 1 where the full grass starts
+            let maxTop = base + Int((7 * u).rounded())          // the grass itself is about 5 rows tall
+            // Patchier near the end, in clumps a few pixels wide (single-pixel gaps look like a fence).
+            let clump = Double((Int(xx / 4) &* 2654435761 &+ Int(seed % 997)) % 1000) / 1000
+            let gap = clump > 0.2 + 0.8 * u
+            let thin = gap && clump > 0.4 + u                   // the ground row breaks up right at the end
+            for y in 0..<h where y > maxTop || (gap && y > base) || (thin && y == base) || (y < base && r.next() > u * 0.8) { cv.px[(h - 1 - y) * w + xx] = nil }
+            if !gap, maxTop > base, cv.get(xx, maxTop) == nil, cv.get(xx, maxTop - 1) != nil, r.next() < 0.3 { cv.set(xx, maxTop, light) }
+        }
         cv.outline(0.8)
         _ = snowy
+        // A rounded corner at the left end: the moss follows the curve down (the canvas grows by `cornerRows(corner)`
+        // rows below, so the edge itself is that much higher up).
+        if corner > 0 {
+            let more = cornerRows(corner)
+            var bent = PixelCanvas(w, h + more)
+            for xx in 0..<w {
+                let drop = Int((cornerDrop(Double(xx) + 0.5, corner)).rounded())
+                for y in 0..<h { if let c = cv.get(xx, y) { bent.set(xx, y + more - drop, c) } }
+            }
+            return bent.image
+        }
         return cv.image
     }
 
@@ -385,7 +473,7 @@ enum MossArt {
     static let snowflake: CGImage = { var cv = PixelCanvas(3, 3); cv.set(1, 0, 0xF6FAFF); cv.set(0, 1, 0xF6FAFF); cv.set(1, 1, 0xFFFFFF); cv.set(2, 1, 0xF6FAFF); cv.set(1, 2, 0xF6FAFF); return cv.image }()
 
     /// A strand of moss and vine hanging straight down `lengthPx`, swaying leaves either side, a bloom at the tip.
-    static func strand(lengthPx: Int, seed: UInt64, bloom: Bool) -> CGImage {
+    static func strand(lengthPx: Int, seed: UInt64, bloom: Bool, cap: Bool = true) -> CGImage {
         let h = max(4, lengthPx), w = 7
         var cv = PixelCanvas(w, h)
         var r = ArtRNG(s: seed &* 40503 &+ 5)
@@ -400,7 +488,7 @@ enum MossArt {
             }
         }
         // A thicker mossy start at the top.
-        cv.blob(3, Double(h) - 1.5, 3, 1.8, base: mid, light: light, shade: deep)
+        if cap { cv.blob(3, Double(h) - 1.5, 3, 1.8, base: mid, light: light, shade: deep) }
         if bloom { cv.blob(x, 1.2, 1.4, 1.2, base: 0xFF8FB1, light: 0xFFD6E6) }
         cv.outline(0.85)
         return cv.image

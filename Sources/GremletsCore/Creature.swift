@@ -89,7 +89,7 @@ public final class Creature {
     /// A little sign held over its head (battery low, no signal) and until when.
     public internal(set) var sign: HeldSign?
     /// Something to do with the moss (plant, tend, climb, build a pad), and a climb in progress.
-    var mossTask: MossTask?
+    var mossTask: MossTask? { didSet { if mossTask == nil { mowing = false } } }
     /// Something carried overhead on the way to a job: "sprout" (a tuft of moss to plant), "can" (the watering can).
     public internal(set) var carrying: String?
     /// Carrying a lantern home after a Claude session ended (until then).
@@ -107,7 +107,14 @@ public final class Creature {
     /// When it came over from the linked screen on the sky ferry (it gets off here rather than riding straight back).
     var cameByFerry: Double?
     var climb: VineClimb?
-    public var isClimbing: Bool { climb != nil && activity == .float }
+    public var isClimbing: Bool { (climb != nil || treeSwing != nil || treePerch != nil) && activity == .float }
+    /// Riding the rope swing under a project's tree (TreePlay.swift).
+    var treeSwing: TreeSwing?
+    /// Up in a tree, or on the way there or back (TreePerch.swift).
+    var treePerch: TreePerch?
+    /// Busy at a tree: drawn in front of its leaves.
+    public var isAtTree: Bool { if isSwinging || isPerched { return true }; if let t = mossTask, t.acting, case .tree = t.kind { return true }; return false }
+    public var isSwinging: Bool { treeSwing != nil && activity == .float }
     var signUntil = 0.0
     /// Reeling in on a grappling hook toward this point.
     public internal(set) var grapple: Vec2?
@@ -119,9 +126,34 @@ public final class Creature {
     public internal(set) var mining = false
     var petAmount: Double = 0
     var edgeDecisionMade = false
+    /// How often it was turned back in a row on the way to something, and when last.
+    var refusals = 0, refusedAt = -10.0
+    /// When it last stepped aside to give a friend some room.
+    var steppedAsideAt = -10.0, asideX: Double?
     var grabOffset: Vec2 = .zero
+    /// How it hangs and leans (see Handling.swift): radians, anticlockwise, on top of any somersault.
+    public internal(set) var tilt = 0.0
+    var tiltSpeed = 0.0, heldX = 0.0, heldSpeed = 0.0, heldTurnX = 0.0
+    var tumble: Tumble?
+    public var isTumbling: Bool { tumble != nil }
+    public var lean: Double { tilt + (tumble?.angle ?? 0) }
+    /// Where you've got hold of it, from its feet, and when you picked it up.
+    public var grip: Vec2 { grabOffset * -1 }
+    public internal(set) var pickedUpAt = -10.0
+    /// Noticing the pointer resting on it (counts down), and how far a rub has got.
+    static let perkTime = 0.7
+    var perk = 0.0, perkedAt = -10.0, hoverTime = 0.0, awayTime = 0.0, rubbedAt = -10.0, soothedAt = -10.0
+    /// Seconds since it perked up, while it still is.
+    public var perkAge: Double? { perk > 0 && activity == .idle ? Creature.perkTime - perk : nil }
+    /// How long the pointer's been on its other side, and when it last turned to it.
+    var glance = 0.0, glancedAt = -10.0
+    /// The last few things it chose to do, newest first: it goes for something else more often than not.
+    var lately: [String] = []
     /// Idle has variants ("idle", "look") so standing around doesn't look looped.
-    var idleVariant = "idle"
+    /// It holds for the rest it was chosen for: the next one starts out just standing, unless a pose is picked again
+    /// (a clap or a sit used to turn up again in the middle of the next errand).
+    var idleVariant = "idle" { didSet { variantPicked = true } }
+    private var variantPicked = false
     var prevPos: Vec2 = .zero
     var friendID: Int?
     var social: SocialMode = .none
@@ -131,14 +163,23 @@ public final class Creature {
     var bumpCooldown = 0.0
     var startleCooldown = 0.0
     var tagImmunity = 0.0
+    /// In a game of tag with its back to the wall, watching the chaser come.
+    var cornered = false
     var beatTimer = 0.0
     var animSpeed = 1.0
     /// The Claude-buddy job this Gremlet is on, if any (see Work.swift).
     public internal(set) var job: Job?
-    /// Carrying a Back Office letter (MailRun.swift): the app steers it; the brain leaves it be.
-    public internal(set) var onMail = false
+    /// The pose it's working in right now ("water", "dig"…), nil when it isn't working.
+    public var workingPose: String? { activity == .work ? workPose : nil }
     /// Which animation plays while working ("crouch" = tending, "look", "pet" = happy wiggle, "sleep" = dozing).
-    var workPose = "crouch"
+    var workPose = "crouch" { didSet { if workPose != oldValue && activity == .work { animTime = 0 } } }
+    /// How fast it's going right now, which way, and when it last took a step (see World.gait).
+    var gaitSpeed = 0.0, gaitFacing = 0.0, gaitAt = -10.0
+    /// The speed its walk cycle was drawn for, so its feet don't slide.
+    var strideSpeed: Double { max(40, species.walkSpeed) }
+    /// When it last came down, and how hard (for the springy landing).
+    public internal(set) var landedAt = -10.0
+    public internal(set) var landedHard = 0.0
     /// Pokes in quick succession (five in a row while gardening digs up a mystery seed).
     var pokeStreak = 0
     var lastPoke = -10.0
@@ -168,17 +209,23 @@ public final class Creature {
 
     public var size: Vec2 { species.pointSize }
     /// How far up from its feet it actually reaches (the art sits at the bottom of a roomier frame).
-    var headHeight: Double { size.y * 0.38 }
+    public var headHeight: Double { size.y * 0.38 }
+    /// How far in front of it the tool in its hand works (where the can pours, the trowel digs, the shears snip).
+    var reach: Double { size.x * 0.4 }
+    /// Sitting in a curled leaf as it rocks down.
+    public var isLeafRiding: Bool { activity == .float && ride == .leaf && !isZipping && !isClimbing && !inBasket }
     public var isGrounded: Bool { groundOwner != nil && ![.airborne, .dragged, .fly, .float].contains(activity) }
     public var isAsleep: Bool { activity == .sleep || activity == .yawn }
 
     /// Name of the animation that matches the current activity.
     public var animationName: String {
         switch activity {
+        case .idle where petAmount > World.petBliss: return "pet"
         case .idle: return idleVariant
-        case .walk, .chase: return "walk"
+        case .walk, .chase: return carrying != nil && !["lantern"].contains(carrying!) ? "carry" : "walk"
         case .crouch: return "crouch"
         case .land: return "land"
+        case .airborne where gliding: return "hang"
         case .airborne: return vel.y > -600 ? "jump" : "fall" // only real drops get the panic face
         case .sleep: return "sleep"
         case .react: return "react"
@@ -192,17 +239,18 @@ public final class Creature {
         case .special: return "special"
         case .dance: return "dance"
         case .wave: return "wave"
-        case .run: return "run"
-        case .follow: return "walk"
+        case .run: return cornered ? "look" : "run"
+        case .follow: return gaitSpeed > 0 ? "walk" : "idle"   // caught up: it waits, it doesn't march on the spot
         case .peek: return "walk"
-        case .float: return "drag"       // dangling from the balloon string
+        case .float where treePerch != nil: return perchPose
+        case .float: return isLeafRiding || isSwinging ? "sit" : "hang"       // sat in the curled leaf, or both hands on a stem or the vine
         case .work: return workPose
         }
     }
 
     /// One-shot animations play once and hold their last frame; everything else loops.
     var animationLoops: Bool {
-        if activity == .work { return workPose != "crouch" }
+        if activity == .work { return workPose != "crouch" && workPose != "react" }
         return ![.yawn, .wake, .react, .land, .alert, .crouch, .special].contains(activity)
     }
 
@@ -237,7 +285,10 @@ public final class Creature {
     }
 
     func set(_ a: Activity, duration: Double = 0) {
+        if a == .idle, !variantPicked { idleVariant = "idle" }
+        variantPicked = false
         if a != activity { animTime = 0 }
+        if a != .float { treeSwing = nil; treePerch = nil }
         activity = a
         timer = duration
     }

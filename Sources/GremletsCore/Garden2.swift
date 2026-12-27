@@ -90,7 +90,7 @@ extension World {
     /// Up for a picnic (a game or a little moss chore can wait; Claude's work and a trip can't).
     func canDropEverything(_ c: Creature, evenAsleep: Bool = false) -> Bool {
         c.isGrounded && c.job == nil && c.expedition == nil && c.homeUntil == nil && (evenAsleep || !c.isAsleep) && c.stair == nil && c.rail == nil
-            && c.climb == nil && c.building == nil && World.carrierID(c.groundOwner) == nil && c.activity != .dragged
+            && c.climb == nil && c.building == nil && c.boost == nil && c.helping == nil && World.carrierID(c.groundOwner) == nil && c.activity != .dragged
     }
 
     /// Lunchtime: a picnic blanket goes down where someone is, and a couple of friends join for a bite.
@@ -171,7 +171,7 @@ extension World {
         let host = guest.flatMap { creature(id: $0) }
         let t = host.flatMap { h in tops.min { abs(($0.minX + $0.maxX) / 2 - h.pos.x) < abs(($1.minX + $1.maxX) / 2 - h.pos.x) } } ?? tops.randomElement(using: &rng)
         guard let top = t, let b = bed(top.ownerID) else { return false }
-        let x = (host?.pos.x ?? rng.range(top.minX + 30, top.maxX - 30)).clamped(top.minX + 26, top.maxX - 26)
+        guard let x = plantingPlace(near: (host?.pos.x ?? rng.range(top.minX + 30, top.maxX - 30)).clamped(top.minX + 26, top.maxX - 26), on: top) else { return false }
         nextSproutID += 1
         sprouts.append(MossSprout(id: nextSproutID, kind: .friendBloom, windowID: top.ownerID, offset: x - b.minX, growth: 0.3, tint: tint, day: today))
         sproutEvents.append(.sprouted(Vec2(x, b.y)))

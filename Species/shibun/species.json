@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : false,
   "floats" : false,
+  "hands" : 17,
   "jumpPower" : 1,
   "name" : "Shibun",
   "scale" : 3,

@@ -21,7 +21,7 @@ extension World {
             if c.boost != nil || c.helping != nil { cancelBoost(c) }
             if c.stair != nil { abandonStairs(c) }
             c.mossTask = nil; c.snowmanTask = nil; c.groveTask = nil; c.targetX = nil
-            if c.climb != nil { c.climb = nil; if c.activity == .float { c.set(.airborne) } }
+            if c.climb != nil || c.treeSwing != nil || c.treePerch != nil { c.climb = nil; c.treeSwing = nil; c.treePerch = nil; if c.activity == .float { c.set(.airborne) } }
             if c.activity == .fly || c.activity == .float { c.set(.airborne) }
             endSocial(c)
             c.driftDown = false
@@ -46,6 +46,12 @@ extension World {
         for c in creatures where World.isNotchOwner(c.groundOwner) || (c.activity == .float && c.floatTarget != nil) {
             if c.homeUntil != nil { continue }   // still asleep inside: it'll come out on the porch
             c.driftDown = false
+            // Its AI is still at it: straight back to the text box, not down to the floor first.
+            if let j = c.job, j.phase == .travel || j.phase == .working, let sp = textBoxStand(j, workerID: c.id) {
+                j.phase = .travel; j.started = clock
+                startFloat(c, to: sp)
+                continue
+            }
             startFloat(c, to: Vec2((c.pos.x + rng.range(-80, 80)).clamped(scr.minX + 40, scr.maxX - 40), scr.minY), ride: .leaf)
         }
     }
@@ -85,6 +91,7 @@ extension World {
                     leap(c, toX: (stump.minX + stump.maxX) / 2, y: stump.y, landingOn: stump.ownerID)
                 } else {
                     c.groundOwner = nil; c.vel = Vec2((c.pos.x < cur.x ? -1 : 1) * 200, 200); c.pos.y += 1; c.set(.airborne)
+                    dropTarget[c.id] = -1   // past the perch it's on, down to the floor (it used to come down on it and hop again, for ever)
                 }
             }
         }
@@ -96,10 +103,14 @@ extension World {
         for p in compactPerches {
             let others = creatures.filter { $0 !== c && ($0.groundOwner == p.ownerID || ($0.floatTarget.map { abs($0.y - p.y) < 4 && p.supports(x: $0.x) } ?? false)) }
             guard Double(others.count + 1) <= max(1, p.width / 34) + 1 else { continue }
+            let (lo, hi) = horizontalLimits(for: c, atY: p.y + 1)   // (somewhere it can really stand, or it hops at the wall for ever)
             for x in stride(from: p.minX + 12, through: max(p.minX + 12, p.maxX - 12), by: 10) {
                 // Same side of the screen (no leaping across the middle of it).
-                guard abs(x - c.pos.x) < 420, (Vec2(x, p.y + c.size.y / 2) - cur).length >= World.shyClear,
+                guard x >= lo, x <= hi, abs(x - c.pos.x) < 420, (Vec2(x, p.y + c.size.y / 2) - cur).length >= World.shyClear,
                       !others.contains(where: { abs($0.pos.x - x) < 22 && abs($0.pos.y - p.y) < 6 }) else { continue }
+                // Out of the pointer's reach once it's there, or it would only hop on the spot, over and over.
+                let gx = max(abs(x - cur.x) - c.size.x / 2, 0), gy = max(p.y - cur.y, 0, cur.y - p.y - c.size.y)
+                guard (gx * gx + gy * gy).squareRoot() >= World.shyReach else { continue }
                 let d = (Vec2(x, p.y) - c.pos).length
                 if best == nil || d < best!.2 { best = (p, x, d) }
             }

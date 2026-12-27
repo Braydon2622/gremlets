@@ -108,11 +108,10 @@ extension World {
 
     /// The house grows as the Claude sessions add up, and with the care the Gremlets put into it: a balcony, a loft,
     /// a rooftop garden, and strings of lights.
-    public var houseStage: Int {
-        let sessions = bonsaiBook.trees.reduce(0) { $0 + $1.sessions }
-        let points = Double(sessions) + Double(homeCare) / 3
-        return points >= 80 ? 4 : points >= 40 ? 3 : points >= 15 ? 2 : points >= 5 ? 1 : 0
-    }
+    public var houseStage: Int { World.houseStages.filter { housePoints >= $0.at }.count }
+    static let houseStages: [(at: Double, gets: String)] = [(5, "a balcony"), (15, "a loft"), (40, "a rooftop garden"), (80, "strings of lights")]
+    /// One for each AI session, and one for every three chores done about the house.
+    var housePoints: Double { Double(bonsaiBook.trees.reduce(0) { $0 + $1.sessions }) + Double(homeCare) / 3 }
 
     var localHour: Int { Int(((wallClock + Double(TimeZone.current.secondsFromGMT())).truncatingRemainder(dividingBy: 86_400)) / 3600) }
 
@@ -157,7 +156,7 @@ extension World {
         if !t.acting {
             if abs(c.pos.x - x) > 6, clock - t.started < 15 { c.targetX = x; c.set(.walk, duration: 12); return }
             t.acting = true; c.mossTask = t
-            c.workPose = "crouch"; c.set(.work, duration: rng.range(1.8, 2.8))
+            c.workPose = "dig"; c.set(.work, duration: rng.range(1.8, 2.8))
             return
         }
         guard let spot = pantrySpot, pantry < World.pantryMax else { c.mossTask = nil; c.set(.react, duration: c.animationLength(for: .react)); return }
@@ -201,7 +200,7 @@ extension World {
             c.facing = (pantrySpot?.x ?? seat) > c.pos.x ? 1 : -1
             if pantry > 0 { pantry -= 1 }
             c.carrying = "berries"
-            c.workPose = "crouch"; c.set(.work, duration: rng.range(5, 8))
+            c.workPose = "sit"; c.set(.work, duration: rng.range(5, 8))
             homeEvents.append(.supper(c.pos, by: c.id))
             return
         }

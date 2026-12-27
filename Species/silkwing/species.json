@@ -4,6 +4,7 @@
   "family" : "insect",
   "flies" : true,
   "floats" : false,
+  "hands" : 16.399999999999999,
   "jumpPower" : 1.2,
   "name" : "Silkwing",
   "scale" : 3,

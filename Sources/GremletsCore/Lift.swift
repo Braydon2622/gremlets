@@ -1,6 +1,6 @@
 import Foundation
 
-/// The cursor elevator: hold ⌃⌥ and a little cloud appears under your pointer. The nearest Gremlet hops up onto it
+/// The cursor elevator: hold ⌃⌥ and a broad leaf appears under your pointer. The nearest Gremlet hops up onto it
 /// and rides wherever you move the pointer: lift it onto a high window, carry it across the screen. Let go of the
 /// keys and it drops off (flung a little the way you were moving), landing on whatever is below.
 public struct CursorLift: Sendable {
@@ -11,7 +11,7 @@ public struct CursorLift: Sendable {
     /// Who it's for (hopping up, or riding).
     public var rider: Int?
     public static let width = 44.0
-    /// The cloud sits just under the arrow.
+    /// The leaf sits just under the arrow.
     public static let drop = 30.0
     public var deck: (minX: Double, maxX: Double, y: Double) { (at.x - 14, at.x - 14 + CursorLift.width, at.y - CursorLift.drop) }
 }
@@ -36,7 +36,7 @@ extension World {
         }
     }
 
-    /// The nearest free Gremlet hops up toward the cloud.
+    /// The nearest free Gremlet hops up toward the leaf.
     func callLiftRider() {
         guard var l = lift else { return }
         let free = creatures.filter { isFree($0) && $0.groveTask == nil && $0.snowmanTask == nil && $0.activity != .dragged && $0.activity != .float && $0.groundOwner != World.ferryOwner }
@@ -64,7 +64,7 @@ extension World {
         setSurfacesDirty()
     }
 
-    /// Each frame: the rider homes in on the cloud while hopping up, then rides it.
+    /// Each frame: the rider homes in on the leaf while hopping up, then rides it.
     func updateLift(_ dt: Double) {
         guard var l = lift else { return }
         let delta = l.at - l.prev
@@ -82,7 +82,7 @@ extension World {
             if c.isGrounded && c.activity != .dragged { lift?.rider = nil; callLiftRider() }
             return
         }
-        // Steer toward the cloud, and step aboard once close.
+        // Steer toward the leaf, and step aboard once close.
         let target = Vec2((l.deck.minX + l.deck.maxX) / 2, l.deck.y)
         let d = target - c.pos
         if d.length < 26 {

@@ -65,8 +65,9 @@ enum SystemSignals {
             let me = getpid()
             for process in audioArray(system, kAudioHardwarePropertyProcessObjectList) {
                 var pid: pid_t = 0, input: UInt32 = 0
-                guard audioProperty(process, kAudioProcessPropertyPID, &pid), pid != me else { continue }
+                // (Recording first: almost nothing is, so that's one question per process instead of two.)
                 guard audioProperty(process, kAudioProcessPropertyIsRunningInput, &input), input != 0 else { continue }
+                guard audioProperty(process, kAudioProcessPropertyPID, &pid), pid != me else { continue }
                 // "Hey Siri" / dictation (corespeechd) listen all the time; that's not a call.
                 if CallDetection.isBackgroundListener(path: executablePath(pid)) { continue }
                 return true

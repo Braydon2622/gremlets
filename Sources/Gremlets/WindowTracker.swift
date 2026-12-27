@@ -17,10 +17,14 @@ enum WindowTracker {
     /// (it isn't there otherwise). Reading its name needs Screen Recording, so its window level identifies it too.
     /// Checked at most twice a second.
     static var fullScreenSpace: Bool {
+#if DEBUG
+        if pretend { return false }
+#endif
         let now = CACurrentMediaTime()
         if now - lastFullScreenCheck < 0.5 { return cachedFullScreen }
         lastFullScreenCheck = now
-        let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
+        // (The list the last snapshot just read will do.)
+        let list = now - lastList.at < 0.3 ? lastList.windows : CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID) as? [[String: Any]] ?? []
         // Only the main screen counts (its backdrop starts at the top-left of the primary display and spans it).
         let mainWidth = Double(NSScreen.screens.first?.frame.width ?? 0)
         cachedFullScreen = list.contains { w in
@@ -32,16 +36,38 @@ enum WindowTracker {
         return cachedFullScreen
     }
     private static var lastFullScreenCheck: CFTimeInterval = 0
+    private static var lastList: (windows: [[String: Any]], at: CFTimeInterval) = ([], -10)
     private static var cachedFullScreen = false
 
+    /// Which app each window belongs to, as of the last snapshot.
+    static var owners: [Int: (name: String, pid: pid_t)] = [:]
+
+#if DEBUG
+    static let pretend = ProcessInfo.processInfo.environment["GREMLETS_PRETEND_DESKTOP"] != nil
+#endif
+    /// The see-through margin round a desktop widget, and how round its corners are.
+    static let widgetMargin = 8.0, widgetCorner = 21.0
+
     static func snapshot() -> [WindowInfo] {
+#if DEBUG
+        if pretend {
+            // Test builds only: a made-up desktop (a chat window and three widgets), whatever is really on screen.
+            let h = Double(NSScreen.screens.first?.frame.height ?? 956), m = widgetMargin
+            owners = [9001: ("Claude", -5)]
+            return [WindowInfo(id: 9001, frame: ProcessInfo.processInfo.environment["GREMLETS_PRETEND_DESKTOP"] == "wide" ? Rect(x: 390, y: h - 145 - 753, w: 1070, h: 753) : Rect(x: 433, y: h - 145 - 753, w: 758, h: 753))] + [(9101, 8.0, 41.0, 360.0), (9102, 8, 221, 180), (9103, 188, 221, 180)].map { id, x, y, w in
+                WindowInfo(id: id, frame: Rect(x: x + m, y: h - y - 180 + m, w: w - m * 2, h: 180 - m * 2), isWidget: true)
+            }
+        }
+#endif
         guard let list = CGWindowListCopyWindowInfo([.optionOnScreenOnly], kCGNullWindowID)
                 as? [[String: Any]],
               let primary = NSScreen.screens.first else { return [] }
+        lastList = (list, CACurrentMediaTime())
         // CG window bounds are top-left based, relative to the primary display.
         let primaryHeight = Double(primary.frame.height)
         var out: [WindowInfo] = []
         out.reserveCapacity(list.count)
+        var owned: [Int: (name: String, pid: pid_t)] = [:]
         screenshotToolVisible = list.contains { ($0[kCGWindowOwnerName as String] as? String) == "screencaptureui" }
 
         var widgets: [WindowInfo] = []
@@ -54,8 +80,10 @@ enum WindowTracker {
                let b = w[kCGWindowBounds as String] as? [String: Double],
                let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
                width >= 90, height >= 60, width <= 900, height <= 900, (w[kCGWindowAlpha as String] as? Double ?? 1) > 0.05 {
-                // A little in from the rounded corners, so the moss sits on the flat part of the top.
-                widgets.append(WindowInfo(id: id, frame: Rect(x: x + 8, y: primaryHeight - y - height, w: width - 16, h: height), isWidget: true))
+                // The window is the widget's whole tile: what you see is 8 points smaller all round (a 180-point tile
+                // holds a 164-point widget), so that's where the moss has to sit.
+                let m = widgetMargin
+                widgets.append(WindowInfo(id: id, frame: Rect(x: x + m, y: primaryHeight - y - height + m, w: width - m * 2, h: height - m * 2), isWidget: true))
                 continue
             }
             guard (w[kCGWindowLayer as String] as? Int) == 0,
@@ -66,8 +94,10 @@ enum WindowTracker {
                   let x = b["X"], let y = b["Y"], let width = b["Width"], let height = b["Height"],
                   width >= 80, height >= 40 else { continue }
             let owner = w[kCGWindowOwnerName as String] as? String ?? ""
+            owned[id] = (owner, pid_t(w[kCGWindowOwnerPID as String] as? Int ?? 0))
             out.append(WindowInfo(id: id, frame: Rect(x: x, y: primaryHeight - y - height, w: width, h: height), ledges: ledges(for: owner)))
         }
+        owners = owned
         // Widgets live on the desktop, behind all the windows.
         return out + widgets
     }

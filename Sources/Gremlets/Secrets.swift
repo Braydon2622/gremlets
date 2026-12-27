@@ -1,7 +1,7 @@
 import Foundation
+import GremletsCore
 
-/// Gremlets' small secrets: the Terrarium's pairing secret, the Back Office's local secret, the Discord bot token
-/// Braydon types into Settings.
+/// Gremlets' small secrets: the Terrarium's pairing secret and the like.
 ///
 /// They used to live in the login Keychain, but Gremlets is ad-hoc signed, so every rebuild is a "new app" to the
 /// Keychain and macOS stopped the app with a password prompt each time (Nov 10: the menu bar app froze until it was
@@ -18,7 +18,7 @@ enum Secrets {
 
     private static func load() -> [String: String] {
         if let c = cache { return c }
-        let d = (try? Data(contentsOf: url)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: String] } ?? [:]
+        let d = Salvage.file(SavedMap<String>.self, url)?.items ?? [:]
         cache = d
         return d
     }

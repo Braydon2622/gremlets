@@ -410,7 +410,7 @@ extension World {
         // Laying: a steady walk along the edge, track appearing behind it.
         let dir: Double = r.fromLeft ? 1 : -1
         c.facing = dir
-        c.workPose = "crouch"
+        c.workPose = "tap"
         if c.activity != .work { c.set(.work, duration: 60) }
         c.pos.x += dir * c.species.walkSpeed * 0.55 * dt
         let covered = r.fromLeft ? c.pos.x - r.minX : r.maxX - c.pos.x

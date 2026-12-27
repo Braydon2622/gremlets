@@ -2,58 +2,45 @@
 
 ![Gremlets walking along a strip of moss](docs/images/parade.gif)
 
-Little pixel creatures that live on your Mac desktop and grow a world with your real work.
+Little pixel creatures that live on your Mac desktop, notice what you're up to, and keep a garden growing while
+you work.
 
-While you write, code, draw, study, make music or build things in the apps you choose, your Gremlets work beside
-you on one shared dream: a little bridge, then a treehouse, a lighthouse, a hot air balloon, a floating island. Every
-minute of real work moves it along. Take a break and they take one too. Nothing ever goes backwards: no streaks to
-lose, no plants that die while you're away, no guilt.
+Your Gremlets react to whatever app is in front: coding, writing, music, a video, a game or nothing at all. They never
+read what you type or what's on screen. Whatever you're doing, they're busy too: watering the moss, mowing the grass,
+planting tufts and tending the grove. Nothing ever goes backwards: no streaks to lose, no plants that die while
+you're away, no guilt.
 
-Sixty eight one-of-a-kind Gremlets (gentle animals, a few bugs, a tiny dragon, friendly mythical beasts, nature
-spirits, old machines that nature reclaimed, and the Version One and Version Two families). They walk along the
-Dock, hop onto your windows, ride along when you drag one, nap in piles, play tag and throw dance parties.
+Fifty free, one-of-a-kind Gremlets (gentle animals, a few bugs, a tiny dragon, friendly mythical beasts, nature
+spirits and guardians). They walk along the Dock, hop onto your windows, ride along when you drag one, nap in piles,
+play tag and throw dance parties.
 
-![All 68 Gremlets](docs/images/lineup.png)
-
-## The Workshop
-
-- **It counts, it doesn't watch.** Gremlets read the system's running totals of key presses and clicks
-  (`CGEventSource`), never the keys themselves, and which app is in front. No Accessibility or Input Monitoring
-  permission, nothing leaves your Mac. The Workshop window lists exactly what is stored.
-- **You choose what counts.** About 50 common apps are sorted into seven crafts out of the box (writing, coding,
-  drawing, studying, music, numbers, making). Add or remove any app in the Workshop window.
-- **One dream, built together.** All counted work feeds the same dream in eight steps. The Gremlet nearest your
-  pointer when you start sits down beside you and works on it, and shows off each step as it lands.
-- **Rest is part of it.** After 50 minutes it suggests a five minute break. Walking away for five minutes counts as one.
-- **Your work grows their world.** While you work, the moss and grass grow faster; every 15 minutes of work feeds the
-  grove (its plants level up and the Gremlets earn a dig in the mine, where gems pay the travelling merchant for
-  lamp posts, a well, a windmill and more for the village).
+![The Gremlets](docs/images/lineup.png)
 
 <img src="docs/images/home.png" width="320" align="right" alt="The Gremlets Home window">
 
-**Home** (menu bar → *Open Gremlets Home…*, ⌘H in the menu, or `gremlet open-home`) is the whole app in one window:
-today, your Gremlets (add, send home, how close you are), focus, the grove and garden, and the settings. The menu bar
-itself only keeps the quick things: Home, the Workshop, the focus timer, pause, hide and quit.
+**Home** (menu bar → *Open Gremlets Home…*, or `gremlet open-home`) is the whole app in one window: what they're up
+to today, your Gremlets (add, send home, how close you are), focus, the garden, and the settings. The menu bar itself
+only keeps the quick things.
 
-Menu bar → **Workshop** (⌘W in the menu) opens the window: today's minutes per craft, the dream and its steps, the
-apps that count, the daily goal and the rest timer.
+- **It notices, it doesn't watch.** Only which app is in front, read every few seconds. No Accessibility or Input
+  Monitoring permission, nothing leaves your Mac.
+- **Your work grows their world.** While you're busy the grass grows faster and they garden harder; every 15 minutes
+  feeds the grove.
 
 <br clear="right">
 
 ## Their world
 
 - **Moss and grass they look after.** Moss carpets your window tops and creeps along the bottom of the screen from
-  both corners. It dries out unless the Gremlets water it, so they do: they water the grass, mow it, trim it when it
-  gets thick, plant tufts and climb down hanging strands to snip them. Daisies, mushrooms, berries and dandelions
+  both corners, tapering off at the ends, green all year. The Gremlets water it, mow it, trim it when it gets thick,
+  plant tufts and climb down hanging strands to snip them. Daisies, mushrooms, berries and dandelions
   come up in it; fireflies drift over it at night.
 
 ![The toadstool cottage and the garden shed, by day and by night](docs/images/homes.png)
 
 - **A home in the corner.** A toadstool cottage with a porch, a mailbox, a vegetable patch and a tiny honey skep for
   the bees, or a house hanging under the notch. It grows as the days add up.
-- **Seasons and weather.** Petals in spring, leaves in autumn, snow on the trees and roofs in winter (every tree keeps
-  its leaves under the snow). Type your city once (Home → Today → Weather) for real rain, snow and wind from Open-Meteo,
-  no account and no location permission.
+- **Always summer.** No seasons and no weather lookup: no location, no network.
 - **Little things happen on their own.** Window boxes on mossy shelves, staircases and minecart rails between windows,
   expeditions to a treasure chest on a high window, a sky ferry, kites, meteor showers and lantern festivals. Never
   during focus sessions or calls.
@@ -61,14 +48,11 @@ apps that count, the daily goal and the rest timer.
   a leaf per edit, a flower per finished task) and a Gremlet tends a garden beside it while Claude works. Setup is in
   `scripts/gremlet-claude-hook`. Without it, everything else still runs on your own work.
 
-  ![A project's bonsai growing session by session, through the seasons](docs/images/bonsai.png)
+  ![A project's bonsai growing session by session](docs/images/bonsai.png)
 
 ## Keeping track
 
-- **Journal** (Home → Grove & Garden → Open Journal): a page a day with what you worked on, the dream you finished, and a flower the
-  Gremlets pressed into it.
-- **Wrapped** (Home → Grove → Look… → Save This Month, Wrapped, or `gremlet wrapped`): the month as one poster, hours of your
-  own work, the days you showed up, your top craft, dreams built, and a calendar shaded by each day.
+- **Wrapped** (`gremlet wrapped`): the month as one poster, with a calendar shaded by each day.
 - **Focus** (menu → Focus for 25/50 min): they doze while you work and throw a dance party when the break starts.
 
 ## Safe to leave running
@@ -85,9 +69,7 @@ apps that count, the daily goal and the rest timer.
 Get **Gremlets-macOS-AppleSilicon.zip** from the [latest release](https://github.com/Braydon2622/gremlets/releases/latest)
 (macOS 13 or later, Apple silicon), unzip it and drag Gremlets to Applications.
 
-The app isn't notarized by Apple yet, so the first time macOS will refuse to open it. Right-click Gremlets → **Open**
-→ **Open**. On macOS 15 and later: try to open it once, then System Settings → Privacy & Security → **Open Anyway**.
-After that it opens normally. Gremlets lives in the menu bar (a little Gremlet peeking out of moss), not the Dock.
+It's signed and notarized by Apple, so it opens normally. Gremlets lives in the menu bar (a little Gremlet peeking out of moss), not the Dock.
 
 ## Run it from source
 
@@ -105,7 +87,7 @@ swift test                                          # engine tests, including a 
 web page can't trigger it). `gremlet help` lists everything; a few favourites:
 
 ```bash
-gremlet workshop            # today's minutes, the craft you're on, the dream
+gremlet status              # who is out and what they're doing
 gremlet say "Done!" 10      # a speech bubble
 gremlet focus 50            # start a focus session
 gremlet run npm test        # dance if it passes, fall over dizzy if it fails (exit code kept)
@@ -134,7 +116,6 @@ gremlet hide                # before presenting; gremlet show brings them back
 Sources/
   GremletsCore/       platform-agnostic engine (no AppKit), unit tested
     World.swift         simulation: physics, window riding, flight, stacking, input
-    Workshop.swift      crafts, app matching, the shared dream, rest breaks (counts only)
     Brain.swift         utility AI: scores candidate actions, picks one by weighted chance
     Overgrowth.swift    moss and grass, and the Gremlets' care of them
     Grove.swift, Merchant.swift, Adventures.swift   the grove, gems, the village, expeditions
@@ -142,20 +123,19 @@ Sources/
   Gremlets/           macOS front end
     App.swift           adaptive loop, menu bar, local control channel
     HomeWindow.swift    the Home window: every menu item, in sections
-    WorkshopFeature.swift  the activity meter and the Workshop window
     Overlay.swift       click-through panels, CALayer rendering, per-pixel hit testing
-    Journal.swift, Scrapbook.swift, Wrapped.swift   the Journal and the monthly poster
+    Wrapped.swift       the monthly poster
   spritegen/          part-based pixel-art generator for the built-in species
 ```
 
 Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md). How the features were chosen: [docs/plans/FEATURE-REVIEW.md](docs/plans/FEATURE-REVIEW.md).
 
-**Personal build only.** The Back Office and the launch quest list compile only without `PUBLIC_BUILD`, and so do the
+**Personal build only.** The Version Two Gremlets (they come with the vinyl figures) and the launch quest list compile only without `PUBLIC_BUILD`, and so do the
 test routes that trigger the ambient extras (kite, stairs, cart, chest, expedition, ferry). `scripts/bundle.sh
 --public` builds without them and refuses to finish if a private name is left in the app.
 
 **What was cut.** In December 2026 Gremlets was narrowed to one idea, a companion that grows with your own work
-([docs/plans/FEATURE-REVIEW.md](docs/plans/FEATURE-REVIEW.md)). The iPhone and Watch apps, widgets, the Windows helper,
+([docs/plans/FEATURE-REVIEW.md](docs/plans/FEATURE-REVIEW.md)). The iPhone and Watch apps, widgets, the Workshop, seasons and weather, the Journal, the Windows helper,
 the web habitat, NFT unlocks and the AI hand-off tools were taken out of this repository; they are still in its git
 history before that change.
 

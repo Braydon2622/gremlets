@@ -37,7 +37,7 @@ public struct MossPatch: Equatable, Sendable {
     public let id: Int
     public let windowID: Int
     /// Distance from the window's left edge.
-    public let offset: Double
+    public internal(set) var offset: Double
     /// 0...1: how big it has grown.
     public internal(set) var size: Double
     var lastTended: Double
@@ -59,12 +59,12 @@ public enum MossEvent: Equatable, Sendable {
     case trimmed(Vec2, by: Int)
     /// Watered a stretch of the moss on a window top.
     case watered(Vec2, by: Int)
-    /// Tended the project's bonsai (from up on one of its pads).
-    case treeTended(Vec2, by: Int)
+    /// Something going on at a project's tree (TreePlay.swift).
+    case tree(TreeChore, project: String, by: Int)
 }
 
 struct MossTask: Sendable {
-    enum Kind: Sendable { case climb(vine: String, to: Double), buildPad(vine: String, height: Double), plant(window: Int, offset: Double), tend(patch: Int), trim(window: Int, offset: Double), water(window: Int, offset: Double), prune(vine: String), slide(vine: String), hold(vine: String), mow(window: Int, to: Double), tendTree(pad: Int)
+    enum Kind: Sendable { case climb(vine: String, to: Double), buildPad(vine: String, height: Double), plant(window: Int, offset: Double), tend(patch: Int), trim(window: Int, offset: Double), water(window: Int, offset: Double), prune(vine: String), slide(vine: String), hold(vine: String), mow(window: Int, to: Double), tree(TreeChore)
         /// Water a sprout in the moss, or pick / eat / blow it once it's ready (Sprouts.swift).
         case sprout(Int)
         /// Taking a picked daisy or mushroom to a friend (-1: nobody about, just admiring it).
@@ -218,21 +218,23 @@ extension World {
             .min(by: { abs(patchX($0) - c.pos.x) < abs(patchX($1) - c.pos.x) }), s.supports(x: patchX(p)) {
             add("tendMoss", 0.8) { self.startMossTask(c, .tend(patch: p.id), walkTo: self.patchX(p)) }
         }
+        // (Never the same chore on the same stretch as someone else.)
+        let mown = choreTaken(c) { if case .mow(let w, _) = $0 { return w == s.ownerID }; return false }
+        let trimmed = choreTaken(c) { if case .trim(let w, _) = $0 { return w == s.ownerID }; return false }
+        func taken(_ x: Double) -> Bool {
+            choreTaken(c) { k in
+                switch k {
+                case .water(let w, let o), .plant(let w, let o): return w == s.ownerID && abs((self.bed(w)?.minX ?? 0) + o - x) < 90
+                default: return false
+                }
+            }
+        }
         // Mow the moss along this window top, end to end.
-        if mossMinutes >= 30, !mossThirsty, s.kind == .windowTop, s.width >= 140, let w = windows[s.ownerID] {
+        if !mown, mossMinutes >= 30, !mossThirsty, s.kind == .windowTop, s.width >= 140, let w = windows[s.ownerID] {
             let to = c.pos.x - s.minX < s.maxX - c.pos.x ? s.maxX - 14 : s.minX + 14
             add("mowMoss", 0.5 + (mossMinutes > 150 ? 0.6 : 0)) { self.startMossTask(c, .mow(window: s.ownerID, to: to - w.minX), walkTo: c.pos.x) }
         }
-        // Up into the project's bonsai to tend it: water its pads, nip off a stray shoot.
-        if let pad = surfaces.filter({ World.isBonsaiOwner($0.ownerID) && $0.y > s.y + 18 && $0.y - s.y < maxJumpHeight * c.species.jumpPower * 0.9
-                                        && abs(($0.minX + $0.maxX) / 2 - c.pos.x) < 260 }).randomElement(using: &rng) {
-            add("tendTree", 0.9) {
-                self.endSocial(c)
-                c.mossTask = MossTask(kind: .tendTree(pad: pad.ownerID), started: self.clock)
-                c.carrying = "can"
-                self.launch(c, velocity: self.ballistic(from: c.pos, toX: (pad.minX + pad.maxX) / 2, y: pad.y, apexExtra: 30))
-            }
-        }
+        treeChoices(for: c, on: s, add: add)   // the project's tree (TreePlay.swift)
         // A bare window somewhere else: set off to plant moss there (stairs, bridges and all, if that's what it takes).
         if mossMinutes >= 10, !mossThirsty, !compact, clock >= nextExpeditionAt - 60, c.expedition == nil {
             let bare = builtSurfaces.filter { t in t.kind == .windowTop && t.ownerID >= 0 && t.ownerID != s.ownerID && t.width >= 100
@@ -263,10 +265,16 @@ extension World {
         // Water the moss on this window top (they notice when it's getting dry, and go to it far more often).
         if mossMinutes >= 10 || mossCare < 0.6 || c.hasRainwater, s.kind == .windowTop, let w = windows[s.ownerID] {
             let x = (c.pos.x + c.facing * rng.range(20, 90)).clamped(s.minX + 16, s.maxX - 16)
-            add("waterMoss", 0.4 + (1 - mossCare) * (mossThirsty ? 9 : 4) + (c.hasRainwater ? 12 : 0)) { self.startMossTask(c, .water(window: s.ownerID, offset: x - w.minX), walkTo: x) }
+            add("waterMoss", taken(x) ? 0 : 0.4 + (1 - mossCare) * (mossThirsty ? 9 : 4) + (c.hasRainwater ? 12 : 0)) { self.startMossTask(c, .water(window: s.ownerID, offset: x - w.minX), walkTo: x) }
+        }
+        // A close friend's busy in the moss up here: water the stretch beside it.
+        if !friendships.isEmpty, mossMinutes >= 10, s.kind == .windowTop, let w = windows[s.ownerID],
+           let f = creatures.first(where: { $0 !== c && $0.mossTask != nil && $0.groundOwner == s.ownerID && friendship(c, $0) >= World.friendClose }) {
+            let x = f.pos.x + (c.pos.x < f.pos.x ? -100 : 100)
+            if s.supports(x: x), !taken(x) { add("waterMoss", 0.8) { self.startMossTask(c, .water(window: s.ownerID, offset: x - w.minX), walkTo: x) } }
         }
         // Keep it tidy: once the moss is thick, trim the carpet back near an end of this window top.
-        if mossMinutes > 170, s.kind == .windowTop, let w = windows[s.ownerID] {
+        if !trimmed, mossMinutes > 170, s.kind == .windowTop, let w = windows[s.ownerID] {
             let x = (c.pos.x < s.minX + s.width / 2 ? s.minX + 26 : s.maxX - 26).clamped(s.minX + 10, s.maxX - 10)
             add("trimMoss", 0.35 + (mossMinutes - 170) / 120) { self.startMossTask(c, .trim(window: s.ownerID, offset: x - w.minX), walkTo: x) }
         }
@@ -278,37 +286,37 @@ extension World {
                 let lo = max(sp.lo + 12, s.minX + 12), hi = min(sp.hi - 12, s.maxX - 12)
                 if hi > lo {
                     let x = c.pos.x.clamped(lo, hi)
-                    if mossCare < 0.8 || c.hasRainwater {
+                    if mossCare < 0.95 || c.hasRainwater, !taken(x) {
                         add("waterGrass", 0.5 + (1 - mossCare) * (mossThirsty ? 10 : 4) + (c.hasRainwater ? 12 : 0)) {
                             self.startMossTask(c, .water(window: s.ownerID, offset: x - b.minX), walkTo: x)
                         }
                     }
-                    if mossMinutes >= 30, !mossThirsty, hi - lo > 80 {
+                    if !mown, mossMinutes >= 8, !mossThirsty, hi - lo > 80 {
                         let to = abs(c.pos.x - lo) > abs(c.pos.x - hi) ? lo : hi
                         add("mowGrass", 0.45 + (mossMinutes > 150 ? 0.6 : 0)) { self.startMossTask(c, .mow(window: s.ownerID, to: to - b.minX), walkTo: c.pos.x) }
                     }
-                    if mossMinutes > 170 {
+                    if !trimmed, mossMinutes > 170 {
                         add("trimGrass", 0.3 + (mossMinutes - 170) / 120) { self.startMossTask(c, .trim(window: s.ownerID, offset: x - b.minX), walkTo: x) }
                     }
                 }
             }
         }
         // Plant moss along the bottom of the screen, in the mossy corners (the middle stays clear).
-        if s.kind == .floor, mossMinutes >= 15, !mossThirsty, let b = bed(s.ownerID), mossPatches.filter({ $0.windowID == s.ownerID }).count < 6 {
+        if s.kind == .floor, mossMinutes >= 4, !mossThirsty, let b = bed(s.ownerID), mossPatches.filter({ $0.windowID == s.ownerID }).count < 6 {
             let spans = floorMoss(-s.ownerID - 1)
             let spots = spans.flatMap { sp in stride(from: sp.lo + 40, through: sp.hi + 60, by: 30).map { $0 } }.filter { x in
-                s.supports(x: x) && !mossPatches.contains { $0.windowID == s.ownerID && abs(patchX($0) - x) < 90 }
+                s.supports(x: x) && !atTree(Vec2(x, s.y), room: World.patchRoom) && !mossPatches.contains { $0.windowID == s.ownerID && abs(patchX($0) - x) < 90 }
             }
-            if let x = spots.min(by: { abs($0 - c.pos.x) < abs($1 - c.pos.x) }), abs(x - c.pos.x) < 500 {
+            if let x = spots.min(by: { abs($0 - c.pos.x) < abs($1 - c.pos.x) }), abs(x - c.pos.x) < 500, !taken(x) {
                 add("plantMoss", 0.6) { self.startMossTask(c, .plant(window: s.ownerID, offset: x - b.minX), walkTo: x) }
             }
         }
         // Plant a new tuft on this window top.
         if s.kind == .windowTop, let w = windows[s.ownerID], mossPatches.filter({ $0.windowID == s.ownerID }).count < 4 {
             let spots = stride(from: s.minX + 40, through: s.maxX - 40, by: 30).filter { x in
-                !mossPatches.contains { $0.windowID == s.ownerID && abs(patchX($0) - x) < 90 }
+                !atTree(Vec2(x, s.y), room: World.patchRoom) && !mossPatches.contains { $0.windowID == s.ownerID && abs(patchX($0) - x) < 90 }
             }
-            if let x = spots.min(by: { abs($0 - c.pos.x) < abs($1 - c.pos.x) }) {
+            if let x = spots.min(by: { abs($0 - c.pos.x) < abs($1 - c.pos.x) }), !taken(x) {
                 add("plantMoss", 0.45) { self.startMossTask(c, .plant(window: s.ownerID, offset: x - w.minX), walkTo: x) }
             }
         }
@@ -366,6 +374,29 @@ extension World {
         return [(scr.minX, scr.minX + reach), (scr.maxX - reach, scr.maxX)]
     }
 
+    /// Where to stand to work on something at x: an arm's length off on the side it comes from, so the can, trowel or
+    /// shears are over it (the other side, or right at it, where there's no room).
+    func workSpot(_ c: Creature, _ x: Double, on s: Surface) -> Double {
+        let (lo, hi) = horizontalLimits(for: c, atY: s.y + 1)
+        let side: Double = c.pos.x <= x ? -1 : 1
+        return [x + side * c.reach, x - side * c.reach].first { s.supports(x: $0) && $0 >= lo && $0 <= hi } ?? x
+    }
+
+    /// Someone else is already on this chore there (two never mow, water or trim the same bit of moss).
+    func choreTaken(_ c: Creature, _ same: (MossTask.Kind) -> Bool) -> Bool {
+        creatures.contains { o in o !== c && o.mossTask.map { same($0.kind) } == true }
+    }
+
+    /// Friends close by who aren't busy stop and give it a clap.
+    func friendsClap(for c: Creature, within range: Double = 420) {
+        for o in creatures where o !== c && o.isGrounded && isFree(o) && [.idle, .walk].contains(o.activity)
+            && abs(o.pos.x - c.pos.x) < range && abs(o.pos.y - c.pos.y) < 260 {
+            o.facing = c.pos.x > o.pos.x ? 1 : -1
+            o.idleVariant = "clap"
+            o.set(.idle, duration: rng.range(1.4, 2.2))
+        }
+    }
+
     func startMossTask(_ c: Creature, _ kind: MossTask.Kind, walkTo x: Double) {
         endSocial(c)
         c.mossTask = MossTask(kind: kind, started: clock)
@@ -377,7 +408,7 @@ extension World {
         c.targetX = x; c.facing = x > c.pos.x ? 1 : -1
         c.set(.walk, duration: 30)
         // While Claude works they're busy gardeners: the next moss job comes round quickly.
-        nextMossTaskAt = clock + (busyDay ? rng.range(2, 4) : rng.range(4, 10))
+        nextMossTaskAt = clock + (busyDay || pace == .busy || (claudeResting && !isNight) ? rng.range(2, 4) : rng.range(3, 7))   // always tending (Dec 15)
     }
 
     /// `gremlet moss climb|pad|plant`: someone does it now, if anyone can.
@@ -438,12 +469,15 @@ extension World {
         case .supper(let seat):
             supperDecide(c, &t, seat: seat, on: s)
         case .plant(let wid, let offset):
-            guard let b = bed(wid), s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
+            // (A tree may have come up there while it was on its way.)
+            guard let b = bed(wid), s.ownerID == wid, !atTree(Vec2(b.minX + offset, b.y), room: World.patchRoom) else { c.mossTask = nil; c.carrying = nil; c.set(.idle, duration: 0.3); return }
             let x = b.minX + offset
             if !t.acting {
-                if abs(c.pos.x - x) > 6 { c.targetX = x; c.set(.walk, duration: 20); return }
+                let stand = workSpot(c, x, on: s)
+                if abs(c.pos.x - stand) > 6 { c.targetX = stand; c.set(.walk, duration: 20); return }
                 t.acting = true; c.mossTask = t; c.carrying = nil
-                c.workPose = "crouch"; c.set(.work, duration: 2.4)
+                if stand != x { c.facing = x > c.pos.x ? 1 : -1 }
+                c.workPose = "dig"; c.set(.work, duration: 2.4)
                 return
             }
             nextPatchID += 1
@@ -455,15 +489,18 @@ extension World {
             guard let i = mossPatches.firstIndex(where: { $0.id == pid }) else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
             let x = patchX(mossPatches[i])
             if !t.acting {
-                if abs(c.pos.x - x) > 8 { c.targetX = x; c.set(.walk, duration: 20); return }
+                let stand = workSpot(c, x, on: s)
+                if abs(c.pos.x - stand) > 8 { c.targetX = stand; c.set(.walk, duration: 20); return }
                 t.acting = true; c.mossTask = t
-                c.workPose = "crouch"; c.set(.work, duration: 2.2)
+                if stand != x { c.facing = x > c.pos.x ? 1 : -1 }
+                c.workPose = "water"; c.set(.work, duration: 2.2)
                 mossEvents.append(.tended(pid, by: c.id))
                 return
             }
             mossPatches[i].size = min(1, mossPatches[i].size + 0.2)
             mossPatches[i].lastTended = clock
             mossCare = min(1, mossCare + 0.1)
+            tendedTogether(c)
             c.mossTask = nil
             c.set(.idle, duration: 0.6)
         case .prune(let key), .slide(let key):
@@ -485,7 +522,7 @@ extension World {
             c.climb = VineClimb(vine: v.key, target: pruning ? v.top - v.length * 0.5 : v.bottom, hangUntil: nil, weaving: nil, padHeight: nil, pruning: pruning, sliding: !pruning)
             c.groundOwner = nil
             c.vel = .zero
-            c.pos = Vec2(v.x, v.top - 4)
+            c.pos.y = v.top - 4
             c.facing = inward(v)
             c.set(.float, duration: 60)
             mossEvents.append(pruning ? .climbing(by: c.id) : .sliding(by: c.id))
@@ -495,7 +532,7 @@ extension World {
             if !t.acting {
                 if abs(c.pos.x - spot) > 8, s.supports(x: spot) { c.targetX = spot; c.set(.walk, duration: 15); return }
                 t.acting = true; c.mossTask = t
-                c.facing = inward(v); c.workPose = "crouch"; c.set(.work, duration: 5)
+                c.facing = inward(v); c.workPose = "look"; c.set(.work, duration: 5)
                 return
             }
             c.mossTask = nil
@@ -516,30 +553,23 @@ extension World {
             mossEvents.append(.trimmed(Vec2(c.pos.x, s.y), by: c.id))
             c.mossTask = nil
             c.set(.react, duration: c.animationLength(for: .react))
-        case .tendTree(let pad):
-            guard c.groundOwner == pad else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
-            if !t.acting {
-                t.acting = true; c.mossTask = t
-                c.workPose = "crouch"; c.set(.work, duration: 2.6)
-                mossEvents.append(.treeTended(c.pos, by: c.id))
-                return
-            }
-            c.mossTask = nil
-            c.carrying = nil
-            c.idleVariant = "look"
-            c.set(.idle, duration: 2)
+        case .tree(let k):
+            treeDecide(c, &t, k, on: s)
         case .water(let wid, let offset):
             guard let w = bed(wid), s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
             let x = w.minX + offset
             if !t.acting {
-                if abs(c.pos.x - x) > 6 { c.targetX = x; c.set(.walk, duration: 20); return }
+                let stand = workSpot(c, x, on: s)
+                if abs(c.pos.x - stand) > 6 { c.targetX = stand; c.set(.walk, duration: 20); return }
                 t.acting = true; c.mossTask = t
-                c.workPose = "crouch"; c.set(.work, duration: 2.2)
+                if stand != x { c.facing = x > c.pos.x ? 1 : -1 }
+                c.workPose = "water"; c.set(.work, duration: 2.2)
                 mossEvents.append(.watered(Vec2(x, s.y), by: c.id))
                 return
             }
             // Rainwater from the barrel does it twice the good.
             mossCare = min(1, mossCare + (c.hasRainwater ? 0.5 : 0.25))
+            tendedTogether(c)
             if c.hasRainwater { c.hasRainwater = false; mossEvents.append(.watered(Vec2(x + 20, s.y), by: c.id)) }
             c.mossTask = nil
             c.set(.idle, duration: 0.5)
@@ -547,13 +577,16 @@ extension World {
             guard let w = bed(wid), s.ownerID == wid else { c.mossTask = nil; c.set(.idle, duration: 0.3); return }
             let x = w.minX + offset
             if !t.acting {
-                if abs(c.pos.x - x) > 6 { c.targetX = x; c.set(.walk, duration: 20); return }
+                let stand = workSpot(c, x, on: s)
+                if abs(c.pos.x - stand) > 6 { c.targetX = stand; c.set(.walk, duration: 20); return }
                 t.acting = true; c.mossTask = t
-                c.workPose = "crouch"; c.set(.work, duration: 2.6)
+                if stand != x { c.facing = x > c.pos.x ? 1 : -1 }
+                c.workPose = "snip"; c.set(.work, duration: 2.6)
                 return
             }
             mossMinutes = max(0, mossMinutes - 8)
             mossCare = min(1, mossCare + 0.06)
+            tendedTogether(c)
             mossEvents.append(.trimmed(Vec2(x, s.y), by: c.id))
             c.mossTask = nil
             c.set(.idle, duration: 0.6)
@@ -579,7 +612,6 @@ extension World {
         c.climb = VineClimb(vine: v.key, target: min(to, v.top), hangUntil: nil, weaving: nil, padHeight: pad)
         c.groundOwner = nil
         c.vel = .zero
-        c.pos.x = v.x
         c.facing = inward(v)
         c.set(.float, duration: 60)
         mossEvents.append(.climbing(by: c.id))
@@ -589,7 +621,7 @@ extension World {
         guard var cl = c.climb, let v = mossVines.first(where: { $0.key == cl.vine }) else {
             c.climb = nil; c.set(.airborne); return
         }
-        c.pos.x = v.x
+        c.pos.x += (v.x - c.pos.x) * min(1, c.animTime / 0.3)   // over to the vine, not a jump
         c.vel = .zero
         // Weaving a pad: hold on, then step out onto it.
         if let until = cl.weaving {

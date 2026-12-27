@@ -4,6 +4,7 @@
   "family" : "animal",
   "flies" : false,
   "floats" : false,
+  "hands" : 18.399999999999999,
   "jumpPower" : 1,
   "name" : "Pomble",
   "scale" : 3,

@@ -3,7 +3,7 @@
 /// (faster during a focus session, barely at all while you're away) and are harvested once they've all bloomed.
 ///
 /// There's more to find than tulips: five rarity tiers, seasonal and night-only plants, legendary giants that fill the
-/// whole box, golden plants, rain showers, helpful ladybugs, wishes on shooting stars and a mystery seed or two.
+/// whole box, golden plants, morning dew, helpful ladybugs, wishes on shooting stars and a mystery seed or two.
 public enum PlantKind: String, CaseIterable, Codable, Sendable {
     // Common
     case tulip, daisy, carrot, lavender
@@ -96,8 +96,8 @@ public struct Plant: Equatable, Sendable {
 /// What just happened in a window box, for the platform layer's little effects.
 public enum GardenAction: Equatable, Sendable {
     case plant(Int), water(Int), shoo(Int), weed(Int), bloom(Int), harvest
-    /// A passing rain cloud watered everything.
-    case rain
+    /// Dew settled and watered everything.
+    case dew
     /// The flytrap (first index) snapped up the aphid on its neighbour (second).
     case snap(Int, Int)
     /// A ladybug flew in and ate the aphid.
@@ -180,20 +180,20 @@ extension World {
             }
             g.plants[i] = p
         }
-        // Now and then a little rain cloud drifts over a box while you're working.
+        // Now and then dew settles on a box while you're working.
         if userActive && rng.chance(dt / 700) && !g.planted.isEmpty && !g.allBloomed {
-            rainOn(j)
+            dewOn(j)
         }
     }
 
-    /// A passing shower: everything watered, everything a little further along.
-    func rainOn(_ j: Job) {
+    /// A touch of dew: everything watered, everything a little further along.
+    func dewOn(_ j: Job) {
         let g = j.garden
         for i in g.activeSlots where g.plants[i] != nil {
             g.plants[i]?.water = 1
             if (g.plants[i]?.growth ?? 1) < 0.95 { g.plants[i]?.growth += 0.03 }
         }
-        g.lastAction = .rain
+        g.lastAction = .dew
         j.beats += 1
     }
 

@@ -22,7 +22,7 @@ final class DayLog {
     private(set) var days: [String: Day] = [:]
 
     init() {
-        if let d = UserDefaults.standard.data(forKey: key), let v = try? JSONDecoder().decode([String: Day].self, from: d) { days = v }
+        if let v = UserDefaults.standard.savedMap(Day.self, key) { days = v }
     }
 
     func add(_ change: (inout Day) -> Void, on date: Date = Date()) {

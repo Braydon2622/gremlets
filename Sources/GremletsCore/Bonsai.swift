@@ -70,10 +70,11 @@ public struct Bonsai: Codable, Equatable, Sendable {
         let c = try d.container(keyedBy: CodingKeys.self)
         project = try c.decode(String.self, forKey: .project)
         seed = try c.decode(UInt64.self, forKey: .seed)
-        species = try c.decode(BonsaiSpecies.self, forKey: .species)
-        form = try c.decode(BonsaiForm.self, forKey: .form)
+        // A kind this version doesn't know: the one the project's name grows, so the tree itself is never lost.
+        species = try c.salvage(BonsaiSpecies.self, .species, or: Bonsai.species(seed))
+        form = try c.salvage(BonsaiForm.self, .form, or: Bonsai.form(seed))
         pot = try c.decode(Int.self, forKey: .pot)
-        branches = try c.decodeIfPresent([BonsaiBranch].self, forKey: .branches) ?? []
+        branches = try c.decodeIfPresent(SavedList<BonsaiBranch>.self, forKey: .branches)?.items ?? []
         sessions = try c.decodeIfPresent(Int.self, forKey: .sessions) ?? 0
         minutes = try c.decodeIfPresent(Double.self, forKey: .minutes) ?? 0
         firstSeen = try c.decodeIfPresent(Double.self, forKey: .firstSeen) ?? 0
@@ -88,12 +89,15 @@ public struct Bonsai: Codable, Equatable, Sendable {
     public init(project: String, now: Double) {
         self.project = project
         seed = Bonsai.hash(project)
-        species = BonsaiSpecies.allCases[Int(seed % UInt64(BonsaiSpecies.allCases.count))]
-        form = BonsaiForm.allCases[Int((seed >> 8) % UInt64(BonsaiForm.allCases.count))]
+        species = Bonsai.species(seed)
+        form = Bonsai.form(seed)
         pot = Int((seed >> 16) % 4)
         firstSeen = now
         lastSeen = now
     }
+
+    static func species(_ seed: UInt64) -> BonsaiSpecies { BonsaiSpecies.allCases[Int(seed % UInt64(BonsaiSpecies.allCases.count))] }
+    static func form(_ seed: UInt64) -> BonsaiForm { BonsaiForm.allCases[Int((seed >> 8) % UInt64(BonsaiForm.allCases.count))] }
 
     /// FNV-1a, so the same project name always grows the same tree.
     static func hash(_ s: String) -> UInt64 {
@@ -154,6 +158,10 @@ public struct Bonsai: Codable, Equatable, Sendable {
 public struct BonsaiBook: Codable, Sendable {
     public var trees: [Bonsai] = []
     public init() {}
+    enum CodingKeys: String, CodingKey { case trees }
+    public init(from d: Decoder) throws {
+        trees = try d.container(keyedBy: CodingKeys.self).decode(SavedList<Bonsai>.self, forKey: .trees).items
+    }
     public func encoded() -> Data? { try? JSONEncoder().encode(self) }
     public static func decode(_ d: Data) -> BonsaiBook? { try? JSONDecoder().decode(BonsaiBook.self, from: d) }
     public subscript(project: String) -> Bonsai? { trees.first { $0.project == project } }
@@ -189,82 +197,106 @@ public struct BonsaiLayout: Sendable {
 }
 
 public enum BonsaiGeometry {
-    /// A simple, readable bonsai in the classic "cloud pad" look: a thick trunk that tapers and curves, roots flaring
-    /// at its foot, and a few flat-bottomed pads of foliage arranged in a lopsided triangle (an apex on top, the
-    /// longest branch low on one side, the next higher on the other). A seedling is a stem with one pad; a mature
-    /// tree has five. It grows bigger and fuller with the work, never busier.
+    /// How a species carries itself: its tiers of foliage and the way its trunk grows.
+    struct Habit {
+        /// Tiers: height up the trunk, side (+1 = the first branch's), reach, size, and the stature it appears at.
+        var tiers: [(t: Double, side: Double, reach: Double, size: Double, from: Double)]
+        /// Height of a pad against its width (flat shelves to round puffs), and the crown's size.
+        var round: Double, crown: Double
+        /// How steeply limbs climb, how far the trunk curves and leans.
+        var rise: Double, curve: Double, lean: Double
+    }
+
+    static func habit(_ sp: BonsaiSpecies) -> Habit {
+        switch sp {
+        case .pine:      // flat shelves stacked into a cone
+            return Habit(tiers: [(0.36, 1, 0.98, 1.0, 0.1), (0.52, -1, 0.86, 0.88, 0.1), (0.68, 1, 0.6, 0.72, 0.3), (0.8, -1, 0.42, 0.56, 0.5), (0.3, -1, 0.62, 0.6, 0.68)],
+                         round: 0.42, crown: 0.78, rise: 0.3, curve: 0.7, lean: 0.05)
+        case .maple:     // a full round head
+            return Habit(tiers: [(0.5, 1, 0.66, 1.0, 0.1), (0.54, -1, 0.68, 0.98, 0.1), (0.76, 1, 0.42, 0.9, 0.3), (0.78, -1, 0.44, 0.86, 0.45)],
+                         round: 0.62, crown: 1.12, rise: 1.0, curve: 0.45, lean: 0.03)
+        case .cherry:    // a wide, low umbrella of blossom
+            return Habit(tiers: [(0.52, 1, 1.0, 0.95, 0.1), (0.56, -1, 1.0, 0.95, 0.1), (0.72, 1, 0.52, 1.0, 0.3), (0.74, -1, 0.5, 0.98, 0.45)],
+                         round: 0.5, crown: 1.05, rise: 1.3, curve: 0.8, lean: 0.06)
+        case .juniper:   // swept over by the wind
+            return Habit(tiers: [(0.42, 1, 0.92, 0.82, 0.1), (0.66, 1, 0.82, 0.86, 0.1), (0.56, -1, 0.42, 0.58, 0.3), (0.84, 1, 0.52, 0.66, 0.5)],
+                         round: 0.46, crown: 0.86, rise: 0.35, curve: 0.5, lean: 0.42)
+        case .wisteria:  // a dome that trails its flowers
+            return Habit(tiers: [(0.6, 1, 0.86, 0.9, 0.1), (0.62, -1, 0.86, 0.9, 0.1), (0.8, 1, 0.42, 0.85, 0.3), (0.82, -1, 0.42, 0.85, 0.45)],
+                         round: 0.44, crown: 1.0, rise: 1.0, curve: 1.1, lean: 0.05)
+        case .olive:     // two old trunks, airy puffs
+            return Habit(tiers: [(0.16, 1, 0.72, 0.92, 0.1), (0.6, -1, 0.72, 0.84, 0.1), (0.74, 1, 0.36, 0.66, 0.35), (0.4, -1, 0.72, 0.56, 0.62)],
+                         round: 0.62, crown: 0.92, rise: 1.0, curve: 0.8, lean: 0.1)
+        }
+    }
+
+    /// Each species has its own silhouette (see `habit`), on a trunk that tapers and curves up from flaring roots. A
+    /// seedling is a stem with one pad; a mature tree has a full head. It grows bigger with the work, never busier.
     public static func layout(_ b: Bonsai) -> BonsaiLayout {
         var rng = SplitMix64(seed: b.seed &+ 1)
-        let s = b.stature
-        let H = 42 + 92 * s
-        let lean: Double = (b.seed >> 24) % 2 == 0 ? 1 : -1
-        let phase = rng.range(0, 6.28)
+        let s = b.stature, hab = habit(b.species)
+        let H = 42 + 88 * s
+        let first: Double = b.branches.first?.side ?? 1
+        let phase = rng.range(-0.35, 0.35)
+        // The style bends the species' own habit a little.
+        let curve = hab.curve * (b.form == .upright ? 0.35 : b.form == .informal ? 1.15 : 0.7)
+        let lean = hab.lean + (b.form == .windswept || b.form == .cascade ? 0.12 : 0)
 
-        // Trunk: upright, the classic gentle S of an informal upright, or slanting (a cascade would hang over the
-        // window's edge, so those grow slanting too).
         var trunk: [Vec2] = [.zero]
-        let n = 8
+        let n = 14
         for k in 1...n {
             let t = Double(k) / Double(n)
-            let p: Vec2
-            switch b.form {
-            case .upright: p = Vec2(lean * 0.04 * H * t, t * H)
-            case .informal: p = Vec2(sin(t * .pi * 1.5 + phase) * (6 + 12 * s) * (1 - 0.4 * t), t * H)
-            case .windswept, .cascade: p = Vec2(lean * (0.32 * H * t - 0.1 * H * t * t), t * H * 0.95)
-            }
-            trunk.append(p)
+            let bend = sin(t * .pi * 1.7 + phase) * (5 + 9 * s) * curve * min(1, t * 4)
+            trunk.append(Vec2(first * (lean * H * t * (1.25 - 0.25 * t) - bend), t * H * 0.9))
         }
         func along(_ t: Double) -> Vec2 {
             let f = t * Double(n)
             let i = min(n - 1, Int(f)), u = f - Double(i)
             return trunk[i] + (trunk[i + 1] - trunk[i]) * u
         }
-        let baseThickness = 7 + 15 * s
+        let baseThickness = 7 + 14 * s
 
         // Roots flaring at the foot (nebari), from the start.
         var roots: [[Vec2]] = []
         let rootCount = s < 0.08 ? 0 : 2 + Int(s * 2.5)
         for r in 0..<rootCount {
             let dir: Double = r % 2 == 0 ? 1 : -1
-            let len = (7 + 12 * s) * rng.range(0.75, 1.2)
-            roots.append([Vec2(dir * baseThickness * 0.25, 2), Vec2(dir * len * 0.6, 0.6), Vec2(dir * len, -1)])
+            let len = (9 + 13 * s) * rng.range(0.75, 1.2)
+            roots.append([Vec2(dir * baseThickness * 0.3, 4), Vec2(dir * len * 0.65, 1.4), Vec2(dir * len, -1)])
         }
 
-        // The pads: tier height up the trunk, side (+1 = the first branch's side), reach and size.
-        let first: Double = b.branches.first?.side ?? lean
-        var tiers: [(t: Double, side: Double, reach: Double, size: Double)] = []
-        if s >= 0.12 { tiers.append((0.42, first, 1.0, 1.0)) }
-        if s >= 0.12 { tiers.append((0.62, -first, 0.78, 0.85)) }
-        if s >= 0.4 { tiers.append((0.78, first, 0.5, 0.68)) }
-        if s >= 0.68 { tiers.append((0.3, -first, 0.62, 0.72)) }
-        let W0 = 26 + 64 * s
+        let tiers = hab.tiers.filter { s >= $0.from }
+        let W0 = 24 + 56 * s
         // Flowers and fruit from every branch, spread over the pads.
         let totalBlooms = min(4 * (tiers.count + 1), b.branches.reduce(0) { $0 + $1.blooms })
         let totalFruit = min(2 * (tiers.count + 1), b.branches.reduce(0) { $0 + $1.fruit })
         var limbs: [(points: [Vec2], thickness: Double)] = []
         var pads: [BonsaiLayout.Pad] = []
         func spots(_ c: Vec2, _ rx: Double, _ count: Int, _ r: inout SplitMix64, fruit: Bool) -> [Vec2] {
-            (0..<count).map { _ in fruit ? c + Vec2(r.range(-0.6, 0.6) * rx, -rx * 0.42 - 3 - r.range(0, 3)) : c + Vec2(r.range(-0.75, 0.75) * rx, r.range(0, 0.8) * rx * 0.42) }
+            (0..<count).map { _ in fruit ? c + Vec2(r.range(-0.6, 0.6) * rx, -rx * hab.round * 0.8 - r.range(0, 3)) : c + Vec2(r.range(-0.7, 0.7) * rx, r.range(-0.3, 0.6) * rx * hab.round) }
         }
         let pieces = tiers.count + 1
         for (i, tier) in tiers.enumerated() {
             var brng = SplitMix64(seed: b.seed ^ (UInt64(i + 1) &* 0x9E3779B97F4A7C15))
-            let root = along(tier.t)
-            let L = W0 * tier.reach * (1 - 0.35 * tier.t)
-            let elbow = root + Vec2(tier.side * L * 0.5, 3 + 3 * s)
-            let end = root + Vec2(tier.side * L, 6 + 6 * s - 4 * tier.t)
-            limbs.append((points: [root, elbow, end], thickness: baseThickness * (0.48 - 0.25 * tier.t)))
-            let rx = (16 + 30 * s) * tier.size
-            let c = end + Vec2(tier.side * rx * 0.15, rx * 0.22)
-            pads.append(.init(center: c, rx: rx, ry: rx * 0.46, branch: min(i, max(0, b.branches.count - 1)),
+            let root = along(tier.t), side = tier.side * first
+            let L = W0 * tier.reach
+            // The olive's second trunk climbs from low down; every other limb arches out to its pad.
+            let second = b.species == .olive && i == 0
+            let up = second ? H * 0.42 : (6 + 14 * s) * hab.rise
+            let elbow = root + Vec2(side * L * 0.5, up * (second ? 0.42 : 0.6))
+            let end = root + Vec2(side * L, up)
+            limbs.append((points: [root, elbow, end], thickness: baseThickness * (second ? 0.62 : 0.46 - 0.24 * tier.t)))
+            let rx = (15 + 27 * s) * tier.size
+            let c = end + Vec2(side * rx * 0.08, rx * hab.round * 0.4)
+            pads.append(.init(center: c, rx: rx, ry: rx * hab.round, branch: min(i, max(0, b.branches.count - 1)),
                               blooms: spots(c, rx, (totalBlooms + pieces - 1 - i) / pieces, &brng, fruit: false),
                               fruit: spots(c, rx, (totalFruit + pieces - 1 - i) / pieces, &brng, fruit: true)))
         }
-        // The apex, a rounded dome on top of the trunk.
+        // The crown on top of the trunk.
         var arng = SplitMix64(seed: b.seed &+ 99)
-        let top = trunk[n] + Vec2(0, 4)
-        let arx = 15 + 24 * s
-        pads.append(.init(center: top, rx: arx, ry: arx * 0.55, branch: -1,
+        let arx = (15 + 25 * s) * hab.crown
+        let top = trunk[n] + Vec2(0, arx * hab.round * 0.35)
+        pads.append(.init(center: top, rx: arx, ry: arx * max(0.5, hab.round), branch: -1,
                           blooms: spots(top, arx, totalBlooms / pieces, &arng, fruit: false),
                           fruit: spots(top, arx, totalFruit / pieces, &arng, fruit: true)))
 
@@ -275,7 +307,7 @@ public enum BonsaiGeometry {
         for r in roots { for p in r { minX = min(minX, p.x - 2); maxX = max(maxX, p.x + 2) } }
         for p in pads {
             minX = min(minX, p.center.x - p.rx - 3); maxX = max(maxX, p.center.x + p.rx + 3)
-            minY = min(minY, p.center.y - p.ry - 10); maxY = max(maxY, p.center.y + p.ry + 5)
+            minY = min(minY, p.center.y - p.ry - 12); maxY = max(maxY, p.center.y + p.ry + 5)
         }
         return BonsaiLayout(trunk: trunk, limbs: limbs, roots: roots, pads: pads, potWidth: potW, potHeight: potH,
                             thickness: baseThickness,
@@ -320,7 +352,6 @@ extension World {
     static let bonsaiOwnerBase = -495_000
     static let nurseryOwnerBase = -497_000
     static let ledgeOwnerBase = -490_000
-    static func isBonsaiOwner(_ o: Int?) -> Bool { guard let o else { return false }; return o <= bonsaiOwnerBase && o > nurseryOwnerBase }
     static func isNurseryOwner(_ o: Int?) -> Bool { guard let o else { return false }; return o <= nurseryOwnerBase && o > nurseryOwnerBase - 100 }
     static func isLedgeOwner(_ o: Int?) -> Bool { guard let o else { return false }; return o <= ledgeOwnerBase && o > bonsaiOwnerBase }
 
@@ -460,7 +491,10 @@ extension World {
                     // The corner nearest the screen edge keeps the tree out of the way of the window's title.
                     let leftRoom = w.minX - scr.minX, rightRoom = scr.maxX - w.maxX
                     let x = leftRoom < rightRoom ? seg.minX + layout.potWidth * scale / 2 + 18 : seg.maxX - layout.potWidth * scale / 2 - 18
-                    placed = BonsaiPlacement(project: tree.project, base: Vec2(x, w.maxY), scale: scale, windowID: wid, slot: -1, layout: layout, index: placements.count)
+                    // ...but the whole head stays on the screen, and the foot on the window.
+                    let onScreen = min(max(x, scr.minX + 4 - layout.bounds.minX * scale), scr.maxX - 4 - layout.bounds.maxX * scale)
+                    let bx = min(max(onScreen, seg.minX + layout.potWidth * scale / 2), seg.maxX - layout.potWidth * scale / 2)
+                    placed = BonsaiPlacement(project: tree.project, base: Vec2(bx, w.maxY), scale: scale, windowID: wid, slot: -1, layout: layout, index: placements.count)
                 }
             } else if let fx = live.floorX {
                 placed = BonsaiPlacement(project: tree.project, base: Vec2(fx, f.minY), scale: 0.85, windowID: nil, slot: -1, layout: layout, index: placements.count)
@@ -479,15 +513,7 @@ extension World {
             placements.append(BonsaiPlacement(project: tree.project, base: Vec2(br.minX + br.width / 2, br.y), scale: scale, windowID: nil, slot: k, layout: layout, index: placements.count))
             surfacesOut.append(br)
         }
-        // Foliage pads are platforms.
-        for p in placements {
-            for (n, pad) in p.layout.pads.enumerated() where pad.rx * p.scale >= 17 && n < 16 {
-                let owner = World.bonsaiOwnerBase - (p.index * 16 + n)
-                surfacesOut.append(Surface(ownerID: owner, kind: .plant, y: p.base.y + (pad.center.y + pad.ry * 0.8) * p.scale,
-                                           minX: p.base.x + (pad.center.x - pad.rx * 0.7) * p.scale, maxX: p.base.x + (pad.center.x + pad.rx * 0.7) * p.scale))
-                if let wid = p.windowID { attached[owner] = wid }
-            }
-        }
+        // (The foliage is not a platform: Gremlets stay off the trees and tend them from the ground.)
         bonsaiPlacements = placements
         // The hut hanging beside each live terminal, from a branch at the corner away from the tree.
         var podsOut: [PodPlacement] = []
@@ -524,21 +550,6 @@ extension World {
         attachedSurfaces = surfacesOut
         attachedOwnerWindow = attached
         setSurfacesDirty()
-    }
-
-    /// Brain choices around the trees: after dark, or when sleepy, climb up into a foliage pad for a nap.
-    func bonsaiChoices(for c: Creature, add: (String, Double, @escaping () -> Void) -> Void) {
-        guard c.job == nil, c.isGrounded, isNight || c.energy < 0.5 else { return }
-        let pad = attachedSurfaces.filter { p in
-            guard World.isBonsaiOwner(p.ownerID) else { return false }
-            let dy = p.y - c.pos.y, cx = p.minX + p.width / 2
-            return dy > 20 && dy < maxJumpHeight && abs(cx - c.pos.x) < maxJumpDistance * 0.9
-        }.min { abs($0.minX + $0.width / 2 - c.pos.x) < abs($1.minX + $1.width / 2 - c.pos.x) }
-        guard let s = pad else { return }
-        add("climbTree", isNight ? 1.4 : 0.8) {
-            let tx = (s.minX + s.width / 2).clamped(s.minX + 8, s.maxX - 8)
-            self.launch(c, velocity: self.ballistic(from: c.pos, toX: tx, y: s.y, apexExtra: 40))
-        }
     }
 
     /// The tree under a point, if any (for clicks).

@@ -129,16 +129,22 @@ public final class Grove: Codable {
     enum CodingKeys: String, CodingKey { case plants, tasks, village, digCharges, gems, todayKey, todayTasks, festivalDone, featured, nextCornerChange }
     public required init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
-        plants = try c.decodeIfPresent([GrovePlant].self, forKey: .plants) ?? []
-        tasks = try c.decodeIfPresent(Int.self, forKey: .tasks) ?? 0
-        village = try c.decodeIfPresent([House].self, forKey: .village) ?? []
-        digCharges = try c.decodeIfPresent(Int.self, forKey: .digCharges) ?? 0
-        gems = try c.decodeIfPresent([String: Int].self, forKey: .gems) ?? [:]
-        todayKey = try c.decodeIfPresent(String.self, forKey: .todayKey)
-        todayTasks = try c.decodeIfPresent(Int.self, forKey: .todayTasks) ?? 0
-        festivalDone = try c.decodeIfPresent(Bool.self, forKey: .festivalDone) ?? false
-        featured = try c.decodeIfPresent(Int.self, forKey: .featured)
-        nextCornerChange = try c.decodeIfPresent(Double.self, forKey: .nextCornerChange)
+        // (A plant or house this version can't read is left out; the rest of the grove stays.)
+        let all = try c.salvage([Survivor<GrovePlant>].self, .plants, or: [])
+        plants = all.compactMap(\.value)
+        tasks = try c.salvage(Int.self, .tasks, or: 0)
+        village = try c.salvage(SavedList<House>?.self, .village, or: nil)?.items ?? []
+        digCharges = try c.salvage(Int.self, .digCharges, or: 0)
+        gems = try c.salvage(SavedMap<Int>?.self, .gems, or: nil)?.items ?? [:]
+        todayKey = try c.salvage(String?.self, .todayKey, or: nil)
+        todayTasks = try c.salvage(Int.self, .todayTasks, or: 0)
+        festivalDone = try c.salvage(Bool.self, .festivalDone, or: false)
+        featured = try c.salvage(Int?.self, .featured, or: nil)
+        // The corner plant is known by its place in the list, which moves when one before it is left out.
+        if let f = featured, f >= 0, plants.count != all.count {
+            featured = all.indices.contains(f) && all[f].value != nil ? all[..<f].filter { $0.value != nil }.count : -1
+        }
+        nextCornerChange = try c.salvage(Double?.self, .nextCornerChange, or: nil)
     }
 
     public static let maxPlots = 5
@@ -510,7 +516,10 @@ extension World {
         switch task {
         case .snack, .campfire:
             let side: Double = c.pos.x < b.x ? -1 : 1
-            c.targetX = b.x + side * (sz.x / 2 + 14 + rng.range(0, 30))
+            let spot = b.x + side * (sz.x / 2 + 14 + rng.range(0, 30))
+            // Round it, not on each other (and not at all if there's no room left).
+            guard let s = supportingSurface(for: c), let x = clearSpot(for: c, on: s, near: spot), abs(x - b.x) < sz.x / 2 + 170 else { c.set(.idle, duration: 2); return }
+            c.targetX = x
             c.groveTask = task == .snack ? .snack(plot) : .campfire(plot)
             c.set(.walk, duration: 12)
         case .bounce:
@@ -598,6 +607,11 @@ extension World {
         if let f = grove.featured { return grove.plants.indices.contains(f) && grove.plants[f].kind == k ? f : nil }
         return grove.plant(of: k)
     }
+
+#if DEBUG
+    /// Every plant out at once, for trying things out.
+    public func showAllPlants() { rotateGrove = false; grove.featured = nil; rebuildGroveSurfaces(); setSurfacesDirty() }
+#endif
 
     /// The corner's day: a plant stays 8 to 15 minutes (a pop-up only 3 or 4), then the corner rests empty for a few
     /// minutes, then something else turns up. Timed on the wall clock (`now`), so restarting doesn't freeze it.

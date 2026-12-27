@@ -4,6 +4,7 @@
   "family" : "insect",
   "flies" : false,
   "floats" : false,
+  "hands" : 16.5,
   "jumpPower" : 1,
   "name" : "Snipleaf",
   "scale" : 3,

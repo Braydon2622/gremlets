@@ -4,6 +4,7 @@
   "family" : "guardian",
   "flies" : false,
   "floats" : false,
+  "hands" : 16,
   "jumpPower" : 1,
   "name" : "Beaconbit",
   "scale" : 3,

@@ -7,10 +7,9 @@ enum PorchArt {
     private static var cache: [String: CGImage] = [:]
 
     private static let leaf: UInt32 = 0x5E9E46, leafLight: UInt32 = 0x8BD66A, leafDark: UInt32 = 0x3E7A34
-    private static let wilted: UInt32 = 0xB5A04A, wiltedDark: UInt32 = 0x8A7A3A
 
     /// The bed (11 × 8 px): a twig-edged strip of soil with three plots (their middles at x 2, 5 and 8). Dark soil when
-    /// it's wet, pale when it's dry; the plants droop and yellow when they're thirsty.
+    /// it's wet, pale when it's dry; the plants droop a little when they're thirsty.
     static func bed(_ plots: [PatchPlot]) -> CGImage {
         let key = "bed" + plots.map { p in "\(p.crop?.rawValue ?? "-")\(stage(p))\(p.dry ? "d" : "")\(p.water > 0.5 ? "w" : "")" }.joined()
         if let c = cache[key] { return c }
@@ -30,7 +29,7 @@ enum PorchArt {
 
     private static func plant(_ cv: inout PixelCanvas, cx: Int, _ p: PatchPlot) {
         guard let crop = p.crop else { cv.set(cx, 1, 0x2A1A10); return }   // a little furrow, waiting for seeds
-        let l = p.dry ? wilted : leafLight, d = p.dry ? wiltedDark : leaf
+        let l = leafLight, d = leaf   // always green (Braydon): thirsty plants only droop a little
         let droop = p.dry ? 1 : 0
         switch stage(p) {
         case 1:

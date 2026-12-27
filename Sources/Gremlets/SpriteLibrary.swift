@@ -23,10 +23,14 @@ enum SpriteLibrary {
     static var builtInFolder: URL? {
         if let res = Bundle.main.resourceURL?.appendingPathComponent("Species"),
            FileManager.default.fileExists(atPath: res.path) { return res }
+        #if PUBLIC_BUILD
+        return nil   // the source path would put this Mac's folders in the download
+        #else
         // Dev builds (`swift run`): <repo>/Sources/Gremlets/SpriteLibrary.swift -> <repo>/Species
         let repo = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
         let dev = repo.appendingPathComponent("Species")
         return FileManager.default.fileExists(atPath: dev.path) ? dev : nil
+        #endif
     }
 
     static func loadAll() -> [String: LoadedSpecies] {
@@ -35,7 +39,13 @@ enum SpriteLibrary {
             guard let dirs = try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: nil) else { continue }
             for dir in dirs.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
                 do {
-                    if let s = try load(dir) { out[s.info.id] = s }
+                    if let s = try load(dir) {
+#if PUBLIC_BUILD
+                        // Version Two come with the vinyl toys, not the free download (Braydon, Dec 15).
+                        if s.info.family == "versiontwo" { continue }
+#endif
+                        out[s.info.id] = s
+                    }
                 } catch {
                     NSLog("Gremlets: skipping species at \(dir.path): \(error)")
                 }
@@ -106,7 +116,7 @@ enum SpriteLibrary {
         if let d = try? Data(contentsOf: dir.appendingPathComponent("species.json")),
            let obj = try? JSONSerialization.jsonObject(with: d) as? [String: Any] { extra = obj }
         let id = dir.lastPathComponent
-        let info = SpeciesInfo(
+        var info = SpeciesInfo(
             id: id,
             name: extra["name"] as? String ?? id.capitalized,
             element: extra["element"] as? String ?? "",
@@ -120,6 +130,7 @@ enum SpriteLibrary {
             family: extra["family"] as? String ?? "",
             flies: extra["flies"] as? Bool ?? false,
             special: extra["special"] as? String ?? "sparkle")
+        if let hands = extra["hands"] as? Double { info.handTop = hands * info.scale }
         return LoadedSpecies(info: info, frames: images)
     }
 

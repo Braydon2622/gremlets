@@ -101,8 +101,9 @@ extension World {
         nextPatchAt = clock + rng.range(40, 110)
         endSocial(c)
         c.mossTask = MossTask(kind: .tendPatch(done: 0), started: clock)
-        if c.groundOwner == porch.ownerID { c.targetX = spot.x; c.facing = spot.x > c.pos.x ? 1 : -1; c.set(.walk, duration: 10) }
-        else { startFloat(c, to: spot, ride: .dandelion) }
+        let stand = workSpot(c, spot.x, on: porch)
+        if c.groundOwner == porch.ownerID { c.targetX = stand; c.facing = stand > c.pos.x ? 1 : -1; c.set(.walk, duration: 10) }
+        else { startFloat(c, to: Vec2(stand, spot.y), ride: .dandelion) }
     }
 
     func tendPatchDecide(_ c: Creature, _ t: inout MossTask, done: Int, on s: Surface) {
@@ -115,11 +116,12 @@ extension World {
         }
         let p = vegPatch[job.plot]
         if !t.acting {
-            if abs(c.pos.x - spot.x) > 6, clock - t.started < 25 { c.targetX = spot.x; c.set(.walk, duration: 10); return }
+            let stand = workSpot(c, spot.x, on: porch)
+            if abs(c.pos.x - stand) > 6, clock - t.started < 25 { c.targetX = stand; c.set(.walk, duration: 10); return }
             t.acting = true; c.mossTask = t
-            c.facing = 1
+            c.facing = spot.x > c.pos.x ? 1 : -1
             c.carrying = p.dry ? "can" : nil
-            c.workPose = "crouch"; c.set(.work, duration: p.ripe ? 1.6 : 2.2)
+            c.workPose = p.ripe ? "dig" : p.dry ? "water" : "dig"; c.set(.work, duration: p.ripe ? 1.6 : 2.2)
             return
         }
         if p.ripe, let crop = p.crop {
@@ -268,7 +270,7 @@ extension World {
         guard s.width >= 80 else { return nil }
         let others = mossLanterns.compactMap { lanternSpot($0)?.pos }.filter { abs($0.y - s.y) < 2 }
         let tries = (0..<8).map { _ in (x + rng.range(-180, 180)).clamped(s.minX + 24, s.maxX - 24) }
-        return tries.first { t in others.allSatisfy { abs($0.x - t) >= 110 } }
+        return tries.first { t in others.allSatisfy { abs($0.x - t) >= 110 } && !atTree(Vec2(t, s.y)) }
     }
 
     func lanternDecide(_ c: Creature, _ t: inout MossTask, window: Int, offset: Double, on s: Surface) {
@@ -278,7 +280,7 @@ extension World {
             if abs(c.pos.x - (x - 10)) > 6, clock - t.started < 20 { c.targetX = x - 10; c.set(.walk, duration: 12); return }
             t.acting = true; c.mossTask = t
             c.facing = 1
-            c.workPose = "crouch"; c.set(.work, duration: 1.8)
+            c.workPose = "tap"; c.set(.work, duration: 1.8)
             return
         }
         c.mossTask = nil

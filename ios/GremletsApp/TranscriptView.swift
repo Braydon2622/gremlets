@@ -7,6 +7,8 @@ struct TranscriptView: View {
     @EnvironmentObject private var model: PhoneModel
     @Environment(\.dismiss) private var dismiss
     var ref: TranscriptRef
+    /// Goes to the main chat with this one's name filled in.
+    var tell: (() -> Void)?
     @State private var transcript: DeskTranscript?
     @State private var problem: String?
     @State private var loading = true
@@ -21,7 +23,7 @@ struct TranscriptView: View {
                 if let t = transcript {
                     VStack(spacing: 0) {
                         Picker("Show", selection: $tab) {
-                            ForEach(Tab.allCases, id: \.self) { Text(label($0, t)).tag($0) }
+                            ForEach(ref.board ? [.chat, .files] : Tab.allCases, id: \.self) { Text(label($0, t)).tag($0) }
                         }
                         .pickerStyle(.segmented).padding([.horizontal, .top])
                         switch tab {
@@ -46,10 +48,11 @@ struct TranscriptView: View {
                     }
                 }
             }
-            .navigationTitle(transcript?.project ?? ref.project)
+            .navigationTitle(ref.board ? ref.project : transcript?.project ?? ref.project)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                if let tell { ToolbarItem(placement: .bottomBar) { Button("Tell It Something", systemImage: "text.bubble") { dismiss(); tell() }.labelStyle(.titleAndIcon) } }
                 if tab == .chat, transcript != nil {
                     ToolbarItem(placement: .primaryAction) {
                         Button { showTools.toggle() } label: {
@@ -65,7 +68,7 @@ struct TranscriptView: View {
 
     private func load() async {
         loading = true; problem = nil
-        let (t, p) = await model.transcript(ref.session)
+        let (t, p) = await model.transcript(ref.session, board: ref.board)
         transcript = t; problem = p; loading = false
     }
 

@@ -188,7 +188,7 @@ struct AgentsView: View {
             }.padding(.leading, 10).padding(.top, 34).padding(.bottom, 10)
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 2) {
-                    item("Home", nil, .home, 0, icon: "house")
+                    item("Main chat", nil, .home, 0, icon: "bubble.left")
                     item("Needs you", nil, .chats(.state(.needsYou)), m.needs, icon: "hand.raised")
                     item("Tasks", nil, .plan, m.book.plans.filter { $0.lane != .done }.count, icon: "checklist")
                     item("All chats", nil, .chats(.all), m.count(.all), icon: "tray.full")
@@ -202,15 +202,13 @@ struct AgentsView: View {
                             if m.team.team.mates.count > 1 { Button("New room…") { picked = []; roomName = ""; gathering = true } }
                         } label: { Image(systemName: "plus").font(.system(size: 11, weight: .bold)).foregroundColor(.leafDark) }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(.leafDark).fixedSize().padding(.trailing, 8).padding(.top, 12).accessibilityLabel("Add to the team")
                     }.popover(isPresented: $gathering, arrowEdge: .trailing) { gather }
-                    if m.team.team.mates.isEmpty { Button("Make my team") { m.page = .home }.buttonStyle(Pill()).padding(.leading, 8).padding(.vertical, 4) }
                     ForEach(m.team.team.mates.filter { $0.leads != true }) { x in mate(x) }
                     ForEach(m.team.team.rooms) { r in item(r.name, m.team.speaking(r) != nil ? .leaf : nil, .room(r.id), 0, icon: "bubble.left.and.bubble.right") }
-                    heading("Projects")
-                    ForEach(AgentBoard.projects(m.chats, book: m.book), id: \.name) { p in item(p.name, p.needs > 0 ? .berry : nil, .chats(.project(p.name)), p.count) }
                     Button { withAnimation(.easeOut(duration: 0.15)) { showMore.toggle() } } label: {
                         HStack(spacing: 5) { heading("More"); Image(systemName: showMore ? "chevron.down" : "chevron.right").font(.system(size: 8, weight: .bold)).foregroundColor(.soft).padding(.top, 11); Spacer() }.contentShape(Rectangle())
                     }.buttonStyle(.plain)
                     if showMore {
+                        ForEach(AgentBoard.projects(m.chats, book: m.book), id: \.name) { p in item(p.name, p.needs > 0 ? .berry : nil, .chats(.project(p.name)), p.count, icon: "folder") }
                         item("Working", AgentChat.State.working.color, .chats(.state(.working)), m.count(.state(.working)))
                         item("Finished", AgentChat.State.done.color, .chats(.state(.done)), m.count(.state(.done)))
                         item("Pinned", nil, .chats(.pinned), m.count(.pinned))
@@ -289,7 +287,7 @@ struct AgentsView: View {
                 TextField("Search every conversation", text: $m.search).textFieldStyle(.plain).focused($focus, equals: .search).onSubmit { focus = nil }
                 if !m.search.isEmpty { Button { m.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.soft) }.buttonStyle(.plain).accessibilityLabel("Clear the search") }
             }.padding(.horizontal, 11).frame(height: 32).background(Capsule().fill(Color.white)).overlay(Capsule().stroke(Color.edge))
-            Button("Round up") { m.roundUp() }.buttonStyle(Pill()).help("Your lead says where everyone stands and what needs you first.")
+            Button("Round up") { m.roundUp() }.buttonStyle(Pill()).help("Your main chat says where everyone stands and what needs you first.")
             Button("New agent") { m.newAgent() }.buttonStyle(Pill(primary: true))
             Button { showTools.toggle() } label: { Image(systemName: "ellipsis") }.buttonStyle(Pill()).accessibilityLabel("Keys and copies")
                 .popover(isPresented: $showTools, arrowEdge: .bottom) { tools }
@@ -299,7 +297,7 @@ struct AgentsView: View {
     private var tools: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("Keys").font(rounded(13, .semibold)).foregroundColor(.moss)
-            ForEach([("⌃⌥A", "Open this window from anywhere"), ("⌘1 ⌘2 ⌘3", "Home, needs you, tasks"), ("⌘K", "Jump to anything"), ("↑ ↓ or J K", "Move through the list"), ("1 – 9", "Pick one"), ("Return", "Open the conversation"),
+            ForEach([("⌃⌥A", "Open this window from anywhere"), ("⌘1 ⌘2 ⌘3", "Main chat, needs you, tasks"), ("⌘K", "Jump to anything"), ("↑ ↓ or J K", "Move through the list"), ("1 – 9", "Pick one"), ("Return", "Open the conversation"),
                      ("W", "Next one that needs you"), ("N", "New agent"), ("/", "Search"), ("P", "Pin"), ("H", "Mark as handled"), ("T", "Tidy away")], id: \.0) { k, t in
                 HStack { Text(k).font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundColor(.moss).frame(width: 82, alignment: .leading); Text(t).font(rounded(12)) }
             }
@@ -313,7 +311,7 @@ struct AgentsView: View {
     // MARK: The clearing: everyone at once
 
     /// Whoever is up and about, then the most recent sleepers.
-    private var cast: [AgentChat] { Array(AgentBoard.list(m.chats, book: m.book, filter: .all).prefix(9)) }
+    private var cast: [AgentChat] { Array(AgentBoard.list(m.chats, book: m.book, filter: .all).filter { $0.id != m.team.team.lead?.chatID }.prefix(9)) }
 
     private var clearing: some View {
         let l = cast
@@ -422,7 +420,7 @@ struct AgentsView: View {
                     Text(sentence(c)).font(rounded(12)).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
                 }
             }.padding(.top, 20)
-            if let a = m.asks[c.conversation] { ask(a) }
+            if let a = m.asks[c.conversation] { DeskAskCard(m: m, ask: a) }
             else if c.state == .needsYou, let n = c.note {
                 Text(n).font(rounded(12.5)).textSelection(.enabled).padding(11).frame(maxWidth: .infinity, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 11).fill(Color.berry.opacity(0.10)))
@@ -467,20 +465,6 @@ struct AgentsView: View {
         if let x = c.model { f.append(x.replacingOccurrences(of: "claude-", with: "")) }
         if let t = c.turns, t > 0 { f.append("\(t) turn\(t == 1 ? "" : "s")") }
         return Text(f.joined(separator: "  ·  ")).font(rounded(11)).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
-    }
-
-    private func ask(_ a: DeskAsk) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(a.title).font(rounded(13, .semibold))
-            if let d = a.detail { ScrollView { Text(d).font(a.kind == .permission ? .system(size: 11, design: .monospaced) : rounded(12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 110).fixedSize(horizontal: false, vertical: true) }
-            if a.kind == .permission {
-                HStack(spacing: 6) {
-                    Button("Allow once") { m.answer(a, "allow") }.buttonStyle(Pill(primary: true))
-                    Button("Deny") { m.answer(a, "deny") }.buttonStyle(Pill())
-                }
-            } else { ForEach(a.options ?? [], id: \.self) { o in Button(o) { m.answer(a, "reply", text: o) }.buttonStyle(Pill()) } }
-            Button("Answer in Claude instead") { m.handBack(a) }.buttonStyle(.plain).font(rounded(11)).foregroundColor(.soft)
-        }.padding(11).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 11).fill(Color.berry.opacity(0.10)))
     }
 
     @ViewBuilder private func conversation(_ c: AgentChat) -> some View {
@@ -626,6 +610,26 @@ struct AgentsView: View {
                 }
             }.padding(8)
         }.frame(width: 540).background(RoundedRectangle(cornerRadius: 18).fill(Color.paper).shadow(color: .ink.opacity(0.22), radius: 24, y: 8)).frame(maxHeight: .infinity, alignment: .top).padding(.top, 90)
+    }
+}
+
+/// Something a chat outside this window is stopped at, with your buttons.
+struct DeskAskCard: View {
+    @ObservedObject var m: AgentsModel
+    let ask: DeskAsk
+    var body: some View {
+        let a = ask
+        return VStack(alignment: .leading, spacing: 8) {
+            Text(a.title).font(rounded(13, .semibold))
+            if let d = a.detail { ScrollView { Text(d).font(a.kind == .permission ? .system(size: 11, design: .monospaced) : rounded(12)).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 110).fixedSize(horizontal: false, vertical: true) }
+            if a.kind == .permission {
+                HStack(spacing: 6) {
+                    Button("Allow once") { m.answer(a, "allow") }.buttonStyle(Pill(primary: true))
+                    Button("Deny") { m.answer(a, "deny") }.buttonStyle(Pill())
+                }
+            } else { ForEach(a.options ?? [], id: \.self) { o in Button(o) { m.answer(a, "reply", text: o) }.buttonStyle(Pill()) } }
+            Button("Answer in Claude instead") { m.handBack(a) }.buttonStyle(.plain).font(rounded(11)).foregroundColor(.soft)
+        }.padding(11).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 11).fill(Color.berry.opacity(0.10)))
     }
 }
 

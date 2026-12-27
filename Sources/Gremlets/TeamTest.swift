@@ -10,8 +10,11 @@ func teamTest(_ m: AgentsModel, _ op: String, _ q: [String: String]) -> String {
     switch op {
     case "hire": m.hire(folder: q["folder"] ?? "/", name: q["who"] ?? "", job: q["job"] ?? "") { $0.ownCopy = q["copy"] != nil; $0.trust = Teammate.Trust(rawValue: q["trust"] ?? "ask") ?? .ask }
     case "team": m.makeTeam()
-    case "setup": m.setUp((q["folders"] ?? "").split(separator: ",").map(String.init), trust: .ask)
+    case "setup": m.ensureLead(); for f in (q["folders"] ?? "").split(separator: ",").map(String.init) where !t.team.mates.contains(where: { $0.folder == f }) { m.join(f) }; m.page = .home
     case "lead": m.tellLead(text)
+    case "takeback": for c in m.chats { m.left(c).forEach(m.takeBack) }
+    case "address": m.address(text)
+    case "trust": m.trustAll(Teammate.Trust(rawValue: text) ?? .ask)
     case "quit": (NSApp.delegate as? AppDelegate)?.quitAnyway = true; DispatchQueue.main.async { NSApp.terminate(nil) }
     case "plan": if let p = m.book.plans.last { m.start(p) }
     case "page": m.page = ["home": .home, "playbooks": .playbooks, "lessons": .lessons, "copies": .copies, "running": .running, "room": .room(room), "all": .chats(.all)][q["to"] ?? ""] ?? .mate(id)
@@ -39,8 +42,8 @@ func teamTest(_ m: AgentsModel, _ op: String, _ q: [String: String]) -> String {
     default: break
     }
     func j<T: Encodable>(_ v: T) -> String { (try? JSONEncoder().encode(v)).map { String(decoding: $0, as: UTF8.self) } ?? "null" }
-    let st = t.status.map { k, s in "\(j(k)):{\"busy\":\(s.busy),\"typing\":\(j(s.typing)),\"doing\":\(j(s.doing)),\"key\":\(s.key),\"asks\":\(j(s.asks.map { [$0.tool, $0.title, $0.detail ?? ""] + $0.questions.flatMap(\.options) }))}" }
+    let st = t.status.map { k, s in "\(j(k)):{\"busy\":\(s.busy),\"typing\":\(j(s.typing)),\"doing\":\(j(s.doing)),\"key\":\(s.key),\"subs\":\(j(s.subs.map { [$0.what, $0.back ? "back" : "out"] })),\"asks\":\(j(s.asks.map { [$0.tool, $0.title, $0.detail ?? ""] + $0.questions.flatMap(\.options) }))}" }
     let board = t.team.mates.map { x in "\(j(x.name)):[\(j(x.id)),\(j(m.chat(mate: x.id).map { "\($0.state)" } ?? "")),\(j(m.book.keepers[x.chatID] ?? ""))]" }
-    return "{\"reading\":\(t.reading != nil),\"team\":\(j(t.team)),\"status\":{\(st.joined(separator: ","))},\"board\":{\(board.joined(separator: ","))},\"lines\":\(j(t.talk(id))),\"copies\":\(j((m.copies ?? []).map { [$0.project, $0.path, "\($0.changed)", "\($0.extra)"] })),\"running\":\(j((m.running ?? []).map { [$0.title, $0.place] })),\"needs\":\(m.count(.state(.needsYou)))}"
+    return "{\"reading\":\(t.reading != nil),\"team\":\(j(t.team)),\"status\":{\(st.joined(separator: ","))},\"board\":{\(board.joined(separator: ","))},\"lines\":\(j(t.talk(id))),\"copies\":\(j((m.copies ?? []).map { [$0.project, $0.path, "\($0.changed)", "\($0.extra)"] })),\"running\":\(j((m.running ?? []).map { [$0.title, $0.place] })),\"others\":\(j(m.chats.filter { $0.source != .here && !$0.subs.isEmpty }.map { [$0.title] + $0.subs.map { $0.what + ($0.back ? " back" : " out") } })),\"left\":\(j(m.chats.filter { !m.left($0).isEmpty }.map(\.title))),\"needs\":\(m.count(.state(.needsYou)))}"
 }
 #endif

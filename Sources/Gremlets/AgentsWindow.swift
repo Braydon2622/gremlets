@@ -26,8 +26,9 @@ final class AgentsWindow: NSObject, NSWindowDelegate {
             window = w
         }
         model.isOpen = true
+        model.ensureLead()
         if let id { model.search = ""; if let c = model.chats.first(where: { $0.id == id }), c.source == .here { model.open(c) } else { model.page = .chats(.all); model.selected = id } }
-        else if needsYou, model.team.team.lead == nil || model.team.status.values.allSatisfy(\.asks.isEmpty) { model.search = ""; model.page = .chats(.state(.needsYou)) }
+        else if needsYou, model.team.status.values.allSatisfy(\.asks.isEmpty) && model.asks.isEmpty { model.search = ""; model.page = .chats(.state(.needsYou)) }
         model.tick(force: true)
         // A window like any other while it's open: in the Dock and in ⌘-Tab. Closed, Gremlets is only in the menu bar again.
         NSApp.setActivationPolicy(.regular)

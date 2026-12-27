@@ -39,10 +39,10 @@ enum CloudStore {
         return out
     }
 
-    private static var writable: Bool?
-    /// The phone is signed in to iCloud (asked once per launch).
+    private static var writable = false
+    /// The phone is signed in to iCloud (once it is, that's not asked again until the next launch).
     static func canWrite() async -> Bool {
-        if let w = writable { return w }
+        if writable { return true }
         let ok = await timed(8, otherwise: false) { (try? await CKContainer(identifier: CloudBox.container).accountStatus()) == .available }
         writable = ok
         return ok

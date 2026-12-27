@@ -4,6 +4,20 @@ import Foundation
 // sorted by project. The Agents window (AgentsWindow.swift) shows it; AgentFeed.swift reads the files. Nothing here
 // touches the disk, so all of it can be tested.
 
+/// A sub-agent: someone a chat sent out to do one piece of its work.
+public struct SubAgent: Equatable, Identifiable, Sendable {
+    public var id: String
+    public var what: String
+    public var back = false
+    public init(id: String, what: String, back: Bool = false) { self.id = id; self.what = what; self.back = back }
+
+    /// Claude's own note about one (agent-….meta.json beside the conversation).
+    public static func parse(_ data: Data, id: String) -> SubAgent? {
+        guard let j = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return SubAgent(id: id, what: AgentChat.tidy(j["description"] as? String) ?? j["agentType"] as? String ?? "Helping", back: j["finished"] as? Bool ?? false)
+    }
+}
+
 /// One conversation with an AI.
 public struct AgentChat: Equatable, Identifiable, Sendable {
     public enum Source: String, Codable, Sendable { case app, terminal, codex, here
@@ -39,6 +53,8 @@ public struct AgentChat: Equatable, Identifiable, Sendable {
     public var pullRequest: String?
     /// Claude has cleaned the conversation up; only the copy kept here is left.
     public var gone = false
+    /// Who it has sent out for the work it's doing now.
+    public var subs: [SubAgent] = []
 
     public init(id: String, conversation: String, source: Source, title: String, folder: String, state: State = .idle, note: String? = nil, lastActive: Double) {
         self.id = id; self.conversation = conversation; self.source = source; self.title = title; self.folder = folder
@@ -355,6 +371,33 @@ public enum AgentBoard {
         }
     }
 
+    /// A project with everybody in it: who leads it, and its other chats.
+    public struct Group: Equatable, Identifiable, Sendable {
+        public var name: String
+        public var folder: String?
+        public var lead: AgentChat?
+        public var chats: [AgentChat]
+        public var id: String { name }
+        public var everyone: [AgentChat] { (lead.map { [$0] } ?? []) + chats }
+        /// Anyone in it who isn't resting.
+        public var up: Int { everyone.filter { $0.state != .idle }.count }
+    }
+    /// Every chat, by project: whoever needs you first, then who's working, then the latest. Loose chats come last
+    /// unless something is going on there. `leads`: the chats of the teammates who look after a project; `main`: the
+    /// chat you hand everything to, which belongs to no project.
+    public static func groups(_ chats: [AgentChat], book: AgentBook, leads: Set<String>, main: String?) -> [Group] {
+        let l = list(chats.filter { $0.id != main }, book: book, filter: .all)
+        let out = Dictionary(grouping: l, by: \.project).map { name, l -> Group in
+            let lead = l.first { leads.contains($0.id) }
+            return Group(name: name, folder: l.compactMap(\.projectFolder).first, lead: lead, chats: l.filter { $0.id != lead?.id })
+        }
+        func rank(_ g: Group) -> (Int, Int, Double) {
+            let s = g.everyone.map(\.state.rawValue).min() ?? 3
+            return (s, s == AgentChat.State.idle.rawValue && g.name == AgentProject.loose ? 1 : 0, -(g.everyone.map(\.lastActive).max() ?? 0))
+        }
+        return out.sorted { a, b in let x = rank(a), y = rank(b); return x != y ? x < y : a.name < b.name }
+    }
+
     /// The one to look at next: the longest waiting.
     public static func nextWaiting(_ chats: [AgentChat], book: AgentBook, after id: String? = nil) -> AgentChat? {
         let w = list(chats, book: book, filter: .state(.needsYou)).sorted { $0.lastActive < $1.lastActive }
@@ -374,9 +417,13 @@ public enum AgentBoard {
 
     /// A chat's title as a teammate's name: its first few words.
     public static func short(_ title: String) -> String {
-        var out = ""
-        for w in title.split(separator: " ") { if !out.isEmpty, out.count + w.count > 23 { break }; out += (out.isEmpty ? "" : " ") + w }
-        return String(out.prefix(28))
+        let all = title.split(separator: " ")
+        var words: [Substring] = [], n = 0
+        for w in all { if !words.isEmpty, n + w.count > 23 { break }; words.append(w); n += w.count + 1 }
+        // Cut in the middle of a phrase, it mustn't end in "for the".
+        let small: Set = ["a", "an", "the", "for", "of", "to", "in", "on", "at", "and", "or", "with", "from", "by", "my", "that", "is"]
+        if words.count < all.count { while words.count > 1, small.contains(words[words.count - 1].lowercased()) { words.removeLast() } }
+        return String(words.joined(separator: " ").prefix(28))
     }
 
     /// `git worktree list --porcelain`: the project itself first, then its copies.

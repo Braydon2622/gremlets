@@ -38,6 +38,18 @@ import Testing
         #expect(r.text == "Moss has it." && r.hands.map(\.name) == ["Moss", "trail"] && r.tasks == ["Order boxes"])
         #expect(TeamReply("```\nAdd to tasks: no\n```").tasks.isEmpty)
     }
+    @Test func aLeadSplitsItsWorkAndNeverAsksForPasswords() {
+        let t = led(), b = t.brief(t.mates[1])
+        #expect(b.contains("Agent tool") && b.contains("Never ask them to write a password"))
+        #expect(!t.brief(l(t)).contains("Agent tool"), "The main chat hands work out and does none")
+    }
+    @Test func aChatBroughtInDoesNotLeadTheProject() {
+        var t = Team(), x = Teammate(id: "x", name: "Fix the cart", folder: "/Users/x/shop", at: 0)
+        x.from = "local_1"; t.mates = [x]
+        #expect(t.who("shop") == nil && t.who("fix the cart")?.id == "x" && t.addressed("@shop hi") == nil)
+        #expect(Team.called("@Fix the cart now go", [("Fix", "a"), ("Fix the cart", "b")])?.id == "b")
+        #expect(Team.called("@Fix the cart: go", [("Fix the cart", "b")])?.text == "go")
+    }
     @Test func theNewsSaysWhereThingsStand() {
         let t = led()
         var mine = AgentChat(id: "mate-a", conversation: "1", source: .here, title: "Moss", folder: "/Users/x/shop", state: .needsYou, note: "May I install it?", lastActive: 90)
@@ -151,6 +163,10 @@ import Testing
         #expect(p(#"{"type":"result","subtype":"success","is_error":false}"#) == [.done(error: nil)])
         #expect(p(#"{"type":"result","subtype":"success","is_error":true,"result":"Limit reached"}"#) == [.done(error: "Limit reached")])
         #expect(p("not json").isEmpty)
+        #expect(p(#"{"type":"system","subtype":"task_started","task_id":"a1","tool_use_id":"t","description":"Check the  prices","task_type":"local_agent"}"#) == [.sent(SubAgent(id: "a1", what: "Check the prices"))])
+        #expect(p(#"{"type":"system","subtype":"task_started","task_id":"b1","description":"npm run dev","task_type":"local_bash"}"#).isEmpty, "Only sub-agents count")
+        #expect(p(#"{"type":"system","subtype":"task_notification","task_id":"a1","status":"completed","summary":"ok"}"#) == [.back(sub: "a1")])
+        #expect(p(#"{"type":"system","subtype":"background_tasks_changed","tasks":[{"task_id":"a1"},{"task_id":"a2"}]}"#) == [.away(subs: ["a1", "a2"])])
     }
     @Test func answersAnAsk() throws {
         let l = #"{"type":"control_request","request_id":"r1","request":{"subtype":"can_use_tool","tool_name":"Write","input":{"file_path":"/x/a.txt","content":"hi"},"tool_use_id":"t1","permission_suggestions":[{"type":"setMode","mode":"acceptEdits","destination":"session"},{"type":"addRules","destination":"userSettings"}]}}"#

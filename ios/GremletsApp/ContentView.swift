@@ -1,14 +1,19 @@
 import SwiftUI
 import GremletsCore
 
-/// Two tabs: Stats ("Strava for AI") first, then Claude (the remote, alerts, pairing and the widget).
+/// Three tabs: the main chat with the board, Stats ("Strava for AI"), and Claude (the remote, alerts, pairing and the widget).
 struct RootView: View {
     @EnvironmentObject private var model: PhoneModel
     @Environment(\.scenePhase) private var phase
+    @EnvironmentObject private var board: BoardStore
     @State private var tab = Self.startTab
 
     var body: some View {
         TabView(selection: $tab) {
+            MainChatView(showing: tab == "chat") { tab = "claude" }
+                .tabItem { Label("Chat", systemImage: "bubble.left.and.bubble.right.fill") }
+                .badge(board.asks.count)
+                .tag("chat")
             StatsView()
                 .tabItem { Label("Stats", systemImage: "chart.bar.xaxis") }
                 .tag("stats")
@@ -35,7 +40,7 @@ struct RootView: View {
         #if DEBUG
         if let t = UserDefaults.standard.string(forKey: "GremletsTab") { return t }
         #endif
-        return "stats"
+        return WidgetStore.pairing == nil ? "stats" : "chat"
     }
 }
 

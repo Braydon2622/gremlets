@@ -19,13 +19,17 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         /// In the lead's chat: work it gave a teammate, or that teammate's answer (`from` is the teammate).
         var given: [Given]?
         var from: String?
-        struct Given: Codable, Equatable { var mate: String; var text: String }
+        /// `chat`: a chat outside the team that has it, instead of a teammate.
+        struct Given: Codable, Equatable { var mate: String; var text: String; var chat: String? }
     }
     struct Status: Equatable {
         var busy = false
         var typing = ""
         var doing = ""
         var asks: [LiveAsk] = []
+        /// Its sub-agents for what it's doing now.
+        var subs: [SubAgent] = []
+        var out: Int { subs.filter { !$0.back }.count }
         /// It runs on an API key, which costs money on top of your plan.
         var key = false
     }
@@ -47,6 +51,9 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var news: () -> String = { "" }
     var find: (String) -> String? = { _ in nil }
     var task: (String) -> Void = { _ in }
+    /// Another chat by its title: it joins the team, or (while it's busy) the words are left for it.
+    enum Reached { case joined(String), left(chat: String) }
+    var reach: (_ title: String, _ text: String) -> Reached? = { _, _ in nil }
     /// Who is doing something for the lead, and how much it has handed out for this message of yours.
     private var errands = Set<String>(), handedOut = 0
     /// You answered the last thing this conversation was waiting for.
@@ -55,6 +62,8 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     private var live: [String: LiveAgent] = [:]
     /// What each has said this turn, and words not shown yet.
     private var turn: [String: String] = [:], coming: [String: String] = [:]
+    /// Sub-agents that carry on after a turn ends, what was said before the latest turn, and the check that nothing follows.
+    private var away: [String: Set<String>] = [:], before: [String: String] = [:], settling: [String: DispatchWorkItem] = [:]
     private var showing = false
     /// Conversations that are just starting, by id, with who has them.
     private var starting: [String: String] = [:]
@@ -118,7 +127,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             var c = AgentChat(id: m.chatID, conversation: m.conversation ?? m.chatID, source: .here, title: m.name, folder: m.folder,
                               note: asked.map { $0.questions.first?.text ?? $0.title } ?? (s.busy && !s.doing.isEmpty ? s.doing : m.last), lastActive: m.lastActive)
             c.state = AgentBoard.state(busy: s.busy, waiting: asked != nil || job(waitingWith: m.id) != nil, asks: m.asks, turnEnded: m.conversation == nil ? 0 : m.lastActive, focused: 0, seen: seen[c.id] ?? 0, now: now)
-            c.live = s.busy; c.model = m.model.isEmpty ? nil : m.model
+            c.live = s.busy; c.subs = s.subs; c.model = m.model.isEmpty ? nil : m.model
             return c
         }
     }
@@ -145,6 +154,14 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var out: [Line.Given] = []
         for h in hands {
             guard handedOut < Team.mostHands else { add(lead, Line(who: .note, text: "That's enough for one message, so \(h.name) wasn't given anything. Say so if you want it.")); break }
+            if find(h.name) == nil, let r = reach(h.name, h.text) {
+                handedOut += 1
+                switch r {
+                case .joined(let to): pass(h.text, to: to, by: lead); out.append(.init(mate: to, text: h.text))
+                case .left(let c): out.append(.init(mate: "", text: h.text, chat: c))
+                }
+                continue
+            }
             guard let to = find(h.name), to != lead else { add(lead, Line(who: .note, text: "Nobody is called \(h.name), so this wasn't handed over: \(h.text)")); continue }
             handedOut += 1; pass(h.text, to: to, by: lead); out.append(.init(mate: to, text: h.text))
         }
@@ -159,10 +176,19 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func tellLead(_ text: String) {
         guard let lead = team.lead else { return }
         guard let (id, t) = team.addressed(text) else { send(text, to: lead.id); return }
-        add(lead.id, Line(who: .you, text: text))
+        tell(id, t, wrote: text)
+    }
+    /// Your words, straight to somebody, kept in the main chat with their answer.
+    func tell(_ id: String, _ t: String, wrote: String) {
+        guard let lead = team.lead else { return }
+        add(lead.id, Line(who: .you, text: wrote))
         errands.insert(id); send(t, to: id)
         if status[id]?.busy != true { errands.remove(id) }
         add(lead.id, Line(who: .agent, text: "", given: [.init(mate: id, text: t)]))
+    }
+    func left(_ t: String, chat: String, wrote: String) {
+        guard let lead = team.lead else { return }
+        add(lead.id, Line(who: .you, text: wrote)); add(lead.id, Line(who: .agent, text: "", given: [.init(mate: "", text: t, chat: chat)]))
     }
 
     private func agent(_ key: String, folder: String, arguments: @autoclosure () -> [String]) -> LiveAgent? {
@@ -184,6 +210,8 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let room = place(key)
         switch e {
         case .started(let c, let f, let k):
+            settling.removeValue(forKey: key)?.cancel()
+            if let t = turn[key], !t.isEmpty { before[key] = t; turn[key] = "" }
             status[key, default: Status()].busy = true; status[key]!.key = k
             if let room { if team.rooms.first(where: { $0.id == room.room })?.conversations[room.mate] != c { change { t in if let i = t.rooms.firstIndex(where: { $0.id == room.room }) { t.rooms[i].conversations[room.mate] = c } } } }
             else { change { $0[key]?.conversation = c; $0[key]?.workFolder = f; $0[key]?.branchOff = false; $0[key]?.busy = true } }
@@ -215,13 +243,37 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         case .ask(let a): status[key, default: Status()].asks.append(a); changed()
         case .settled(let id): status[key]?.asks.removeAll { $0.id == id }; changed()
         case .ran(let call): if status[key]?.asks.contains(where: { $0.call == call }) == true { status[key]?.asks.removeAll { $0.call == call }; changed() }
-        case .done(let error): finished(key, error: error)
+        case .sent(let a): if status[key, default: Status()].subs.contains(where: { $0.id == a.id }) == false { status[key]!.subs.append(a) }; changed()
+        case .back(let id):
+            if let i = status[key]?.subs.firstIndex(where: { $0.id == id }) { status[key]!.subs[i].back = true; changed() }
+            // They're all back: it says so in a turn of its own. If that never comes, what it said last is its answer.
+            if settling[key] == nil, waiting.contains(key), status[key]?.out == 0 { waiting.remove(key); settle(key, 30) }
+        case .away(let l): away[key] = Set(l)
+        case .done(let error): turnOver(key, error)
         }
+    }
+    /// Its turn has ended, but its sub-agents are still out.
+    private var waiting = Set<String>()
+    private func settle(_ key: String, _ wait: Double) {
+        let w = DispatchWorkItem { [weak self] in self?.settling[key] = nil; self?.finished(key, error: nil) }
+        settling[key]?.cancel(); settling[key] = w; DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: w)
+    }
+    /// The end of a turn isn't the end of the work while sub-agents are out: their results bring another turn.
+    private func turnOver(_ key: String, _ error: String?) {
+        waiting.remove(key)
+        guard error == nil, !stopped.contains(key), place(key) == nil, var s = status[key], !s.subs.isEmpty else { finished(key, error: error); return }
+        for i in s.subs.indices where away[key]?.contains(s.subs[i].id) != true { s.subs[i].back = true }
+        s.typing = ""; coming[key] = nil
+        if s.out > 0 { waiting.insert(key); s.doing = "Waiting for \(s.out) sub-agent\(s.out == 1 ? "" : "s")" }
+        status[key] = s
+        if s.out == 0 { settle(key, 3) }
+        changed()
     }
     private func flush() { for (k, t) in coming { status[k, default: Status()].typing += t }; coming = [:] }
 
     private func finished(_ key: String, error: String?) {
-        let said = turn[key] ?? ""; turn[key] = ""; coming[key] = nil
+        let said = turn[key].flatMap { $0.isEmpty ? nil : $0 } ?? before[key] ?? ""; turn[key] = ""; coming[key] = nil
+        before[key] = nil; away[key] = nil; waiting.remove(key); settling.removeValue(forKey: key)?.cancel()
         let k = status[key]?.key ?? false
         status[key] = Status(key: k)
         if let r = place(key) { stopped.remove(key); answered(r.room, r.mate, said, error: error); return }
@@ -235,12 +287,14 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             if let j = onJob[key], let i = $0.jobs.firstIndex(where: { $0.id == j }) { if error != nil { $0.jobs[i].state = .stuck } else { $0.jobs[i].finished(last, asks: asks) } }
         }
         onJob[key] = nil
-        if errands.remove(key) != nil, let lead = team.lead { add(lead.id, Line(who: .agent, text: error ?? (last.isEmpty ? "Finished, without a word." : DeskText.clip(last, 900)), from: key)) }
+        if errands.remove(key) != nil, let lead = team.lead { add(lead.id, Line(who: .agent, text: error ?? (last.isEmpty ? "Finished, without a word." : last.count > 2500 ? last.prefix(2500) + "…" : last), from: key)) }
         if looking(key), !asks { handled(key) }
         changed(); moveJobs()
     }
 
-    func stop(_ key: String) { guard status[key]?.busy == true else { return }; stopped.insert(key); live[key]?.send(LiveLine.stop(UUID().uuidString)) }
+    func stop(_ key: String) { guard status[key]?.busy == true else { return }; stopped.insert(key)
+        // Sub-agents would carry on without it, so then all of it stops. It picks up from its saved conversation.
+        if status[key]?.out ?? 0 > 0 { live[key]?.quit() } else { live[key]?.send(LiveLine.stop(UUID().uuidString)) } }
     private func answer(_ key: String, _ a: LiveAsk, _ d: Data) { live[key]?.send(d); status[key]?.asks.removeAll { $0.id == a.id }; if status[key]?.asks.isEmpty == true, let c = team[key]?.conversation { answered(c) }; changed() }
     func allow(_ key: String, _ a: LiveAsk, forNow: Bool = false) { answer(key, a, LiveLine.allow(a, forNow: forNow)) }
     func deny(_ key: String, _ a: LiveAsk, why: String = "") { answer(key, a, LiveLine.deny(a, why)) }

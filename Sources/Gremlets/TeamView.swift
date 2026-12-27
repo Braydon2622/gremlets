@@ -142,8 +142,9 @@ struct MateChat: View {
                 talk(mate, s)
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(s.asks) { AskCard(team: team, key: id, ask: $0) }
+                    if leads { asked }
                     if let j = team.job(waitingWith: id), !s.busy { jobCard(j) }
-                    Composer(team: team, key: id, hint: leads ? "What do you want done?" : s.busy ? "Add something. \(mate.name) reads it between steps." : "Message \(mate.name)", focus: focus, send: { leads ? m.tellLead($0) : team.send($0, to: id) },
+                    Composer(team: team, key: id, hint: leads ? "Say what you want done, or @ a project or chat" : s.busy ? "Add something. \(mate.name) reads it between steps." : "Message \(mate.name)", focus: focus, send: { leads ? m.tellLead($0) : team.send($0, to: id) },
                              extra: s.busy && !leads ? ("Send a helper", "Someone new takes this one now, with their own copy of the project, while \(mate.name) carries on.", { m.helper(for: id, $0) }) : nil)
                 }.frame(maxWidth: column).padding(.horizontal, 20).padding(.vertical, 14)
             }.id(id).onAppear { team.load(id) }
@@ -155,8 +156,9 @@ struct MateChat: View {
             if let c = m.chat(mate: id) { Keeper(chat: c, species: m.keeper(mate: id), size: 58) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(mate.name).font(rounded(18, .semibold)).foregroundColor(.moss)
-                if mate.leads == true { Text("Your lead. Say what you want done, and it goes to whoever it's for.").font(rounded(12)).foregroundColor(.soft).lineLimit(1) }
+                if mate.leads == true { Text("Your main chat. Say what you want, and it goes to the right agent.").font(rounded(12)).foregroundColor(.soft).lineLimit(1) }
                 else { Text([AgentProject.name(mate.folder) + (mate.workFolder.flatMap(AgentProject.copy).map { ", its own copy (\($0))" } ?? ""), mate.job].filter { !$0.isEmpty }.joined(separator: "  ·  ")).font(rounded(12)).foregroundColor(.soft).lineLimit(1).help(mate.job) }
+                if !s.subs.isEmpty { SubRow(subs: s.subs) }
                 if s.key { Text("Running on an API key, so this is billed apart from your Claude plan.").font(rounded(11, .medium)).foregroundColor(.berry) }
             }
             Spacer(minLength: 8)
@@ -164,6 +166,9 @@ struct MateChat: View {
             if mate.leads != true { Button(mate.trust.title) { editing = true }.buttonStyle(Pill()).help(mate.trust.explained) }
             Menu {
                 Button("Name, job and settings…") { editing = true }
+                if mate.leads == true {
+                    Menu("What everyone may do alone") { ForEach(Teammate.Trust.allCases, id: \.self) { t in Button((team.team.newTrust ?? .ask) == t ? "✓ \(t.title)" : t.title) { m.trustAll(t) }.help(t.explained) } }
+                }
                 Button("Send it something at a set time…") { timing = true }
                 Button("Start fresh") { team.startFresh(id) }.disabled(s.busy)
                 Button("Show the folder") { NSWorkspace.shared.open(URL(fileURLWithPath: mate.workFolder ?? mate.folder)) }
@@ -205,15 +210,20 @@ struct MateChat: View {
                 }.frame(maxWidth: column, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 18).frame(maxWidth: .infinity)
             }
             .onAppear { r.scrollTo("end", anchor: .bottom); DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { r.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: team.talk(id).count) { _ in r.scrollTo("end", anchor: .bottom) }.onChange(of: s.typing.count / 120) { _ in r.scrollTo("end", anchor: .bottom) }
+            .onChange(of: team.talk(id).count) { _ in r.scrollTo("end", anchor: .bottom) }.onChange(of: tail(mate)) { _ in DispatchQueue.main.async { r.scrollTo("end", anchor: .bottom) } }.onChange(of: s.typing.count / 120) { _ in r.scrollTo("end", anchor: .bottom) }
         }
+    }
+
+    /// What changes the height at the bottom: questions waiting, and sub-agents going out.
+    private func tail(_ mate: Teammate) -> Int {
+        mate.leads != true ? team.status[id]?.asks.count ?? 0 : m.asks.count + team.status.values.reduce(0) { $0 + $1.asks.count * 100 + ($1.subs.isEmpty ? 0 : 1) }
     }
 
     private func hello(_ mate: Teammate) -> some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(mate.leads == true ? "Hi, I'm \(mate.name). What should we get done?" : "Say hello to \(mate.name).").font(rounded(16, .semibold)).foregroundColor(.moss)
             if mate.leads == true {
-                Text("Write it the way you'd tell a person. I'll hand it to whoever looks after that project, and their answer comes back here. To skip me, start with a name, like @\(m.team.team.mates.first { $0.leads != true }?.name ?? "Moss").").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+                Text("Write it the way you'd tell a person, as vague as you like. I split it up and hand it to an agent for each project, and they send out sub-agents to do the work. Answers and questions come back here, so this is the only chat you need.").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
                 ForEach(["Where does everything stand?", "What needs me first?", "What should I work on today, and why?"], id: \.self) { t in Button(t) { m.tellLead(t) }.buttonStyle(.plain).foregroundColor(.leafDark) }
             } else {
             Text("\(mate.trust.explained) It uses your Claude plan, and only when you write to it.").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
@@ -231,7 +241,7 @@ struct MateChat: View {
         case .agent:
             VStack(alignment: .leading, spacing: 9) {
                 if !l.text.isEmpty { Words(text: l.text) }
-                ForEach(Array((l.given ?? []).enumerated()), id: \.offset) { _, g in given(g) }
+                ForEach(Array((l.given ?? []).enumerated()), id: \.offset) { _, g in given(g, now: isLatest(l, g)) }
                 ForEach(l.pictures ?? [], id: \.self) { p in
                     if let i = NSImage(contentsOfFile: p) {
                         Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: 460, maxHeight: 300, alignment: .leading).clipShape(RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.edge)) }
@@ -258,15 +268,36 @@ struct MateChat: View {
             }
         }
     }
+    /// Everybody's questions, whoever asks: answered here, so this is the only chat you need.
+    @ViewBuilder private var asked: some View {
+        let mine = m.chats.compactMap { c -> (AgentChat, LiveAsk)? in guard c.source == .here, c.id != "mate-" + id, let a = team.status[String(c.id.dropFirst(5))]?.asks.first else { return nil }; return (c, a) }
+        let others = m.chats.compactMap { c in m.asks[c.conversation].map { (c, $0) } }
+        if !mine.isEmpty || !others.isEmpty {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 10) {
+                    ForEach(mine, id: \.1.id) { c, a in VStack(alignment: .leading, spacing: 4) { asker(c); AskCard(team: team, key: String(c.id.dropFirst(5)), ask: a, narrow: true) } }
+                    ForEach(others, id: \.1.id) { c, a in VStack(alignment: .leading, spacing: 4) { asker(c); DeskAskCard(m: m, ask: a) } }
+                }
+            }.frame(maxHeight: 330).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+    private func asker(_ c: AgentChat) -> some View {
+        Button { m.show(c) } label: { HStack(spacing: 6) { Keeper(chat: c, species: m.keeper(c), size: 26); Text(c.title).font(rounded(12.5, .semibold)).foregroundColor(.moss); Text(c.project).font(rounded(11.5)).foregroundColor(.soft) }.lineLimit(1).contentShape(Rectangle()) }.buttonStyle(.plain)
+    }
     /// Work the lead passed on, with how it's going.
-    private func given(_ g: TeamModel.Line.Given) -> some View {
-        let x = team.team[g.mate], c = m.chat(mate: g.mate)
+    private func isLatest(_ l: TeamModel.Line, _ g: TeamModel.Line.Given) -> Bool {
+        team.talk(id).last { x in g.chat == nil && x.from == g.mate || x.given?.contains { $0.mate == g.mate && $0.chat == g.chat } == true }?.id == l.id
+    }
+    /// `now`: it's the last thing they were given, so how they're doing is about this.
+    private func given(_ g: TeamModel.Line.Given, now: Bool) -> some View {
+        let x = team.team[g.mate], c = g.chat.map { id in m.chats.first { $0.id == id } } ?? m.chat(mate: g.mate), who = g.chat == nil ? x?.name ?? "Someone who left" : c?.title ?? "A chat that's gone"
         return Button { if let c { m.show(c) } } label: {
             HStack(alignment: .top, spacing: 9) {
-                if let c { Keeper(chat: c, species: m.keeper(mate: g.mate), size: 34) }
+                if let c { Keeper(chat: c, species: m.keeper(c), size: 34) }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) { Text("\(x?.name ?? "Someone who left") has this").font(rounded(12.5, .semibold)).foregroundColor(.moss); if let c, c.state == .working || c.state == .needsYou { Text(c.state.title).font(rounded(11, .medium)).foregroundColor(c.state == .needsYou ? .berry : .leafDark) } }
+                    HStack(spacing: 6) { Text(g.chat == nil ? "\(who) has this" : "\(who) gets this when it's done with this step").lineLimit(2).multilineTextAlignment(.leading).font(rounded(12.5, .semibold)).foregroundColor(.moss); if now, let c, c.state == .working || c.state == .needsYou { Text(c.state.title).font(rounded(11, .medium)).foregroundColor(c.state == .needsYou ? .berry : .leafDark) } }
                     Text(g.text).font(rounded(12.5)).foregroundColor(.soft).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    if now, let c, !c.subs.isEmpty { SubRow(subs: c.subs) }
                 }
                 Spacer(minLength: 0)
             }.padding(10).background(RoundedRectangle(cornerRadius: 12).fill(.white)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge)).contentShape(Rectangle())
@@ -280,7 +311,7 @@ struct MateChat: View {
             VStack(alignment: .leading, spacing: 7) {
                 Text(x.map { "\($0.name) · \(AgentProject.name($0.folder))" } ?? "Someone who left").font(rounded(12.5, .semibold)).foregroundColor(.moss)
                 Words(text: l.text)
-                if let c { Button("Answer \(x?.name ?? "")") { m.show(c); m.talkFocus += 1 }.buttonStyle(Pill()) }
+                if let c { HStack(spacing: 7) { Button("Answer \(x?.name ?? "")") { m.address(x?.name ?? "") }.buttonStyle(Pill()); Button("See its chat") { m.show(c) }.buttonStyle(.plain).font(rounded(12)).foregroundColor(.leafDark) } }
             }
             Spacer(minLength: 0)
         }.padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Color.mint.opacity(0.55)))

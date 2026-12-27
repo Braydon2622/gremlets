@@ -18,6 +18,7 @@ import Foundation
 /// | `p-<room>`      | iPhone     | an inbox: the phone's last notes (`PhoneNote`), numbered |
 /// | `pw-<room>`     | Watch      | the same, from the watch                                 |
 /// | `a-<room>`      | Mac        | AI usage stats (`AIStatsNote`)                           |
+/// | `b-<room>`      | Mac        | the main chat and the board (`BoardNote`)                |
 /// | `ap-<room>`     | PC         | the PC's AI usage stats                                  |
 ///
 /// There's no daily quota like ntfy's, and no 4 KB cap, so desk notes can carry whole diffs.
@@ -31,6 +32,8 @@ public enum CloudBox {
         case widget = "w", desk = "d", reviews = "v", pcDesk = "dp", pcReviews = "vp", phone = "p", watch = "pw"
         /// A whole conversation the phone asked to read (DeskTranscript), written by the Mac.
         case transcript = "t"
+        /// The main chat and the board (BoardNote), written by the Mac while the phone is looking.
+        case board = "b"
         /// A picture shared from the phone (SharedImage), written by the phone for the Mac to save and hand to Claude.
         case image = "i"
         /// A computer's AI usage stats (`AIStatsNote`, AIStatsRelay.swift): the Mac's, and a PC's.

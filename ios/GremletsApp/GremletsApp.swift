@@ -12,11 +12,13 @@ import Combine
 struct GremletsApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = PhoneModel()
+    @StateObject private var board = BoardStore()
 
     var body: some Scene {
         WindowGroup {
             RootView()
                 .environmentObject(model)
+                .environmentObject(board)
                 .onOpenURL { model.open($0) }
         }
     }
@@ -500,12 +502,22 @@ final class PhoneModel: ObservableObject {
 
     /// Asks the Mac for a session's whole conversation and waits (up to ~30 s) for it to land in iCloud.
     /// Nil when it didn't come; the error says why.
-    func transcript(_ session: String) async -> (DeskTranscript?, String?) {
+    func transcript(_ session: String, board: Bool = false) async -> (DeskTranscript?, String?) {
+        #if DEBUG
+        if board, let d = BoardStore.bridge {
+            try? JSONEncoder().encode(["action": "read", "session": session]).write(to: d.appendingPathComponent("phone-\(UUID().uuidString).json"), options: .atomic)
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .seconds(1))
+                if let t = (try? Data(contentsOf: d.appendingPathComponent("transcript.json"))).flatMap({ try? JSONDecoder().decode(DeskTranscript.self, from: $0) }), t.session == session { return (t, nil) }
+            }
+            return (nil, "Nothing came over the bridge.")
+        }
+        #endif
         if demo { try? await Task.sleep(for: .seconds(0.6)); return (Demo.transcript(session: session), nil) }
         guard let p = pairing else { return (nil, "Pair with your Mac first.") }
         if WidgetStore.macVia == "ntfy" { return (nil, "Whole conversations come through iCloud. Turn on iCloud in Gremlets on your Mac (Settings → iPhone).") }
         let asked = Date().timeIntervalSince1970
-        guard await PhoneSender.send(action: "transcript", session: session) else { return (nil, "Couldn't reach your Mac. Check the internet connection.") }
+        guard await PhoneSender.send(action: board ? "read" : "transcript", session: session) else { return (nil, "Couldn't reach your Mac. Check the internet connection.") }
         let name = p.cloudName(.transcript)
         for i in 0..<15 {
             try? await Task.sleep(for: .seconds(i == 0 ? 3 : 2))
@@ -583,6 +595,8 @@ struct MachineChat: Identifiable, Equatable {
 struct TranscriptRef: Identifiable, Equatable {
     var session: String
     var project: String
+    /// From the board: `session` is the chat's own id there.
+    var board = false
     var id: String { session }
 }
 

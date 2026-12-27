@@ -97,9 +97,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let p = PushLink(pairing: { [weak self] in self?.widget.pairing })
         p.onShowSession = { [weak self] id in self?.showSession(id: id) }
         p.onChange = { [weak self] in self?.rebuildMenu() }
-        p.onDesk = { [weak self] n in self?.desk.phone(n) }
+        p.onDesk = { [weak self] n in guard let self else { return }; if !self.board.phone(n) { self.desk.phone(n) } }
         p.hasOpenAsk = { [weak self] id in self?.desk.hasOpen(session: id) ?? false }
-        p.fastPoll = { [weak self] in self?.desk.wantsFastPoll ?? false }
+        p.fastPoll = { [weak self] in self.map { $0.desk.wantsFastPoll || $0.board.watched } ?? false }
         return p
     }()
     /// The remote desk: Claude's prompts answered from the iPhone, queued tasks, `gremlet watch` jobs, the overnight
@@ -160,6 +160,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         return AgentsWindow(model: m)
     }()
+    /// The main chat and the board on the iPhone (BoardLink.swift).
+    private lazy var board = BoardLink(model: agents.model, desk: desk)
     private var agentsHotKey: HotKey?
     @objc func openAgents() { agents.show() }
     @objc func openAgentsNeeding() { agents.show(needsYou: true) }
@@ -255,6 +257,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let badge = agents.isOpen && agents.model.needs > 0 ? "\(agents.model.needs)" : nil
         if NSApp.dockTile.badgeLabel != badge { NSApp.dockTile.badgeLabel = badge }
         guard widget.isPaired else { desk.tick(); return }
+        board.tick()
         let snap = widgetSnapshot()
         widget.offer(snap, claude: claude) { [weak self] in self?.push.widgetNoteSent() }
         push.maybeRecap(snap.stats, extra: desk.recapExtras())
@@ -361,7 +364,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         wm.addItem(recap)
         let names = NSMenuItem(title: "Show Project Names on the iPhone", action: #selector(togglePhoneNames), keyEquivalent: "")
         names.target = self; names.state = phoneNames ? .on : .off
-        names.toolTip = "Off: the iPhone shows \"Project 1\", \"Project 2\" instead of your project names, and no summaries."
+        names.toolTip = "Off: the iPhone shows \"Project 1\", \"Project 2\" instead of your project names, and no summaries, on widgets, alerts and the Lock Screen. The Chat tab in the app always shows names."
         wm.addItem(names)
         wm.addItem(.separator())
         let hooks = ClaudeSetup.installed
@@ -1560,6 +1563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if let pick = query["choose"]?.removingPercentEncoding { l.first { $0.title == pick }.map(runItem) }
                 return (200, String(decoding: (try? JSONSerialization.data(withJSONObject: ["items": l.map(\.title), "out": t.conversation.flatMap { buddy.creatureID(session: $0) }.flatMap { id in world.creatures.first { $0.id == id }?.species.id } ?? "", "keeper": m.book.keepers[t.chatID] ?? "", "all": world.creatures.map(\.species.id), "saved": UserDefaults.standard.stringArray(forKey: rosterKey) ?? [], "bubble": overlay.hasBubbles, "waiting": world.creatures.contains { $0.job?.needsYou == true }] as [String: Any])) ?? Data(), as: UTF8.self))
             }
+            if let op = query["do"], op.hasPrefix("phone") { return (200, board.test(op, query.mapValues { $0.removingPercentEncoding ?? $0 })) }
             if let op = query["do"] { return (200, teamTest(m, op, query.mapValues { $0.removingPercentEncoding ?? $0 })) }
             if query["shut"] != nil { agents.toggle(); return (200, #"{"ok":true}"#) }
             if query["close"] != nil { m.draft = nil; m.palette = nil }

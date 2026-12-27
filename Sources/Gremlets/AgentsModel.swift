@@ -66,6 +66,8 @@ final class AgentsModel: ObservableObject {
     private var searchTurn = 0
     private let bookFile: URL
     var isOpen = false
+    /// Your phone shows the board, so it's kept as fresh as an open window.
+    var onPhone = false
     /// In front, with you in it.
     var inUse: () -> Bool = { false }
 
@@ -94,8 +96,9 @@ final class AgentsModel: ObservableObject {
             if let x = self.team.team.who(name) { return x.id }
             // A project nobody has yet: someone joins for it, with the same say as the others.
             guard let p = self.orphans.first(where: { $0.name.lowercased() == name.trimmingCharacters(in: .whitespaces).lowercased() }) else { return nil }
-            return self.join(p.folder!, trust: self.team.team.mates.first { $0.leads != true }?.trust ?? .ask)
+            return self.join(p.folder!)
         }
+        team.reach = { [weak self] title, text in self?.reach(title, text) }
         team.task = { [weak self] in self?.addPlan($0) }
         team.handled = { [weak self] id in self?.change { $0.seen["mate-" + id] = Date().timeIntervalSince1970 } }
     }
@@ -111,9 +114,9 @@ final class AgentsModel: ObservableObject {
             if limits != desk.limits { limits = desk.limits }
             if schedules != desk.schedule.all { schedules = desk.schedule.all }
         }
-        guard !scanning, force || now - lastScan > (isOpen ? 4 : 20) else { return }
+        guard !scanning, force || now - lastScan > (isOpen || onPhone ? 4 : 20) else { return }
         scanning = true; lastScan = now
-        let wait = waiting(), seen = book.seen, read = force || now - lastCatchUp > (isOpen ? 12 : 120) || !ready
+        let wait = waiting(), seen = book.seen, read = force || now - lastCatchUp > (isOpen || onPhone ? 12 : 120) || !ready
         if read { lastCatchUp = now }
         feed.queue.async { [feed] in
             // The list first (the app's own chats are known at once), then the words, then the list with them.
@@ -158,9 +161,11 @@ final class AgentsModel: ObservableObject {
 
     var isList: Bool { if case .chats = page { return true }; return false }
     var filter: AgentBoard.Filter { if case .chats(let f) = page { return f }; return .all }
-    var shown: [AgentChat] { AgentBoard.list(chats, book: book, filter: filter, search: search, hits: Set(chats.filter { hits[$0.conversation] != nil }.map(\.id))) }
+    /// Everybody but the main chat, which has a page of its own.
+    var others: [AgentChat] { let l = team.team.lead?.chatID; return chats.filter { $0.id != l } }
+    var shown: [AgentChat] { AgentBoard.list(others, book: book, filter: filter, search: search, hits: Set(chats.filter { hits[$0.conversation] != nil }.map(\.id))) }
     var current: AgentChat? { chats.first { $0.id == selected } }
-    func count(_ f: AgentBoard.Filter) -> Int { AgentBoard.list(chats, book: book, filter: f).count }
+    func count(_ f: AgentBoard.Filter) -> Int { AgentBoard.list(others, book: book, filter: f).count }
     var needs: Int { count(.state(.needsYou)) }
     func keeper(_ c: AgentChat) -> LoadedSpecies? { (book.keepers[c.id] ?? cast.first).flatMap { species[$0] } }
     /// The Gremlet a conversation should get on the desktop: the same one it has here.
@@ -259,15 +264,30 @@ final class AgentsModel: ObservableObject {
             objectWillChange.send(); reply = ""
         } else if c.gone { say("Claude has cleaned this one up, so it can only be read here.") } else { bringIn(c, saying: t); reply = "" }
     }
-    /// A chat from the Claude app or Terminal joins the team, knowing everything it knew there.
     func bringIn(_ c: AgentChat, saying t: String) {
+        guard let id = join(c) else { return }
+        page = .mate(id); team.send(t, to: id)
+    }
+    /// The chats your main chat can hand something to: not Codex's (nothing can write to those) or cleaned-up ones.
+    private var reachable: [AgentChat] { AgentBoard.list(chats, book: book, filter: .all).filter { $0.source != .here && $0.source != .codex && !$0.gone } }
+    private func reach(_ title: String, _ text: String) -> TeamModel.Reached? {
+        let t = title.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”")).lowercased()
+        return reachable.first { $0.title.lowercased() == t }.flatMap { reach($0, text) }
+    }
+    private func reach(_ c: AgentChat, _ text: String) -> TeamModel.Reached? {
+        if c.state == .working { desk.leave(text, for: c.conversation); return .left(chat: c.id) }
+        return join(c).map { .joined($0) }
+    }
+    /// A chat from the Claude app or Terminal joins the team, knowing everything it knew there.
+    private func join(_ c: AgentChat) -> String? {
+        if let x = team.team.mates.first(where: { $0.from == c.id }) { return x.id }
         let home = FileManager.default.homeDirectoryForCurrentUser.path
-        guard let id = hire(folder: FileManager.default.fileExists(atPath: c.folder) ? c.folder : home, name: AgentBoard.short(c.title), keeper: book.keepers[c.id]) else { return }
-        let old = (peek?.entries ?? []).filter { $0.role != .tool }.suffix(30).map { e in TeamModel.Line(who: e.role == .you ? .you : .agent, text: e.text, at: e.at ?? c.lastActive) }
+        guard let id = hire(folder: FileManager.default.fileExists(atPath: c.folder) ? c.folder : home, name: AgentBoard.short(c.title), keeper: book.keepers[c.id], { $0.trust = team.team.newTrust ?? .ask; $0.from = c.id }) else { return nil }
+        let old = (selected == c.id ? peek?.entries ?? [] : []).filter { $0.role != .tool }.suffix(30).map { e in TeamModel.Line(who: e.role == .you ? .you : .agent, text: e.text, at: e.at ?? c.lastActive) }
         team.seed(id, old + [.init(who: .note, text: "Carrying on here. The original chat stays as it was.")])
         team.change { $0[id]?.conversation = c.conversation; $0[id]?.workFolder = c.folder; $0[id]?.branchOff = true }
         change { $0.seen[c.id] = Date().timeIntervalSince1970 }
-        page = .mate(id); team.send(t, to: id)
+        return id
     }
 
     // MARK: The team
@@ -288,7 +308,7 @@ final class AgentsModel: ObservableObject {
 
     /// Your projects nobody on the team looks after yet.
     var orphans: [AgentBoard.Project] {
-        let have = Set(team.team.mates.filter { $0.helps == nil && $0.leads != true }.compactMap { AgentProject.root($0.folder) })
+        let have = Set(team.team.mates.filter(\.looksAfter).compactMap { AgentProject.root($0.folder) })
         return AgentBoard.projects(chats.filter { $0.source != .here }, book: book).filter { p in p.folder.map { !have.contains($0) && FileManager.default.fileExists(atPath: $0) } ?? false }
     }
     /// One for each project. They read up on it when you first talk to them, so this costs nothing.
@@ -298,20 +318,25 @@ final class AgentsModel: ObservableObject {
         say(l.isEmpty ? "Every project already has someone." : "\(l.count) new on the team, one for each project.")
     }
     @discardableResult
-    private func join(_ folder: String, trust: Teammate.Trust = .ask) -> String? { hire(folder: folder, job: "Looks after \(AgentProject.name(folder)). Reads up on it before answering.") { $0.trust = trust } }
+    func join(_ folder: String) -> String? { hire(folder: folder, job: "Looks after \(AgentProject.name(folder)). Reads up on it before answering.") { $0.trust = team.team.newTrust ?? .ask } }
+    /// What everybody may do alone, now and whoever joins later.
+    func trustAll(_ t: Teammate.Trust) {
+        team.change { x in x.newTrust = t; for i in x.mates.indices where x.mates[i].leads != true { x.mates[i].trust = t } }
+        for x in team.team.mates { team.restart(x.id) }
+        say("Everyone: \(t.title.lowercased()).")
+    }
 
     /// The page that puts a cursor in the box you talk to the lead with.
     @Published var talkFocus = 0
 
-    /// One click: a lead, and someone for each project. Nothing is sent to Claude until you say something.
-    func setUp(_ folders: [String], trust: Teammate.Trust) {
+    /// The main chat is always there. Somebody joins for a project the first time you want something done in it, and
+    /// nothing is sent to Claude until you say something.
+    func ensureLead() {
+        guard team.team.lead == nil else { return }
         let home = feed.folder.appendingPathComponent("Team/Lead")
         try? FileManager.default.createDirectory(at: home, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
         // The lead only passes things on, so the quicker model does it.
-        if team.team.lead == nil { hire(folder: home.path, job: "") { $0.leads = true; $0.model = "sonnet" } }
-        let have = Set(team.team.mates.filter { $0.leads != true }.map(\.folder))
-        for f in folders.sorted() where !have.contains(f) && FileManager.default.fileExists(atPath: f) { join(f, trust: trust) }
-        page = .home; talkFocus += 1
+        if let id = hire(folder: home.path, job: "", { $0.leads = true; $0.model = "sonnet" }) { team.load(id) }
     }
     static func chooseFolders() -> [String] {
         let p = NSOpenPanel(); p.canChooseDirectories = true; p.canChooseFiles = false; p.allowsMultipleSelection = true; p.prompt = "Add"
@@ -319,15 +344,29 @@ final class AgentsModel: ObservableObject {
     }
     /// Another project for the team.
     func addProjects() {
-        let trust = team.team.mates.first { $0.leads != true }?.trust ?? .ask
-        let ids = Self.chooseFolders().compactMap { f in team.team.mates.contains { $0.leads != true && $0.helps == nil && $0.folder == f } ? nil : join(f, trust: trust) }
+        let ids = Self.chooseFolders().compactMap { f in team.team.mates.contains { $0.looksAfter && $0.folder == f } ? nil : join(f) }
         if let id = ids.first { page = .mate(id); say(ids.count == 1 ? "\(team.team[id]?.name ?? "Someone") looks after it now." : "\(ids.count) new on the team.") }
     }
     /// Your words to the lead.
-    func tellLead(_ t: String) { page = .home; team.tellLead(t) }
+    /// One that starts with "@" and a project's name or a chat's title goes straight there.
+    /// `away`: you wrote it on your phone, so the window stays on whatever it shows.
+    func tellLead(_ t: String, away: Bool = false) {
+        ensureLead(); if !away { page = .home }
+        let l = orphans.filter { p in !reachable.contains { $0.title.lowercased() == p.name.lowercased() } }, open = reachable
+        // The longest name that fits wins, whoever has it.
+        guard let (id, what) = Team.called(t, team.team.callable.map { ($0.0, "m" + $0.1) } + l.map { ($0.name, "p" + $0.folder!) } + open.map { ($0.title, "c" + $0.id) }), !id.hasPrefix("m") else { team.tellLead(t); return }
+        if id.hasPrefix("p") { if let x = join(String(id.dropFirst())) { team.tell(x, what, wrote: t) }; return }
+        guard let c = open.first(where: { "c" + $0.id == id }), let r = reach(c, what) else { return }
+        switch r { case .joined(let x): team.tell(x, what, wrote: t); case .left(let c): team.left(what, chat: c, wrote: t) }
+    }
+    /// Puts "@name " in the main chat's box, with the cursor after it.
+    func address(_ name: String) {
+        ensureLead(); page = .home
+        if let l = team.team.lead { team.draft[l.id] = "@\(name) " }
+        talkFocus += 1
+    }
     /// Something on the task list gets going.
     func start(_ p: AgentBook.Plan) {
-        guard team.team.lead != nil else { newAgent(plan: p); return }
         change { b in if let i = b.plans.firstIndex(where: { $0.id == p.id }) { b.plans[i].lane = .now } }
         tellLead("Get this going now: \(p.text)" + (p.folder.map { " (project: \(AgentProject.name($0)))" } ?? ""))
     }
@@ -540,10 +579,10 @@ final class AgentsModel: ObservableObject {
         func fits(_ s: String) -> Bool { let l = s.lowercased(); return q.allSatisfy { l.contains($0) } }
         let c = current
         var acts: [Command] = [
-            Command(id: "home", title: "Home", detail: "Talk to your lead", run: { self.page = .home; self.talkFocus += 1 }),
+            Command(id: "home", title: "Main chat", detail: "Talk to everyone from one place", run: { self.page = .home; self.talkFocus += 1 }),
             Command(id: "new", title: "New agent", detail: "N", run: { self.newAgent() }),
             Command(id: "next", title: "Next one that needs you", detail: "W", run: { self.nextWaiting() }),
-            Command(id: "round", title: "Round everyone up", detail: "Your lead says where they all stand", run: { self.roundUp() }),
+            Command(id: "round", title: "Round everyone up", detail: "Your main chat says where they all stand", run: { self.roundUp() }),
             Command(id: "plan", title: "Tasks", detail: "", run: { self.page = .plan }),
             Command(id: "playbooks", title: "Playbooks", detail: "Jobs that go step by step", run: { self.page = .playbooks }),
             Command(id: "lessons", title: "Lessons", detail: "What every agent knows about you", run: { self.page = .lessons }),

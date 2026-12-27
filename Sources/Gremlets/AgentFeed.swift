@@ -65,6 +65,7 @@ final class AgentFeed {
                     let busy = p?.busy ?? false
                     c.state = AgentBoard.state(busy: busy, waiting: (p?.waiting ?? false) || (busy && waiting.contains(c.conversation)), asks: v.asks,
                                                turnEnded: v.turnEnded, focused: v.focused, seen: seen[c.id] ?? 0, now: now)
+                    if c.live, c.state == .working || c.state == .needsYou { c.subs = subs(c.conversation, now: now) }
                     if c.state == .working { c.note = k?.facts.last.map(\.text).flatMap(Self.line) ?? c.note }
                     out.append(c)
                 }
@@ -84,6 +85,7 @@ final class AgentFeed {
             let fresh = p != nil || now - c.lastActive < 86400
             c.state = AgentBoard.state(busy: p?.busy ?? false, waiting: (p?.waiting ?? false) || (p?.busy == true && waiting.contains(id)), asks: asks,
                                        turnEnded: fresh ? c.lastActive : 0, focused: 0, seen: seen[id] ?? 0, now: now)
+            if p?.busy == true { c.subs = subs(id, now: now) }
             out.append(c)
         }
         // Codex's own list (a chat can be on it more than once: the last line is the latest).
@@ -93,6 +95,20 @@ final class AgentFeed {
             out += codex.values
         }
         return out
+    }
+
+    /// The sub-agents a running chat has out, and the ones that came back in the last half hour. Claude keeps a note
+    /// and a conversation for each beside the chat's own file.
+    private func subs(_ id: String, now: Double) -> [SubAgent] {
+        guard let k = index[id] else { return [] }
+        let dir = URL(fileURLWithPath: (k.path as NSString).deletingPathExtension + "/subagents")
+        var out: [(SubAgent, Double)] = []
+        for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasSuffix(".meta.json") {
+            let name = String(f.lastPathComponent.dropLast(10))
+            guard let s = Self.stat(dir.appendingPathComponent(name + ".jsonl")) ?? Self.stat(f), now - s.changed < 1800, let d = try? Data(contentsOf: f), let a = SubAgent.parse(d, id: name) else { continue }
+            out.append((a, s.changed))
+        }
+        return out.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
     private static func line(_ s: String) -> String? {

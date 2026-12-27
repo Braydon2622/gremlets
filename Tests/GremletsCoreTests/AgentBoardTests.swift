@@ -121,4 +121,26 @@ import Testing
         #expect(try JSONDecoder().decode(AgentBook.self, from: Data("{}".utf8)) == AgentBook())
         #expect(AgentBoard.age(100, now: 100 + 7200) == "2 h")
     }
+
+    @Test func theBoardGroupsEveryoneByProject() {
+        func c(_ id: String, _ f: String, _ s: AgentChat.State, _ at: Double, _ src: AgentChat.Source = .app) -> AgentChat { AgentChat(id: id, conversation: id, source: src, title: id, folder: f, state: s, lastActive: at) }
+        var gone = c("old", "/p/shop", .idle, 9); gone.archived = true
+        let g = AgentBoard.groups([c("main", "/p/Agents", .working, 99, .here), c("mate-a", "/p/shop", .idle, 1, .here), c("s1", "/p/shop", .idle, 5), c("t1", "/p/trail", .working, 2),
+                                   c("n1", "/p/notes", .needsYou, 1), c("l1", "", .idle, 50), gone], book: AgentBook(), leads: ["mate-a"], main: "main")
+        #expect(g.map(\.name) == ["notes", "trail", "shop", AgentProject.loose], "Needs you, working, then the latest; loose ones last")
+        #expect(g[2].lead?.id == "mate-a" && g[2].chats.map(\.id) == ["s1"] && g[2].up == 0 && g[1].up == 1)
+        #expect(g[1].lead == nil)
+    }
+    @Test func readsClaudesNoteAboutASubAgent() {
+        #expect(SubAgent.parse(Data(#"{"agentType":"Explore","description":"Find the cart","finished":true}"#.utf8), id: "a") == SubAgent(id: "a", what: "Find the cart", back: true))
+        #expect(SubAgent.parse(Data(#"{"agentType":"Explore"}"#.utf8), id: "a") == SubAgent(id: "a", what: "Explore"))
+        #expect(SubAgent.parse(Data("x".utf8), id: "a") == nil)
+    }
+
+    @Test func aShortNameDoesntStopMidPhrase() {
+        #expect(AgentBoard.short("Order page for the bakery") == "Order page")
+        #expect(AgentBoard.short("Menu page with photos") == "Menu page with photos")
+        #expect(AgentBoard.short("What to look for") == "What to look for")
+        #expect(AgentBoard.short("") == "")
+    }
 }

@@ -321,8 +321,8 @@ final class AgentsModel: ObservableObject {
     func join(_ folder: String) -> String? { hire(folder: folder, job: "Looks after \(AgentProject.name(folder)). Reads up on it before answering.") { $0.trust = team.team.newTrust ?? .ask } }
     /// What everybody may do alone, now and whoever joins later.
     func trustAll(_ t: Teammate.Trust) {
-        team.change { x in x.newTrust = t; for i in x.mates.indices where x.mates[i].leads != true { x.mates[i].trust = t } }
-        for x in team.team.mates { team.restart(x.id) }
+        team.change { $0.newTrust = t }
+        for x in team.team.mates { team.trust(x.id, t) }
         say("Everyone: \(t.title.lowercased()).")
     }
 

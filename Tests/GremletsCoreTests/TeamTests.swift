@@ -150,6 +150,7 @@ import Testing
         #expect(r.text == "All done.\n/Users/x/shop/out/shot one.png")
         #expect(r.lesson == "Prices in dollars." && r.hands == [.init(name: "Pebble", text: "update the map")] && r.pictures == ["/Users/x/shop/out/shot one.png"])
         #expect(TeamReply("see https://a.b/c.png").pictures.isEmpty)
+        #expect(TeamReply("Here:\n`/Users/x/final look/v4 files (test)/2 Golem.jpg`").pictures == ["/Users/x/final look/v4 files (test)/2 Golem.jpg"])
         #expect(TeamReply("```\nLesson: not one\n```").lesson == nil)
     }
 
@@ -184,6 +185,15 @@ import Testing
         let c = ((json(LiveLine.choose(b, ["Tea?": "Yes"]))["response"] as? [String: Any])?["response"] as? [String: Any])?["updatedInput"] as? [String: Any]
         #expect((c?["answers"] as? [String: String]) == ["Tea?": "Yes"] && c?["questions"] != nil)
     }
+    @Test func showsThePictureItAsksAbout() {
+        func ask(_ tool: String, _ path: String) -> LiveAsk? {
+            let l = "{\"type\":\"control_request\",\"request_id\":\"r\",\"request\":{\"subtype\":\"can_use_tool\",\"tool_name\":\"\(tool)\",\"input\":{\"file_path\":\"\(path)\"},\"tool_use_id\":\"t\"}}"
+            if case .ask(let a)? = LiveLine.parse(Data(l.utf8)).first { return a }; return nil
+        }
+        #expect(ask("Read", "/tmp/ref0.JPG")?.picture == "/tmp/ref0.JPG" && ask("Read", "/tmp/a.txt")?.picture == nil && ask("Write", "/tmp/a.png")?.picture == nil)
+        var n = BoardNote(at: 0, name: "x"); n.asks = [.init(id: "1", key: "k", name: "n", title: "Read a.jpg", picture: Data(count: 60_000))]
+        #expect(n.fitted().asks[0].picture != nil && n.fitted(20_000).asks[0].picture == nil)
+    }
     @Test func startsClaudeTheRightWay() {
         var m = Teammate(id: "abcdef", name: "Moss 2", folder: "/x", at: 0)
         #expect(!LiveLine.arguments(m, brief: "b", conversation: nil).contains { $0.contains("bypass") || $0.contains("skip-permissions") })
@@ -193,6 +203,10 @@ import Testing
         // A chat of its own gets its id from us; carrying on never does.
         #expect(LiveLine.arguments(m, brief: "b", conversation: nil, newID: "n").contains("n") && !LiveLine.arguments(m, brief: "b", conversation: "s", newID: "n").contains("n"))
         #expect(LiveLine.arguments(m, brief: "b", conversation: "s", branchOff: true, newID: "n").contains("n"))
+        m.trust = .auto
+        #expect(LiveLine.arguments(m, brief: "b", conversation: nil).contains("auto") && !LiveLine.arguments(m, brief: "b", conversation: nil, talkOnly: true).contains("auto"))
+        let sw = json(LiveLine.trust(.auto, id: "x"))["request"] as? [String: Any]
+        #expect(sw?["subtype"] as? String == "set_permission_mode" && sw?["mode"] as? String == "auto")
         m.trust = .edit
         let talk = LiveLine.arguments(m, brief: "b", conversation: nil, talkOnly: true)
         #expect(talk.contains("manual") && talk.contains("Bash,Edit,Write,NotebookEdit") && !talk.contains { $0.hasPrefix("--worktree") })

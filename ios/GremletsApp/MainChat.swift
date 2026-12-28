@@ -147,6 +147,7 @@ struct MainChatView: View {
     @State private var page = Self.startPage
     @State private var reading: TranscriptRef?
     @FocusState private var typing: Bool
+    @ObservedObject private var voice = VoiceInput.shared
 
     enum Page: String, CaseIterable { case chat = "Chat", board = "Board" }
 
@@ -175,6 +176,8 @@ struct MainChatView: View {
             }
         }
         .tint(.atWork)
+        .onChange(of: phase) { _, p in if p != .active { voice.stop() } }
+        .onChange(of: showing) { _, s in if !s { voice.stop() } }
         .task(id: "\(showing)\(phase == .active)\(model.pairing?.room ?? "")\(model.demo)") {
             board.setDemo(model.demo)
             if showing, phase == .active { await board.look() }
@@ -249,7 +252,7 @@ struct MainChatView: View {
     }
 
     private var composer: some View {
-        let empty = board.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        let empty = board.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, hearing = voice.listening("phone.main")
         return VStack(alignment: .leading, spacing: 8) {
             if !names.isEmpty {
                 ScrollView(.horizontal, showsIndicators: false) {
@@ -259,8 +262,15 @@ struct MainChatView: View {
             HStack(alignment: .bottom, spacing: 8) {
                 TextField("What do you want done?", text: $board.draft, axis: .vertical).lineLimit(1...7).focused($typing)
                     .padding(.horizontal, 14).padding(.vertical, 9).background(.background.secondary, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Button { board.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)) }.disabled(empty).accessibilityLabel("Send")
+                // Speak instead of typing: the words go into the box, to check before you send.
+                Button { typing = false; voice.toggle("phone.main", text: board.draft) { board.draft = $0 } } label: {
+                    Image(systemName: hearing ? "stop.circle.fill" : "mic.circle.fill").font(.system(size: 34)).foregroundStyle(hearing ? .red : .secondary)
+                        .symbolEffect(.pulse, isActive: hearing)
+                }.accessibilityLabel(hearing ? "Stop listening" : "Speak your message")
+                Button { voice.stop(); board.send() } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)) }.disabled(empty).accessibilityLabel("Send")
             }.padding(.horizontal)
+            if hearing { Text("Listening… your words go into the box.").font(.footnote).foregroundStyle(.secondary).padding(.horizontal, 22) }
+            else if let p = voice.problem { Text(p).font(.footnote).foregroundStyle(.orange).padding(.horizontal, 22) }
         }.padding(.vertical, 8).background(.bar)
     }
     /// While you write "@…": who that could be.
@@ -476,6 +486,10 @@ struct BoardAskCard: View {
     }
 
     @ViewBuilder private var permission: some View {
+        if let i = ask.picture.flatMap(UIImage.init(data:)) {
+            Image(uiImage: i).resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: 280, alignment: .leading).clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .accessibilityLabel("The picture it wants to look at")
+        }
         if let d = ask.detail {
             if ask.plan { ChatWords(text: d) }
             else {

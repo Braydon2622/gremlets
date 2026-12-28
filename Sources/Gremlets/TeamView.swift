@@ -49,6 +49,10 @@ struct AskCard: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(ask.title).font(rounded(14, .semibold))
             if ask.questions.isEmpty {
+                if let p = ask.picture, let i = NSImage(contentsOfFile: p) {
+                    Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: narrow ? 260 : 460, maxHeight: narrow ? 170 : 300, alignment: .leading).clipShape(RoundedRectangle(cornerRadius: 10)) }
+                        .buttonStyle(.plain).help("Open it").accessibilityLabel("Picture: \((p as NSString).lastPathComponent)")
+                }
                 if let d = ask.detail {
                     ScrollView { Group { if ask.tool == "ExitPlanMode" { Words(text: d) } else { Text(d).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled) } }.frame(maxWidth: .infinity, alignment: .leading) }
                         .frame(maxHeight: narrow ? 130 : 240).fixedSize(horizontal: false, vertical: true)
@@ -60,6 +64,9 @@ struct AskCard: View {
                     Button("No") { team.deny(key, ask, why: own) }.buttonStyle(Pill())
                     }
                     TextField("Or say what you'd rather", text: $own).textFieldStyle(.plain).font(rounded(12.5)).onSubmit { if !own.isEmpty { team.deny(key, ask, why: own) } }
+                }
+                if ask.tool != "ExitPlanMode", let m = team.team[key], m.leads != true, m.trust != .auto {
+                    Button("Asked too often? Put \(m.name) on Auto") { team.trust(key, .auto) }.buttonStyle(.plain).font(rounded(12, .semibold)).foregroundColor(.moss).help(Teammate.Trust.auto.explained + " This question still needs your answer.")
                 }
             } else {
                 ForEach(Array(ask.questions.enumerated()), id: \.offset) { _, q in
@@ -99,10 +106,13 @@ struct Composer: View {
     var focus: FocusState<AgentsView.Field?>.Binding
     var send: (String) -> Void
     var extra: (label: String, help: String, run: (String) -> Void)?
+    @ObservedObject private var voice = VoiceInput.shared
 
     var body: some View {
         let t = Binding(get: { team.draft[key] ?? "" }, set: { team.draft[key] = $0 }), empty = t.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return HStack(alignment: .bottom, spacing: 7) {
+        let hearing = voice.listening("mac." + key)
+        return VStack(alignment: .leading, spacing: 4) {
+        HStack(alignment: .bottom, spacing: 7) {
             TextField(hint, text: t, axis: .vertical).textFieldStyle(.plain).font(rounded(13.5)).lineLimit(1...9).focused(focus, equals: .talk).onSubmit { go(t, send) }
                 .padding(.horizontal, 13).padding(.vertical, 9).background(RoundedRectangle(cornerRadius: 16).fill(.white)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.edge))
                 .dropDestination(for: URL.self) { urls, _ in
@@ -112,12 +122,23 @@ struct Composer: View {
                     return !p.isEmpty
                 }
             if let extra { Button(extra.label) { go(t, extra.run) }.buttonStyle(Pill()).disabled(empty).help(extra.help).padding(.bottom, 3) }
+            // Speak instead of typing: the words go into the box, to check before Send.
+            Button { voice.toggle("mac." + key, text: t.wrappedValue) { t.wrappedValue = $0 } } label: {
+                Image(systemName: hearing ? "stop.circle.fill" : "mic.fill").font(.system(size: 14, weight: .semibold)).frame(width: 18, height: 18)
+                    .foregroundStyle(hearing ? Color.red : Color.primary)
+            }.buttonStyle(Pill()).padding(.bottom, 3)
+                .help(hearing ? "Stop listening (it also stops when you pause)" : "Speak your message")
+                .accessibilityLabel(hearing ? "Stop listening" : "Speak your message")
             Button("Send") { go(t, send) }.buttonStyle(Pill(primary: true)).disabled(empty).padding(.bottom, 3)
+        }
+            if hearing { Text("Listening… your words go into the box.").font(rounded(11.5)).foregroundStyle(.secondary).padding(.leading, 13) }
+            else if let p = voice.problem { Text(p).font(rounded(11.5)).foregroundStyle(.orange).padding(.leading, 13) }
         }
     }
     private func go(_ t: Binding<String>, _ f: (String) -> Void) {
         let s = t.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return }
+        if voice.listening("mac." + key) { voice.stop() }
         t.wrappedValue = ""; f(s)
     }
 }

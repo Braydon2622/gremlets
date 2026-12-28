@@ -52,6 +52,8 @@ enum WidgetStore {
         var pcDesk: DeskNote?
         /// Every computer's AI stats (the newest from each, remembered in the App Group).
         var ai: [AIStatsNote] = []
+        /// iCloud (or the old relay) answered, whatever it had for us.
+        var answered = false
     }
 
     static func fetchAll(snapshotOnly: Bool = false) async -> Fetched {
@@ -62,6 +64,7 @@ enum WidgetStore {
         async let ntfy = poll(p)
         let (c, n) = await (cloud, ntfy)
         var f = Fetched()
+        f.answered = c != nil || n != nil
         let cloudSnap = p.openSnapshot(c?[p.cloudName(.widget)])
         let ntfySnap = n.flatMap { p.latest(inPoll: $0) }
         f.snapshot = [cloudSnap, ntfySnap].compactMap { $0 }.max { $0.at < $1.at }

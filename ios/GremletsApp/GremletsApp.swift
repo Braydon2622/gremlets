@@ -538,7 +538,12 @@ final class PhoneModel: ObservableObject {
         await refreshDesk()
     }
 
+    /// Whether what's on screen is what the computers say now.
+    enum Link { case checking, fine, lost }
+    @Published private(set) var link = Link.checking
+
     private func take(_ f: WidgetStore.Fetched) {
+        link = f.answered ? .fine : .lost
         if let d = f.desk {
             if d.pins != desk?.pins { GremletsShortcuts.updateAppShortcutParameters() }
             desk = d

@@ -1937,7 +1937,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let t = CACurrentMediaTime()
         if !hideDuringCalls { inCall = false } else if t - lastCallCheck >= 3 {
             lastCallCheck = t
-            inCall = SystemSignals.cameraInUse() || SystemSignals.microphoneInUse()
+            inCall = SystemSignals.cameraInUse() || !VoiceInput.isListening && SystemSignals.microphoneInUse()
         }
         idleSeconds = SystemSignals.idleSeconds()
         world.userActive = idleSeconds < 90 && !presence.isHidden

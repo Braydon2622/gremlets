@@ -63,6 +63,19 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    /// Something said to the main chat on the Mac, the same way the iPhone's Chat tab sends it ("main", BoardLink.swift).
+    func tellMain(_ text: String) async -> Bool {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let p = WatchStore.pairing else { return false }
+        let n = PhoneNote(at: Date().timeIntervalSince1970, action: "main", text: String(t.prefix(20_000)))
+        guard let sealed = try? p.seal(n), await CloudStore.append(sealed, to: p.cloudName(.watch)) else {
+            message = "Couldn't send. Is the watch signed in to iCloud and online?"
+            return false
+        }
+        message = nil
+        return true
+    }
+
     // The iPhone sends the pairing (room and secret) through WatchConnectivity.
     nonisolated func session(_ session: WCSession, activationDidCompleteWith state: WCSessionActivationState, error: Error?) {
         let ctx = session.receivedApplicationContext
@@ -91,7 +104,10 @@ struct WatchHome: View {
             List {
                 if !model.paired {
                     Text("Open Gremlets on your iPhone to pair this watch.").font(.footnote)
-                } else if model.open.isEmpty {
+                } else {
+                    TalkToMain()
+                }
+                if model.paired && model.open.isEmpty {
                     VStack(alignment: .leading, spacing: 4) {
                         Label("Nothing waiting", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
                         if let s = model.snapshot {
@@ -100,7 +116,7 @@ struct WatchHome: View {
                                 .font(.footnote).foregroundStyle(.secondary)
                         }
                     }
-                } else {
+                } else if model.paired {
                     ForEach(model.open) { a in
                         NavigationLink { AskDetail(item: a) } label: {
                             VStack(alignment: .leading, spacing: 2) {
@@ -114,6 +130,35 @@ struct WatchHome: View {
             }
             .navigationTitle("Claude")
             .refreshable { await model.refresh() }
+        }
+    }
+}
+
+/// Speak to the main chat: the watch's own dictation turns it into words, you see them, then Send.
+struct TalkToMain: View {
+    @EnvironmentObject private var model: WatchModel
+    @State private var said = ""
+    @State private var state = Sent.none
+    enum Sent { case none, sending, sent }
+
+    var body: some View {
+        if said.isEmpty {
+            TextFieldLink(prompt: Text("What do you want done?")) {
+                Label(state == .sent ? "Sent. Say more" : "Talk to the main chat", systemImage: "mic.fill").font(.headline)
+            } onSubmit: { said = $0.trimmingCharacters(in: .whitespacesAndNewlines); state = .none }
+            .foregroundStyle(.green)
+            .accessibilityLabel("Speak a message to the main chat")
+            if state == .sent { Text("The answer shows on your Mac and in the iPhone's Chat tab.").font(.footnote).foregroundStyle(.secondary) }
+        } else {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("“\(said)”").font(.body)
+                Button(state == .sending ? "Sending…" : "Send") {
+                    state = .sending
+                    Task { if await model.tellMain(said) { said = ""; state = .sent } else { state = .none } }
+                }.buttonStyle(.borderedProminent).tint(.green).disabled(state == .sending)
+                TextFieldLink("Say It Again", prompt: Text("What do you want done?")) { said = $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+                Button("Cancel", role: .cancel) { said = "" }
+            }
         }
     }
 }

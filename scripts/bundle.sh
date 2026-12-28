@@ -65,6 +65,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
   <key>LSUIElement</key><true/>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSCalendarsFullAccessUsageDescription</key><string>So a Gremlet can hold up a little clock five minutes before your meetings (start times and titles only; nothing leaves your Mac).</string>
+  <key>NSMicrophoneUsageDescription</key><string>So you can speak your message to the main chat instead of typing it. Only while the mic button is on.</string>
+  <key>NSSpeechRecognitionUsageDescription</key><string>So what you say to the main chat turns into text in the message box, for you to check before you send.</string>
   <key>NSCalendarsUsageDescription</key><string>So a Gremlet can hold up a little clock five minutes before your meetings (start times and titles only; nothing leaves your Mac).</string>
 </dict>
 </plist>

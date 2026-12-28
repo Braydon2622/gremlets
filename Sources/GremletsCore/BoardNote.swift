@@ -59,8 +59,10 @@ public struct BoardNote: Codable, Equatable, Sendable {
         public var plan: Bool
         public var always: Bool
         public var questions: [Question]
-        public init(id: String, key: String, name: String, about: String? = nil, face: String? = nil, title: String, detail: String? = nil, plan: Bool = false, always: Bool = false, questions: [Question] = []) {
-            self.id = id; self.key = key; self.name = name; self.about = about; self.face = face; self.title = title; self.detail = detail; self.plan = plan; self.always = always; self.questions = questions
+        /// A small JPEG of the picture it wants to look at.
+        public var picture: Data?
+        public init(id: String, key: String, name: String, about: String? = nil, face: String? = nil, title: String, detail: String? = nil, plan: Bool = false, always: Bool = false, questions: [Question] = [], picture: Data? = nil) {
+            self.picture = picture; self.id = id; self.key = key; self.name = name; self.about = about; self.face = face; self.title = title; self.detail = detail; self.plan = plan; self.always = always; self.questions = questions
         }
     }
     public struct Row: Codable, Equatable, Identifiable, Sendable {
@@ -145,7 +147,8 @@ public struct BoardNote: Codable, Equatable, Sendable {
     public func fitted(_ most: Int = mostBytes) -> BoardNote {
         var n = self
         while let d = try? JSONEncoder().encode(n), d.count > most {
-            if n.said.count > 10 { n.said.removeFirst(max(1, n.said.count / 4)) }
+            if let i = n.asks.lastIndex(where: { $0.picture != nil }) { n.asks[i].picture = nil }
+            else if n.said.count > 10 { n.said.removeFirst(max(1, n.said.count / 4)) }
             else if n.groups.count > 1 { n.groups.removeLast(max(1, n.groups.count / 4)) }
             else { break }
         }

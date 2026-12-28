@@ -475,6 +475,7 @@ extension PhoneModel {
         if !pcTaken, pcSeen > 0 {
             out.append(NetworkDevice(id: "pc", name: "Your PC", kind: .pc, model: nil, seen: pcSeen, sessions: pcSessions, tokensToday: nil, now: now))
         }
+        for i in out.indices { out[i].link = link }
         out.append(NetworkDevice(id: "phone", name: UIDevice.current.name == "iPhone" ? "This iPhone" : UIDevice.current.name,
                                  kind: .phone, model: nil, seen: now, sessions: 0, tokensToday: nil, now: now))
         return out
@@ -493,6 +494,8 @@ struct NetworkDevice: Identifiable {
     var sessions: Int
     var tokensToday: Int?
     var now: Double
+    /// This iPhone is still asking, or got no answer: what it shows is only the last thing it heard.
+    var link = PhoneModel.Link.fine
 
     var online: Bool { kind == .phone || (seen.map { now - $0 < PhoneModel.onlineWindow } ?? false) }
     var working: Bool { online && sessions > 0 }
@@ -508,7 +511,13 @@ struct NetworkDevice: Identifiable {
     var status: String {
         if kind == .phone { return "On · you're holding it" }
         guard let s = seen else { return "Not heard from yet" }
-        if !online { return "Off · last seen \(SceneState.ago(s))" }
+        if !online {
+            switch link {
+            case .checking: return "Checking… last heard \(SceneState.ago(s))"
+            case .lost: return "Can't tell: this iPhone can't reach iCloud. Last heard \(SceneState.ago(s))"
+            case .fine: return "Not heard from since \(SceneState.ago(s)). If it's on, link it again."
+            }
+        }
         var parts = ["On"]
         parts.append(sessions > 0 ? "Claude working in \(sessions) session\(sessions == 1 ? "" : "s")" : "Claude idle")
         if let t = tokensToday, t > 0 { parts.append("\(flexNumber(t)) tokens today") }
@@ -578,7 +587,7 @@ struct NetworkSection: View {
                     }
                     VStack(alignment: .leading, spacing: 2) {
                         Text(d.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                        Text(d.status).font(.caption).foregroundStyle(d.online ? .secondary : .tertiary).lineLimit(2)
+                        Text(d.status).font(.caption).foregroundStyle(d.online ? .secondary : .tertiary).lineLimit(3)
                     }
                     Spacer(minLength: 0)
                 }

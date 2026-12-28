@@ -19,6 +19,10 @@
 	<array><string>remote-notification</string></array>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Gremlets reminds you when you arrive at or leave a place, like "when you get to the grocery store". Your location stays on your iPhone.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>So you can speak your message to the main chat instead of typing it. Only while the mic button is on.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>So what you say to the main chat turns into text in the message box, for you to check before you send.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 </dict>

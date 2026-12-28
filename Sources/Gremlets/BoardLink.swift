@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import GremletsCore
 
 /// The Mac's half of the main chat and the board on the iPhone (GremletsCore/BoardNote.swift has what's sent and what
@@ -80,6 +81,19 @@ final class BoardLink {
         let p = AgentProject.name(m.folder)
         return m.name.lowercased().contains(p.lowercased()) ? nil : p
     }
+    /// A picture small enough for the note, kept while it's being asked about (this runs every second or so).
+    private var smalls: [String: Data] = [:]
+    private func small(_ path: String) -> Data? {
+        if let d = smalls[path] { return d.isEmpty ? nil : d }
+        if smalls.count > 20 { smalls = [:] }
+        let o = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 640, kCGImageSourceCreateThumbnailWithTransform: true] as CFDictionary, out = NSMutableData()
+        if let s = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil), let i = CGImageSourceCreateThumbnailAtIndex(s, 0, o),
+           let d = CGImageDestinationCreateWithData(out, "public.jpeg" as CFString, 1, nil) {
+            CGImageDestinationAddImage(d, i, [kCGImageDestinationLossyCompressionQuality: 0.6] as CFDictionary); CGImageDestinationFinalize(d)
+        }
+        smalls[path] = out as Data
+        return out.length == 0 ? nil : out as Data
+    }
     private func sub(_ a: SubAgent) -> BoardNote.Sub { .init(what: BoardNote.clip(a.what, 120), back: a.back) }
 
     func note(_ now: Double) -> BoardNote {
@@ -108,7 +122,7 @@ final class BoardLink {
         n.asks = keys.flatMap { key, id in
             (team.status[key]?.asks ?? []).map { a in
                 .init(id: a.id, key: key, name: team.team[id]?.name ?? "Agent", about: about(id), face: face(model.chat(mate: id)), title: a.title, detail: a.detail.map { $0.count > 6000 ? BoardNote.clip($0, 6000) + "\n\nThere's more. Read the rest on your Mac before you allow it." : $0 },
-                      plan: a.tool == "ExitPlanMode", always: a.canKeep, questions: a.questions.map { .init(text: $0.text, options: $0.options, many: $0.many) })
+                      plan: a.tool == "ExitPlanMode", always: a.canKeep, questions: a.questions.map { .init(text: $0.text, options: $0.options, many: $0.many) }, picture: a.picture.flatMap(small))
             }
         }
         n.groups = AgentBoard.groups(model.others, book: model.book, leads: Set(team.team.mates.filter(\.looksAfter).map(\.chatID)), main: lead.chatID).prefix(40).map { g in

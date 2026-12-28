@@ -138,6 +138,8 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, let m = team[id] else { return }
         add(id, Line(who: .you, text: t))
+        if status[id]?.busy == true, !status[id]!.asks.isEmpty { add(id, Line(who: .note, text: "\(m.name) reads this once you've answered what it's asking.")) }
+        else if status[id]?.busy == true, status[id]?.doing.isEmpty == false { add(id, Line(who: .note, text: "\(m.name) is in the middle of a step and reads this right after it.")) }
         if m.leads == true { handedOut = 0 }
         let new = UUID().uuidString.lowercased(); starting[new] = id
         guard let a = agent(id, folder: m.workFolder.flatMap { m.conversation != nil && FileManager.default.fileExists(atPath: $0) ? $0 : nil } ?? m.folder,
@@ -301,6 +303,12 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func choose(_ key: String, _ a: LiveAsk, _ picks: [String: String]) { answer(key, a, LiveLine.choose(a, picks)) }
 
     /// New settings, name or lessons count from its next start.
+    /// What it may do alone changes at once, also in the middle of something. What it's already asking still needs your answer.
+    func trust(_ id: String, _ t: Teammate.Trust) {
+        guard team[id]?.leads != true, team[id]?.trust != t else { return }
+        change { $0[id]?.trust = t }
+        live[id]?.send(LiveLine.trust(t, id: UUID().uuidString)); changed()
+    }
     func restart(_ id: String) { if status[id]?.busy != true { live[id]?.close(); live[id] = nil } }
     /// An empty head: same agent, same lessons, new conversation.
     func startFresh(_ id: String) {

@@ -1109,7 +1109,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if buddy.enabled, !AXIsProcessTrusted() {
             let exact = NSMenuItem(title: "Find the Text Box Exactly…", action: #selector(allowTextBox), keyEquivalent: "")
             exact.target = self
-            exact.toolTip = "Right now it goes by where the text box usually is. Allow Gremlets under Accessibility and it follows the real one as it moves and grows. Only the box's position is read, never what you type."
+            exact.toolTip = "Right now it goes by where the text box usually is. Allow Gremlets under Accessibility and it follows the real one as it moves and grows. For this, only the box's position is read, never what you type. The same permission lets a message you send from the Agents window be typed into its Claude chat."
             settings.addItem(exact)
         }
         if let made = buddy.log.todaySummary {

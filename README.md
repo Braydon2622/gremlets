@@ -5,8 +5,8 @@
 Little pixel creatures that live on your Mac desktop, notice what you're up to, and keep a garden growing while
 you work.
 
-Your Gremlets react to whatever app is in front: coding, writing, music, a video, a game or nothing at all. They never
-read what you type or what's on screen. Whatever you're doing, they're busy too: watering the moss, mowing the grass,
+Your Gremlets react to whatever app is in front: coding, writing, music, a video, a game or nothing at all. They go by
+which app it is, not by what you type or what's on screen. Whatever you're doing, they're busy too: watering the moss, mowing the grass,
 planting tufts and tending the grove. Nothing ever goes backwards: no streaks to lose, no plants that die while
 you're away, no guilt.
 
@@ -22,8 +22,8 @@ play tag and throw dance parties.
 to today, your Gremlets (add, send home, how close you are), focus, the garden, and the settings. The menu bar itself
 only keeps the quick things.
 
-- **It notices, it doesn't watch.** Only which app is in front, read every few seconds. No Accessibility or Input
-  Monitoring permission, nothing leaves your Mac.
+- **It notices, it doesn't watch.** The Gremlets go by which app is in front, read every few seconds. That needs no
+  Accessibility or Input Monitoring permission.
 - **Your work grows their world.** While you're busy the grass grows faster and they garden harder; every 15 minutes
   feeds the grove.
 
@@ -55,6 +55,17 @@ only keeps the quick things.
 - **Wrapped** (`gremlet wrapped`): the month as one poster, with a calendar shaded by each day.
 - **Focus** (menu → Focus for 25/50 min): they doze while you work and throw a dance party when the break starts.
 
+## Your AI chats
+
+- **Agents window** (click a hanging house): the Claude chats on your Mac in one list, with what's working, what's done
+  and what needs your answer. It reads the chat files Claude keeps on your Mac.
+- **One conversation, never a copy.** What you write to a Claude app chat goes into that same chat in Claude, and the
+  answer shows in both. For that, Gremlets types your message into the chat's own text box and presses Return, which
+  needs Accessibility. It checks that it's the right chat and that the box is empty first. Without the permission it
+  copies your words and opens the chat for you to paste.
+- **On your iPhone, if you link it:** stats, and the main chat if you turn that on, go through iCloud, encrypted with a
+  key only your own devices have.
+
 ## Safe to leave running
 
 - They slip off screen whenever an app is using your camera or microphone, so they never show up in a screen share.
@@ -62,7 +73,8 @@ only keeps the quick things.
 - After five minutes away they nap and the app slows down; on Low Power Mode the loop is capped at 30 Hz.
 - About 1 to 4% CPU with eight Gremlets out on an Apple silicon Mac (see Performance).
 - Opt-in only, each behind its own permission: play on your desktop icons (Finder), hop along the Dock, stand on
-  buttons and fields in the front app (Accessibility, positions only), a heads-up before meetings (Calendar).
+  buttons and fields in the front app (Accessibility, positions only), send your messages into Claude chats
+  (Accessibility), speak a message (Microphone and Speech Recognition), a heads-up before meetings (Calendar).
 
 ## Download
 

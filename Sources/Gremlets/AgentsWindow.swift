@@ -11,30 +11,43 @@ final class AgentsWindow: NSObject, NSWindowDelegate {
 
     init(model: AgentsModel) { self.model = model; super.init(); model.inUse = { [weak self] in self?.isInUse ?? false } }
 
+#if DEBUG
+    /// The test copy stays behind your other windows and never takes the keyboard from you.
+    static let backstage = ProcessInfo.processInfo.environment["GREMLETS_BACKSTAGE"] != nil
+#else
+    static let backstage = false
+#endif
     var isOpen: Bool { window?.isVisible == true }
     /// In front, with you in it.
-    var isInUse: Bool { NSApp.isActive && window?.isKeyWindow == true }
+    var isInUse: Bool { Self.backstage ? isOpen : NSApp.isActive && window?.isKeyWindow == true }
 
     func show(chat id: String? = nil, needsYou: Bool = false) {
         if window == nil {
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1120, height: 740), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
             w.title = "Gremlets"; w.titleVisibility = .hidden; w.titlebarAppearsTransparent = true
-            w.appearance = NSAppearance(named: .aqua); w.backgroundColor = Leafy.paper
+            w.backgroundColor = NSColor(Color.paper)
             w.isReleasedWhenClosed = false; w.delegate = self; w.minSize = NSSize(width: 940, height: 520)
             w.contentView = NSHostingView(rootView: AgentsView(m: model))
             w.center(); w.setFrameAutosaveName("agents")
             window = w
+            let dress = { [weak self] in guard let self else { return }; self.window?.appearance = self.model.look == "auto" ? nil : NSAppearance(named: self.model.look == "dark" ? .darkAqua : .aqua) }
+            model.lookChanged = dress; dress()
         }
         model.isOpen = true
+#if DEBUG
+        Self.last = self
+#endif
         model.ensureLead()
         if let id { model.search = ""; if let c = model.chats.first(where: { $0.id == id }), c.source == .here { model.open(c) } else { model.page = .chats(.all); model.selected = id } }
         else if needsYou, model.team.status.values.allSatisfy(\.asks.isEmpty) && model.asks.isEmpty { model.search = ""; model.page = .chats(.state(.needsYou)) }
         model.tick(force: true)
         // A window like any other while it's open: in the Dock and in ⌘-Tab. Closed, Gremlets is only in the menu bar again.
-        NSApp.setActivationPolicy(.regular)
-        NSApp.activate(ignoringOtherApps: true)
         let opening = !isOpen
-        window?.makeKeyAndOrderFront(nil)
+        if Self.backstage { window?.orderBack(nil) } else {
+            NSApp.setActivationPolicy(.regular)
+            NSApp.activate(ignoringOtherApps: true)
+            window?.makeKeyAndOrderFront(nil)
+        }
         if model.page == .home { model.talkFocus += 1; DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in if self?.model.page == .home { self?.model.talkFocus += 1 } } }
         // The keys work on the list first; AppKit would put the cursor in the search field, sometimes a moment later.
         if opening {
@@ -115,6 +128,10 @@ final class AgentsWindow: NSObject, NSWindowDelegate {
         return true
     }
 
+#if DEBUG
+    static weak var last: AgentsWindow?
+    func size(_ w: Double, _ h: Double) { window?.setContentSize(NSSize(width: w, height: h)) }
+#endif
 #if !PUBLIC_BUILD
     var windowNumber: Int? { window?.windowNumber }
     /// The window as a picture (test runs with made-up conversations).
@@ -124,4 +141,14 @@ final class AgentsWindow: NSObject, NSWindowDelegate {
         return (try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))) != nil
     }
 #endif
+}
+
+extension Array {
+    /// Any one of them; in the checks always the same one, so their pictures can be compared.
+    var pick: Element? {
+#if DEBUG
+        if AgentsWindow.backstage { return first }
+#endif
+        return randomElement()
+    }
 }

@@ -20,7 +20,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var given: [Given]?
         var from: String?
         /// `chat`: a chat outside the team that has it, instead of a teammate.
-        struct Given: Codable, Equatable { var mate: String; var text: String; var chat: String? }
+        struct Given: Codable, Equatable { var mate: String; var text: String; var chat: String?; var title: String? }
     }
     struct Status: Equatable {
         var busy = false
@@ -55,6 +55,16 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var reach: (_ title: String, _ text: String) -> String? = { _, _ in nil }
     /// Who is doing something for the lead, and how much it has handed out for this message of yours.
     private var errands = Set<String>(), handedOut = 0
+    /// Somebody was given a job (their chat's id, a title, the words), and how it went. AgentsModel keeps the list.
+    var gave: (_ chat: String, _ title: String?, _ text: String) -> Void = { _, _, _ in }
+    enum End { case answer(asks: Bool), failed, crashed, stopped }
+    /// True: it broke off and is started again by itself, so there's nothing to tell you yet.
+    var came: (_ mate: String, _ text: String, End) -> Bool = { _, _, _ in false }
+    /// Has a job that isn't finished: its answer comes back to the main chat.
+    var owes: (_ mate: String) -> Bool = { _ in false }
+    /// Who was in the middle of something when Gremlets closed last time.
+    private(set) var cutOff: [String] = []
+    private var crashed = Set<String>()
     /// You answered the last thing this conversation was waiting for.
     var answered: (String) -> Void = { _ in }
 
@@ -83,8 +93,9 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             else { try? FileManager.default.moveItem(at: self.folder.appendingPathComponent("team.json"), to: self.folder.appendingPathComponent("team-unreadable-\(Int(now)).json")) }
         }
         for i in team.mates.indices where team.mates[i].busy {
+            cutOff.append(team.mates[i].id)
             team.mates[i].busy = false; team.mates[i].asks = true; team.mates[i].last = "Cut off when Gremlets closed. Tell it to carry on."
-            add(team.mates[i].id, Line(who: .note, text: "Cut off when Gremlets closed. Say \"carry on\" and it picks up where it was."))
+            add(team.mates[i].id, Line(who: .note, text: Self.cutNote))
         }
         for i in team.jobs.indices where team.jobs[i].state == .working { team.jobs[i].state = .stuck }
         for i in team.rooms.indices { team.rooms[i].queue = [] }
@@ -133,10 +144,15 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     // MARK: Talking to one
 
-    func send(_ text: String, to id: String) {
+    static let cutNote = "Cut off when Gremlets closed. Say \"carry on\" and it picks up where it was."
+    /// `quietly`: Gremlets says it, not you, so the chat only shows this note.
+    func send(_ text: String, to id: String, quietly: String? = nil) {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty, let m = team[id] else { return }
-        add(id, Line(who: .you, text: t))
+        // It's picked up again by itself, so "say carry on" no longer holds.
+        if quietly != nil, let l = lines[id]?.last, l.who == .note, l.text == Self.cutNote { lines[id]!.removeLast() }
+        add(id, quietly.map { Line(who: .note, text: $0) } ?? Line(who: .you, text: t))
+        if m.leads != true, owes(id) { errands.insert(id) }
         if status[id]?.busy == true, !status[id]!.asks.isEmpty { add(id, Line(who: .note, text: "\(m.name) reads this once you've answered what it's asking.")) }
         else if status[id]?.busy == true, status[id]?.doing.isEmpty == false { add(id, Line(who: .note, text: "\(m.name) is in the middle of a step and reads this right after it.")) }
         if m.leads == true { handedOut = 0 }
@@ -155,20 +171,20 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var out: [Line.Given] = []
         for h in hands {
             guard handedOut < Team.mostHands else { add(lead, Line(who: .note, text: "That's enough for one message, so \(h.name) wasn't given anything. Say so if you want it.")); break }
-            if find(h.name) == nil, let c = reach(h.name, h.text) {
-                handedOut += 1
-                out.append(.init(mate: "", text: h.text, chat: c))
+            if team.who(h.name) == nil, let c = reach(h.name, h.text) {
+                handedOut += 1; gave(c, h.title, h.text)
+                out.append(.init(mate: "", text: h.text, chat: c, title: h.title))
                 continue
             }
             guard let to = find(h.name), to != lead else { add(lead, Line(who: .note, text: "Nobody is called \(h.name), so this wasn't handed over: \(h.text)")); continue }
-            handedOut += 1; pass(h.text, to: to, by: lead); out.append(.init(mate: to, text: h.text))
+            handedOut += 1; pass(h.text, to: to, by: lead, title: h.title); out.append(.init(mate: to, text: h.text, title: h.title))
         }
         return out
     }
-    private func pass(_ text: String, to id: String, by lead: String) {
-        errands.insert(id)
+    private func pass(_ text: String, to id: String, by lead: String, title: String?) {
+        errands.insert(id); gave("mate-" + id, title, text)
         send("From \(team[lead]?.name ?? "the lead"), for the person you both work for: \(text)", to: id)
-        if status[id]?.busy != true { errands.remove(id) }
+        if status[id]?.busy != true { errands.remove(id); _ = came(id, talk(id).last?.text ?? "It wouldn't start.", .failed) }
     }
     /// "@Juniper …" to the lead goes straight to Juniper, without a word from the lead.
     func tellLead(_ text: String) {
@@ -180,8 +196,8 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func tell(_ id: String, _ t: String, wrote: String) {
         guard let lead = team.lead else { return }
         add(lead.id, Line(who: .you, text: wrote))
-        errands.insert(id); send(t, to: id)
-        if status[id]?.busy != true { errands.remove(id) }
+        errands.insert(id); if !owes(id) { gave("mate-" + id, nil, t) }; send(t, to: id)
+        if status[id]?.busy != true { errands.remove(id); _ = came(id, talk(id).last?.text ?? "It wouldn't start.", .failed) }
         add(lead.id, Line(who: .agent, text: "", given: [.init(mate: id, text: t)]))
     }
     /// A real chat's answer, brought back to the main chat that passed your words on.
@@ -203,7 +219,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         a.ended = { [weak self, weak a] why in
             guard let self, let a, self.live[key] === a else { return }
             self.live[key] = nil
-            if self.status[key]?.busy == true { self.finished(key, error: why.isEmpty ? "It stopped before it was finished." : DeskText.clip(why, 300)) }
+            if self.status[key]?.busy == true { self.crashed.insert(key); self.finished(key, error: why.isEmpty ? "It stopped before it was finished." : DeskText.clip(why, 300)) }
         }
         guard a.start(folder: folder, arguments: arguments(), quiet: place(key) != nil) else { return nil }
         live[key] = a; turn[key] = ""
@@ -282,16 +298,18 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         status[key] = Status(key: k)
         if let r = place(key) { stopped.remove(key); answered(r.room, r.mate, said, error: error); return }
         // You stopped it: that's not something going wrong.
-        let halted = stopped.remove(key) != nil, error = halted ? "Stopped." : error
+        let halted = stopped.remove(key) != nil, broke = crashed.remove(key) != nil, error = halted ? "Stopped." : error
         if let error { add(key, Line(who: .note, text: error)) } else if let l = lines[key] { write(l, key + ".json") }
-        let last = TeamReply(said).text, asks = !halted && (error != nil || DeskText.lastQuestion(last).contains("?"))
+        let last = TeamReply(said).text, asks = !halted && (error != nil || DeskText.question(last) != nil)
         change {
             $0[key]?.busy = false; $0[key]?.lastActive = now; $0[key]?.asks = asks
             $0[key]?.last = error ?? (last.isEmpty ? nil : DeskText.clip(last.replacingOccurrences(of: #"[*`#]+"#, with: "", options: .regularExpression).split(whereSeparator: \.isWhitespace).joined(separator: " "), 300))
             if let j = onJob[key], let i = $0.jobs.firstIndex(where: { $0.id == j }) { if error != nil { $0.jobs[i].state = .stuck } else { $0.jobs[i].finished(last, asks: asks) } }
         }
         onJob[key] = nil
-        if errands.remove(key) != nil, let lead = team.lead { add(lead.id, Line(who: .agent, text: error ?? (last.isEmpty ? "Finished, without a word." : last.count > 2500 ? last.prefix(2500) + "…" : last), from: key)) }
+        let again = key != team.lead?.id && came(key, error ?? last, halted ? .stopped : broke ? .crashed : error != nil ? .failed : .answer(asks: asks))
+        if again { change { $0[key]?.asks = false } }
+        if !again, errands.remove(key) != nil, let lead = team.lead { add(lead.id, Line(who: .agent, text: error ?? (last.isEmpty ? "Finished, without a word." : last.count > 2500 ? last.prefix(2500) + "…" : last), from: key)) }
         if looking(key), !asks { handled(key) }
         changed(); moveJobs()
     }
@@ -299,6 +317,15 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     func stop(_ key: String) { guard status[key]?.busy == true else { return }; stopped.insert(key)
         // Sub-agents would carry on without it, so then all of it stops. It picks up from its saved conversation.
         if status[key]?.out ?? 0 > 0 { live[key]?.quit() } else { live[key]?.send(LiveLine.stop(UUID().uuidString)) } }
+    /// When something last came from it.
+    func moved(_ key: String) -> Double { max(live[key]?.heard ?? 0, team[key]?.lastActive ?? 0) }
+    /// Ends one that hangs. What it had done is saved, and the next message picks it up.
+    func close(_ key: String) {
+        guard let a = live.removeValue(forKey: key) else { return }
+        a.quit(); status[key] = Status(key: status[key]?.key ?? false); turn[key] = ""; coming[key] = nil; before[key] = nil; away[key] = nil
+        waiting.remove(key); stopped.remove(key); settling.removeValue(forKey: key)?.cancel()
+        change { $0[key]?.busy = false }
+    }
     private func answer(_ key: String, _ a: LiveAsk, _ d: Data) { live[key]?.send(d); status[key]?.asks.removeAll { $0.id == a.id }; if status[key]?.asks.isEmpty == true, let c = team[key]?.conversation { answered(c) }; changed() }
     func allow(_ key: String, _ a: LiveAsk, forNow: Bool = false) { answer(key, a, LiveLine.allow(a, forNow: forNow)) }
     func deny(_ key: String, _ a: LiveAsk, why: String = "") { answer(key, a, LiveLine.deny(a, why)) }

@@ -30,7 +30,7 @@ public struct PhoneNote: Codable, Equatable, Sendable {
     /// "start" starts a new Claude Code session on pin `ask` with the message `text`; "openpin" opens a project on the Mac.
     /// Schedules (DeskSchedule): "schedule" runs `text` on pin `ask` at `when`; "unschedule" removes schedule `ask`;
     /// "runnow" runs schedule `ask` now. "transcript" asks for session `session`'s whole conversation (DeskTranscript).
-    /// The main chat and the board: "board", "main", "team", "teamstop", "read" (BoardNote.swift).
+    /// The main chat and the board: "board", "main", "team", "teamstop", "card", "read" (BoardNote.swift).
     public var title: String?
     /// For "schedule": the time and days, "08:00 23456" (DeskSchedule.parse(when:)).
     public var when: String?

@@ -43,4 +43,42 @@ import Testing
         let (status, out) = try run("/usr/bin/python3", ["-c", "import ast,sys; ast.parse(open(sys.argv[1]).read())", path])
         #expect(status == 0, "\(out)")
     }
+
+    /// A finished chat is held open so you can answer it from the phone. It must let go when something waits in line
+    /// there, or that waits as long as you're away; and it must keep holding when nothing does.
+    @Test(arguments: [true, false]) func theHoldLetsGoWhenSomethingWaits(_ queued: Bool) throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("gate-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let chat = dir.appendingPathComponent("chat.jsonl"), port = dir.appendingPathComponent("port"), server = dir.appendingPathComponent("desk.py")
+        try #"{"type":"assistant","message":{"role":"assistant","content":[{"type":"text","text":"Done."}]}}"#.appending("\n").write(to: chat, atomically: true, encoding: .utf8)
+        // A pretend desk: it takes the ask, then "queues" a line once it's asked whether there's an answer, and gives up itself after a while.
+        try """
+        import http.server, json, sys, time
+        chat, port, queued = sys.argv[1], sys.argv[2], sys.argv[3] == "true"
+        class H(http.server.BaseHTTPRequestHandler):
+            began = 0; wrote = False
+            def log_message(self, *a): pass
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                if self.path == "/desk/ask": H.began = time.time(); out = {"id": "a", "wait": 60}
+                else:
+                    if queued and not H.wrote:
+                        H.wrote = True; open(chat, "a").write(json.dumps({"type": "queue-operation", "operation": "enqueue", "content": "go"}) + chr(10))
+                    out = {"state": "pass" if time.time() - H.began > 9 else "pending"}
+                b = json.dumps(out).encode(); self.send_response(200); self.send_header("Content-Length", str(len(b))); self.end_headers(); self.wfile.write(b)
+                if "timeout=1" in self.path: open(port + ".let-go", "w").write("1")
+        s = http.server.HTTPServer(("127.0.0.1", 0), H); open(port + ".new", "w").write(str(s.server_address[1]))
+        import os; os.rename(port + ".new", port); s.serve_forever()
+        """.write(to: server, atomically: true, encoding: .utf8)
+        let desk = Process(); desk.executableURL = URL(fileURLWithPath: "/usr/bin/python3"); desk.arguments = [server.path, chat.path, port.path, "\(queued)"]
+        desk.standardError = FileHandle.nullDevice; try desk.run(); defer { desk.terminate() }
+        for _ in 0..<600 where !FileManager.default.fileExists(atPath: port.path) { Thread.sleep(forTimeInterval: 0.1) }
+        let n = try String(contentsOf: port, encoding: .utf8)
+        let (status, out) = try run("/usr/bin/env", ["-u", "GREMLETS_QUIET", "GREMLETS_PORT=\(n)", "/bin/bash", Self.repo.appendingPathComponent("scripts/gremlet-phone-gate").path],
+                                    stdin: #"{"hook_event_name":"Stop","session_id":"t","cwd":"/","last_assistant_message":"Done.","transcript_path":"\#(chat.path)"}"#)
+        #expect(status == 0 && out.isEmpty, "\(out)")
+        // It says goodbye itself only when it lets go before there's an answer.
+        #expect(FileManager.default.fileExists(atPath: port.path + ".let-go") == queued)
+    }
 }

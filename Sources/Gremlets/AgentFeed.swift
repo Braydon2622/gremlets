@@ -16,6 +16,11 @@ final class AgentFeed {
     private let home: URL
     let folder: URL
     private var index: [String: Kept] = [:]
+    /// Read, but not on disk yet: words and how far they go are written together, every other minute, not at every line.
+    private var unsaved: [String: Data] = [:], dirty = false, savedAt = 0.0
+    /// For whoever is busy: when their files last changed, and whether a command or a helper is running. (On `queue`.)
+    struct Pulse: Equatable { var moved = 0.0, tool = false }
+    private(set) var pulse: [String: Pulse] = [:]
     private var fromApp: [String: (changed: Double, value: (chat: AgentChat, turnEnded: Double, focused: Double, asks: Bool)?)] = [:]
 
     init(home: URL = FileManager.default.homeDirectoryForCurrentUser) {
@@ -42,13 +47,14 @@ final class AgentFeed {
     // MARK: The list
 
     /// `waiting`: conversations a hook says are stopped at a prompt. `seen`: when you last dealt with each chat here.
-    func scan(waiting: Set<String>, seen: [String: Double], now: Double = Date().timeIntervalSince1970) -> [AgentChat] {
+    /// `finished`: busy only because a hook holds them for a reply from the phone.
+    func scan(waiting: Set<String>, finished: Set<String> = [], seen: [String: Double], now: Double = Date().timeIntervalSince1970) -> [AgentChat] {
         var running: [String: AgentProcess] = [:]
         for f in children(".claude/sessions") where f.pathExtension == "json" {
             guard let d = try? Data(contentsOf: f), let p = AgentProcess.parse(d), kill(p.pid, 0) == 0 || errno == EPERM else { continue }
             for k in [p.host, p.conversation].compactMap({ $0 }) where (running[k]?.updated ?? -1) < p.updated { running[k] = p }
         }
-        var out: [AgentChat] = [], known = Set<String>(), files = Set<String>()
+        var out: [AgentChat] = [], known = Set<String>(), files = Set<String>(); pulse = [:]
         for a in children("Library/Application Support/Claude/claude-code-sessions") {
             for b in (try? FileManager.default.contentsOfDirectory(at: a, includingPropertiesForKeys: nil)) ?? [] {
                 for f in (try? FileManager.default.contentsOfDirectory(at: b, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("local_") && f.pathExtension == "json" {
@@ -62,10 +68,11 @@ final class AgentFeed {
                     known.insert(c.conversation)
                     let k = index[c.conversation]
                     c.branch = k?.facts.branch; c.pullRequest = k?.facts.pullRequest
-                    let busy = p?.busy ?? false
+                    let busy = p?.busy == true && !finished.contains(p?.conversation ?? c.conversation)
                     c.state = AgentBoard.state(busy: busy, waiting: (p?.waiting ?? false) || (busy && waiting.contains(c.conversation)), asks: v.asks,
                                                turnEnded: v.turnEnded, focused: v.focused, seen: seen[c.id] ?? 0, now: now)
                     if c.live, c.state == .working || c.state == .needsYou { c.subs = subs(c.conversation, now: now) }
+                    if c.state == .working { feel(c) }
                     if c.state == .working { c.note = k?.facts.last.map(\.text).flatMap(Self.line) ?? c.note }
                     out.append(c)
                 }
@@ -81,11 +88,12 @@ final class AgentFeed {
             c.live = p != nil; c.turns = k.facts.turns; c.model = k.facts.model; c.branch = k.facts.branch; c.pullRequest = k.facts.pullRequest
             c.gone = !FileManager.default.fileExists(atPath: k.path)
             c.archived = c.gone || k.facts.inApp
-            let asks = k.facts.last.map { !$0.you && DeskText.lastQuestion($0.text).contains("?") } ?? false
+            let asks = k.facts.last.map { !$0.you && DeskText.question($0.text) != nil } ?? false
             let fresh = p != nil || now - c.lastActive < 86400
-            c.state = AgentBoard.state(busy: p?.busy ?? false, waiting: (p?.waiting ?? false) || (p?.busy == true && waiting.contains(id)), asks: asks,
+            let busy = p?.busy == true && !finished.contains(id)
+            c.state = AgentBoard.state(busy: busy, waiting: (p?.waiting ?? false) || (busy && waiting.contains(id)), asks: asks,
                                        turnEnded: fresh ? c.lastActive : 0, focused: 0, seen: seen[id] ?? 0, now: now)
-            if p?.busy == true { c.subs = subs(id, now: now) }
+            if busy { c.subs = subs(id, now: now); feel(c) }
             out.append(c)
         }
         // Codex's own list (a chat can be on it more than once: the last line is the latest).
@@ -97,6 +105,19 @@ final class AgentFeed {
         return out
     }
 
+    private func feel(_ c: AgentChat) {
+        guard let k = index[c.conversation] else { return }
+        var x = Pulse(moved: Self.stat(URL(fileURLWithPath: k.path))?.changed ?? k.changed)
+        x.moved = max(x.moved, helpers[c.conversation] ?? 0)
+        if let h = FileHandle(forReadingAtPath: k.path) {
+            defer { try? h.close() }
+            let end = (try? h.seekToEnd()) ?? 0; try? h.seek(toOffset: end > 65_536 ? end - 65_536 : 0)
+            x.tool = AgentTranscript.midTool((try? h.readToEnd()) ?? Data())
+        }
+        if c.subs.contains(where: { !$0.back }) { x.tool = true }
+        pulse[c.id] = x
+    }
+    private var helpers: [String: Double] = [:]
     /// The sub-agents a running chat has out, and the ones that came back in the last half hour. Claude keeps a note
     /// and a conversation for each beside the chat's own file.
     private func subs(_ id: String, now: Double) -> [SubAgent] {
@@ -108,6 +129,7 @@ final class AgentFeed {
             guard let s = Self.stat(dir.appendingPathComponent(name + ".jsonl")) ?? Self.stat(f), now - s.changed < 1800, let d = try? Data(contentsOf: f), let a = SubAgent.parse(d, id: name) else { continue }
             out.append((a, s.changed))
         }
+        helpers[id] = out.map(\.1).max()
         return out.sorted { $0.1 > $1.1 }.map(\.0)
     }
 
@@ -123,22 +145,37 @@ final class AgentFeed {
     @discardableResult
     func catchUp() -> Bool {
         var changed = false
+        var logs: [AgentTranscript.Log] = []
         for dir in children(".claude/projects") {
             for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where f.pathExtension == "jsonl" {
-                let id = f.deletingPathExtension().lastPathComponent
-                guard let s = Self.stat(f), index[id]?.read != s.size || index[id]?.path != f.path else { continue }
-                if read(f, id: id, size: s.size, modified: s.changed) { changed = true }
+                if let s = Self.stat(f) { logs.append(.init(id: f.deletingPathExtension().lastPathComponent, path: f.path, size: s.size, changed: s.changed)) }
             }
         }
-        if changed, let d = try? JSONEncoder().encode(index) { write(d, to: folder.appendingPathComponent("index.json")) }
+        for l in AgentTranscript.current(logs) where index[l.id]?.read != l.size || index[l.id]?.path != l.path {
+            if read(URL(fileURLWithPath: l.path), id: l.id, size: l.size, modified: l.changed) { changed = true }
+        }
+        dirty = dirty || changed
+        let now = Date().timeIntervalSince1970
+        if dirty, now - savedAt > 120 || unsaved.values.reduce(0, { $0 + $1.count }) > 4 << 20 { flush() }
         return changed
+    }
+    /// Writes down what was read. Should Gremlets be killed before this, it reads those lines again: nothing is lost or doubled.
+    func flush() {
+        guard dirty else { return }
+        for (id, d) in unsaved {
+            let u = words(id)
+            if let h = try? FileHandle(forWritingTo: u) { _ = try? h.seekToEnd(); try? h.write(contentsOf: d); try? h.close() } else { write(d, to: u) }
+        }
+        unsaved = [:]; dirty = false; savedAt = Date().timeIntervalSince1970
+        if let d = try? JSONEncoder().encode(index) { write(d, to: folder.appendingPathComponent("index.json")) }
     }
 
     private func words(_ id: String) -> URL { folder.appendingPathComponent(id + ".words") }
 
     private func read(_ f: URL, id: String, size: UInt64, modified: Double) -> Bool {
         var k = index[id] ?? Kept(path: f.path, read: 0, changed: modified, facts: AgentFileFacts())
-        if k.read > size { k.read = 0; k.facts = AgentFileFacts(); try? FileManager.default.removeItem(at: words(id)) }
+        // Another file than before: go on where we were if it's a copy with more in it, else read it from the start.
+        if k.read > size || (k.path != f.path && !AgentTranscript.goesOn(k.path, f.path, at: k.read)) { k.read = 0; k.facts = AgentFileFacts(); unsaved[id] = nil; try? FileManager.default.removeItem(at: words(id)) }
         k.path = f.path; k.changed = modified
         guard let h = try? FileHandle(forReadingFrom: f) else { return false }
         defer { try? h.close() }
@@ -172,8 +209,7 @@ final class AgentFeed {
         let e = JSONEncoder(); e.outputFormatting = .withoutEscapingSlashes
         var d = Data()
         for s in said { if let l = try? e.encode(s) { d.append(l); d.append(10) } }
-        let u = words(id)
-        if let h = try? FileHandle(forWritingTo: u) { _ = try? h.seekToEnd(); try? h.write(contentsOf: d); try? h.close() } else { write(d, to: u) }
+        unsaved[id, default: Data()].append(d)
     }
 
     /// Only you can read it.
@@ -184,17 +220,19 @@ final class AgentFeed {
 
     /// Deletes the copies (Claude's own files aren't touched) and starts over without them.
     func forgetWords() {
+        unsaved = [:]
         for u in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where u.pathExtension == "words" { try? FileManager.default.removeItem(at: u) }
         index = index.filter { FileManager.default.fileExists(atPath: $0.value.path) }
         if let d = try? JSONEncoder().encode(index) { write(d, to: folder.appendingPathComponent("index.json")) }
     }
     /// Reads everything again from the start (after turning the copies back on).
-    func startOver() { for k in index.keys { index[k]?.read = 0; index[k]?.facts = AgentFileFacts(); try? FileManager.default.removeItem(at: words(k)) } }
+    func startOver() { unsaved = [:]; for k in index.keys { index[k]?.read = 0; index[k]?.facts = AgentFileFacts(); try? FileManager.default.removeItem(at: words(k)) } }
 
     /// Conversations that say every word you typed, with the first place they do.
     func find(_ search: String) -> [String: String] {
         let want = search.lowercased().split(whereSeparator: \.isWhitespace).map { Array($0.utf8) }
         guard !want.isEmpty else { return [:] }
+        flush()
         var out: [String: String] = [:]
         for id in index.keys {
             autoreleasepool {
@@ -222,7 +260,7 @@ final class AgentFeed {
     }
 
     /// The last part of a conversation: from Claude's file if it's there, else from the copy.
-    func peek(_ id: String) -> Peek {
+    func peek(_ id: String, keep: Int = 60) -> Peek {
         if let k = index[id], let h = FileHandle(forReadingAtPath: k.path) {
             defer { try? h.close() }
             let end = (try? h.seekToEnd()) ?? 0
@@ -231,10 +269,10 @@ final class AgentFeed {
                 let t = DeskTranscript.parse((try? h.readToEnd()) ?? Data(), session: id, project: "", now: 0).transcript
                 // (A chat waking up writes a lot that isn't talk, so look further back until there's some of each.)
                 let said = t.entries.filter { $0.role != .tool }
-                if (said.count >= 6 && said.contains { $0.role == .you }) || end <= size || (size > 1_000_000 && !said.isEmpty) { return Peek(entries: Array(t.entries.suffix(60)), files: t.files) }
+                if (said.count >= 6 && said.contains { $0.role == .you }) || end <= size || (size > 1_000_000 && !said.isEmpty) { return Peek(entries: Array(t.entries.suffix(keep)), files: t.files) }
             }
         }
-        guard let d = try? Data(contentsOf: words(id)) else { return Peek() }
+        guard let d = try? Data(contentsOf: words(id)) + (unsaved[id] ?? Data()) else { return Peek() }
         let l = d.split(separator: 10).suffix(60).compactMap { try? JSONDecoder().decode(AgentTranscript.Said.self, from: $0) }
         return Peek(entries: l.map { .init(role: $0.you ? .you : .claude, text: $0.text, at: $0.at) })
     }

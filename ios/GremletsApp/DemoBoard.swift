@@ -14,6 +14,12 @@ extension Demo {
             .init(id: "d4", who: .agent, text: "Notes sync works offline now. If the same note changed in two places, **both versions are kept**.", at: now - 60, from: "Notes", face: "capyzen"),
         ]
         n.asks = [.init(id: "da1", key: "weather", name: "Weather App", face: "sakurin", title: "Run a command?", detail: "npm test -- --coverage", always: true)]
+        n.cards = [
+            .init(id: "dc1", kind: "waiting", title: "Faster front page", who: "Website", project: "Website", line: "The photos can load only when you scroll to them. Should I do that for every page?", face: "mossfawn", at: now - 130, yesNo: true),
+            .init(id: "dc2", kind: "stuck", title: "Back up the old notes", who: "Notes", project: "Notes", line: "Nothing has moved for 30 minutes.", face: "capyzen", at: now - 300),
+            .init(id: "dc3", kind: "working", title: "Get the site ready", who: "Website", project: "Website", line: "Waiting for 2 sub-agents", face: "mossfawn", at: now - 5),
+            .init(id: "dc4", kind: "finished", title: "Offline sync", who: "Notes", project: "Notes", line: "Sync works offline now", face: "capyzen", at: now - 60),
+        ]
         n.groups = [
             .init(name: "Weather App", tell: true, rows: [
                 .init(id: "weather", name: "Weather App", face: "sakurin", state: "needsYou", note: "Wants to run every test", at: now - 95, leads: true),
@@ -43,6 +49,14 @@ extension Demo {
                 n.said.append(.init(id: id + "a", who: .agent, text: "On it. With a real Mac, your agents start right away.", at: Date().timeIntervalSince1970,
                                     given: [.init(name: g.name, face: g.rows.first?.face, text: t, state: "working")]))
             }
+        }
+    }
+
+    @MainActor static func dealt(_ c: BoardNote.Card, _ how: String, _ text: String?, _ b: BoardStore) {
+        b.edit { n in
+            guard let i = n.cards?.firstIndex(where: { $0.id == c.id }) else { return }
+            if how == "dismiss" { n.cards?.remove(at: i); return }
+            n.cards?[i].kind = "working"; n.cards?[i].line = how == "again" ? "Carrying on" : "On it"; n.cards?[i].mark = "again"
         }
     }
 

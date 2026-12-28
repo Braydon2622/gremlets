@@ -28,13 +28,16 @@ final class AgentsModel: ObservableObject {
     @Published private(set) var chats: [AgentChat] = []
     @Published private(set) var book = AgentBook()
     @Published var page: Page = .home { didSet { if page != oldValue { turned() } } }
-    @Published var search = "" { didSet { if search != oldValue { look() } } }
+    @Published var search = "" { didSet { if search != oldValue { seek() } } }
     @Published private(set) var hits: [String: String] = [:]
     @Published var selected: String? { didSet { if selected != oldValue { reply = ""; peek = nil; git = AgentFeed.Git(); loadPeek() } } }
     @Published private(set) var peek: AgentFeed.Peek?
     @Published private(set) var git = AgentFeed.Git()
     @Published var reply = ""
     @Published var draft: Draft?
+    /// The window's look: "auto" follows the Mac.
+    @Published var look = UserDefaults.standard.string(forKey: "agents.look") ?? "auto" { didSet { UserDefaults.standard.set(look, forKey: "agents.look"); lookChanged() } }
+    var lookChanged: () -> Void = {}
     @Published var palette: String?
     @Published var palettePick = 0
     @Published private(set) var toast: String?
@@ -64,8 +67,13 @@ final class AgentsModel: ObservableObject {
     private var scanning = false
     private var lastScan = 0.0, lastCatchUp = 0.0
     private var searchTurn = 0
-    private let bookFile: URL, outFile: URL
+    private let bookFile: URL, outFile: URL, errandFile: URL
+    private let opened = Date().timeIntervalSince1970
+    private var cutOff: [String] = []
     var isOpen = false
+    /// The one on top of the hub, if you turned to it.
+    @Published var need: String?
+    let hints: SuggestModel
     /// Your phone shows the board, so it's kept as fresh as an open window.
     var onPhone = false
     /// In front, with you in it.
@@ -75,8 +83,8 @@ final class AgentsModel: ObservableObject {
         self.species = species; self.desk = desk
         cast = species.values.filter { $0.info.family != "versiontwo" }.map(\.info.id).sorted()
         feed = AgentFeed()
-        team = TeamModel(folder: feed.folder)
-        bookFile = feed.folder.appendingPathComponent("book.json"); outFile = feed.folder.appendingPathComponent("outbox.json")
+        team = TeamModel(folder: feed.folder); hints = SuggestModel(folder: feed.folder.appendingPathComponent("Team"))
+        bookFile = feed.folder.appendingPathComponent("book.json"); outFile = feed.folder.appendingPathComponent("outbox.json"); errandFile = feed.folder.appendingPathComponent("errands.json")
         if let b = Salvage.file(AgentBook.self, bookFile) { book = b }
         if let p = UserDefaults.standard.savedList(SavedPrompt.self, "agents.prompts") { prompts = p }
         else {
@@ -85,6 +93,17 @@ final class AgentsModel: ObservableObject {
                 .enumerated().map { SavedPrompt(id: "p\($0.offset)", text: $0.element, used: 0, at: 0) }
         }
         if let d = try? Data(contentsOf: outFile), let l = try? JSONDecoder().decode([Outgoing].self, from: d) { outbox = l }
+        if let l = Salvage.file(SavedList<Errand>.self, errandFile)?.items { errands = l }
+        cutOff = team.cutOff
+        // You've turned this on: the answer goes there, and the main chat says so, with your words.
+        hints.may = { [weak self] key, s in
+            guard let self, let c = self.cards.first(where: { SuggestModel.key($0.chat, $0.line ?? "") == key && $0.kind == .waiting }), !self.isAsking(c) else { return }
+            self.hints.forget(key); self.answer(c, s.answer, away: true)
+            self.team.note("Answered \(c.title) for you: \u{201C}\(s.answer)\u{201D}, because you said \u{201C}\(s.because)\u{201D}. If that's wrong, tell it here with @\(c.who == "Claude" ? c.title : c.who).")
+        }
+        team.owes = { [weak self] id in self?.errands.contains { $0.isOpen && $0.chat == "mate-" + id } ?? false }
+        team.gave = { [weak self] in self?.gave($0, title: $1, $2) }
+        team.came = { [weak self] in self?.came($0, $1, $2) ?? false }
         // Copies older versions made step aside for the real chats, which are pinned so they're easy to find.
         var real: [String] = []; team.change { real = $0.retireCopies() }
         for id in real where !book.pinned.contains(id) { book.togglePin(id) }
@@ -94,7 +113,7 @@ final class AgentsModel: ObservableObject {
         team.looking = { [weak self] id in guard let self else { return false }; return self.inUse() && self.isOpen && (self.page == .mate(id) || self.page == .home && self.team.team.lead?.id == id) }
         team.news = { [weak self] in
             guard let self else { return "" }
-            return self.team.team.news(self.chats, alone: self.orphans.map(\.name), plans: self.book.plans, now: Date().timeIntervalSince1970)
+            return self.team.team.news(self.chats, alone: self.orphans.map(\.name), plans: self.book.plans, errands: self.errands, now: Date().timeIntervalSince1970)
         }
         team.find = { [weak self] name in
             guard let self else { return nil }
@@ -104,7 +123,7 @@ final class AgentsModel: ObservableObject {
             return self.join(p.folder!)
         }
         // (Written by the main chat, not by you, and it says so.)
-        team.reach = { [weak self] title, text in self?.reach(title, "(Passed on by my Gremlets main chat, an AI, from what I asked it.) " + text) }
+        team.reach = { [weak self] title, text in self?.reach(title, ChatDelivery.note + text) }
         team.task = { [weak self] in self?.addPlan($0) }
         team.handled = { [weak self] id in self?.change { $0.seen["mate-" + id] = Date().timeIntervalSince1970 } }
     }
@@ -114,24 +133,27 @@ final class AgentsModel: ObservableObject {
     /// Called every second or so. Looks at the files every few seconds while the window is open, now and then otherwise.
     func tick(force: Bool = false) {
         let now = Date().timeIntervalSince1970
-        team.tick(); pump()
+        team.tick(); pump(); carryOn(now)
         if isOpen {
             if asks != desk.asksHere { asks = desk.asksHere }
             if limits != desk.limits { limits = desk.limits }
             if schedules != desk.schedule.all { schedules = desk.schedule.all }
         }
-        guard !scanning, force || now - lastScan > (isOpen || onPhone ? 4 : 20) else { return }
+        // (A job that's out is followed closely with the window shut too: its answer shouldn't take minutes to get here.)
+        let close = isOpen || onPhone || errands.contains { ($0.state == .working || $0.state == .sending) && !$0.chat.hasPrefix("mate-") }
+        guard !scanning, force || now - lastScan > (close ? 4 : 20) else { return }
         scanning = true; lastScan = now
-        let wait = waiting(), seen = book.seen, read = force || now - lastCatchUp > (isOpen || onPhone ? 12 : 120) || !ready
+        let wait = waiting(), finished = desk.finished, seen = book.seen, read = force || now - lastCatchUp > (close ? 12 : 120) || !ready
         if read { lastCatchUp = now }
         feed.queue.async { [feed] in
             // The list first (the app's own chats are known at once), then the words, then the list with them.
-            var out = feed.scan(waiting: wait, seen: seen)
+            var out = feed.scan(waiting: wait, finished: finished, seen: seen)
             if read {
                 DispatchQueue.main.async { if !self.ready { self.reading = true; self.take(out, first: true) } }
-                if feed.catchUp() { out = feed.scan(waiting: wait, seen: seen) }
+                if feed.catchUp() { out = feed.scan(waiting: wait, finished: finished, seen: seen) }
             }
-            DispatchQueue.main.async { self.scanning = false; self.reading = false; self.take(out, first: !self.ready); self.ready = true }
+            let pulse = feed.pulse
+            DispatchQueue.main.async { self.pulse = pulse; self.scanning = false; self.reading = false; self.take(out, first: !self.ready); self.ready = true }
         }
     }
 
@@ -154,7 +176,7 @@ final class AgentsModel: ObservableObject {
         if b != book { book = b; save() }
         if !first { for c in new where c.state == .needsYou && !c.archived { if let was = before[c.id], was == .working { needsYou(c) } } }
         if moved, isOpen { loadPeek() }
-        bringAnswers()
+        bringAnswers(); suggest()
         if isOpen, selected == nil { keepSelection() }
     }
 
@@ -194,7 +216,7 @@ final class AgentsModel: ObservableObject {
         search = ""; page = .chats(.state(.needsYou)); selected = c.id
     }
 
-    private func look() {
+    private func seek() {
         searchTurn += 1
         let turn = searchTurn, s = search.trimmingCharacters(in: .whitespaces)
         guard s.count > 1 else { hits = [:]; keepSelection(); return }
@@ -276,19 +298,23 @@ final class AgentsModel: ObservableObject {
     @Published private(set) var mayType = ClaudeBox.allowed
     private let claude = ClaudeBox()
     private var typing: String?
-    /// Chats the main chat passed something to, and when: their answer comes back to it.
-    private var expecting: [String: Double] = [:]
     private func saveOutbox() {
         guard let d = try? JSONEncoder().encode(outbox) else { return }
         try? d.write(to: outFile, options: .atomic)
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: outFile.path)
     }
     func outgoing(_ c: AgentChat) -> [Outgoing] { outbox.filter { $0.chat == c.id } }
-    func takeBack(_ o: Outgoing) { if typing != o.id { outbox.removeAll { $0.id == o.id } } }
+    func takeBack(_ o: Outgoing) {
+        guard typing != o.id else { return }
+        outbox.removeAll { $0.id == o.id }
+        for e in errands where e.isOpen && Self.goes(o, e) { edit(e.id) { $0.state = .done; $0.seen = true; $0.ended = Date().timeIntervalSince1970 } }
+    }
+    /// This message is that job's.
+    private static func goes(_ o: Outgoing, _ e: Errand) -> Bool { o.job.map { $0 == e.id } ?? (o.chat == e.chat && o.text.hasSuffix(e.text)) }
 
     /// `away`: written on your phone, so nothing here can wait for you to press a key.
     @discardableResult
-    func deliver(_ t: String, to c: AgentChat, away: Bool = false) -> Bool {
+    func deliver(_ t: String, to c: AgentChat, away: Bool = false, job: String? = nil) -> Bool {
         if c.gone { say("Claude has cleaned this one up, so it can only be read here."); return false }
         if c.source == .codex || c.source == .here { return false }
         // A step it's in the middle of: Claude's own hook hands short words over when that's done.
@@ -300,7 +326,7 @@ final class AgentsModel: ObservableObject {
         }
         mayType = ClaudeBox.allowed
         if mayType || away {
-            let o = Outgoing(chat: c.id, text: t, at: Date().timeIntervalSince1970)
+            let o = Outgoing(chat: c.id, text: t, at: Date().timeIntervalSince1970, job: job)
             outbox.append(o)
             if away {
                 if !mayType { team.note("This waits on your Mac: Gremlets isn't allowed to type into Claude yet. Turn it on in System Settings, Privacy & Security, Accessibility.") }
@@ -318,12 +344,28 @@ final class AgentsModel: ObservableObject {
     func go(_ o: Outgoing) {
         guard typing == nil, let i = outbox.firstIndex(where: { $0.id == o.id }) else { return }
         guard ClaudeBox.allowed else { if let c = chats.first(where: { $0.id == o.chat }) { outbox.remove(at: i); paste(o.text, c) }; return }
-        typing = o.id; outbox[i].held = nil
+        typing = o.id; outbox[i].held = nil; outbox[i].sent = nil; outbox[i].after = nil
+        for e in errands where e.isOpen && (e.state == .sending || e.state == .stuck) && Self.goes(o, e) { edit(e.id) { $0.state = .sending; $0.why = nil } }
+        // It may be in there already: Gremlets was closed right after typing it, or you put it in yourself.
+        let id = chats.first { $0.id == o.chat }?.conversation
+        feed.queue.async { [feed] in
+            let there = id.map { ChatDelivery.landed(o.text, in: feed.peek($0).entries, since: o.at) } ?? false
+            DispatchQueue.main.async { if there { self.typing = nil; self.arrived(o) } else { self.type(o) } }
+        }
+    }
+    private func arrived(_ o: Outgoing) {
+        outbox.removeAll { $0.id == o.id }
+        for e in errands where e.isOpen && Self.goes(o, e) { edit(e.id) { $0.state = .stuck; $0.working(o.begun); $0.asked = o.text } }
+    }
+    private func type(_ o: Outgoing) {
         claude.send(o.text, to: o.chat) { [weak self] r in
             guard let self else { return }
             self.typing = nil
             switch r {
-            case .sent: self.outbox.removeAll { $0.id == o.id }; self.say("Sent. It's in the chat in Claude too."); self.tick(force: true)
+            // Return was pressed. It counts as delivered once the chat's own record has it (bringAnswers looks).
+            case .sent: if let i = self.outbox.firstIndex(where: { $0.id == o.id }) { self.outbox[i].sent = Date().timeIntervalSince1970 }; self.tick(force: true)
+            case .missed(let why):
+                if let i = self.outbox.firstIndex(where: { $0.id == o.id }) { self.outbox[i].missed(why, now: Date().timeIntervalSince1970); self.say(self.outbox[i].held ?? "Claude wasn't ready. Gremlets tries again in a moment.") }
             case .held(let why):
                 if let i = self.outbox.firstIndex(where: { $0.id == o.id }) { self.outbox[i].held = why }
                 self.say(why)
@@ -339,26 +381,213 @@ final class AgentsModel: ObservableObject {
     /// What came while the Mac was locked or you were typing goes once neither is true. Something that didn't work waits for you.
     private func pump() {
         if isOpen, mayType != ClaudeBox.allowed { mayType = ClaudeBox.allowed }
-        guard typing == nil, let o = outbox.first(where: { $0.held == nil }), ClaudeBox.allowed, !ClaudeBox.locked, ClaudeBox.quiet > 3 else { return }
+        guard typing == nil, let o = outbox.first(where: { $0.ready(Date().timeIntervalSince1970) && !blocked($0.chat) }), ClaudeBox.allowed, !ClaudeBox.locked, ClaudeBox.quiet > 3 else { return }
         go(o)
     }
+    /// It's stopped at an approval: typing there could answer that instead.
+    private func blocked(_ chat: String) -> Bool { chats.first { $0.id == chat }.map { asks[$0.conversation] != nil || waiting().contains($0.conversation) } ?? false }
+
+    // MARK: Jobs you handed out
+
+    /// Every one of them, oldest first, kept on disk: closing the app forgets none.
+    @Published private(set) var errands: [Errand] = [] { didSet { if errands != oldValue { saveErrands() } } }
+    private func saveErrands() {
+        guard let d = try? JSONEncoder().encode(errands) else { return }
+        try? d.write(to: errandFile, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: errandFile.path)
+    }
+    private func edit(_ id: String, _ f: (inout Errand) -> Void) {
+        guard let i = errands.firstIndex(where: { $0.id == id }) else { return }
+        var e = errands[i]; f(&e); if e != errands[i] { errands[i] = e }
+    }
+    /// How long everybody busy hasn't moved.
+    private var still: [String: Stillness] = [:], pulse: [String: AgentFeed.Pulse] = [:]
+    private func watch(_ now: Double) {
+        var s: [String: Stillness] = [:]
+        for c in chats where c.state == .working || still[c.id] != nil {
+            var x = still[c.id] ?? Stillness()
+            x.look(c.source == .here ? team.moved(String(c.id.dropFirst(5))) : max(c.lastActive, pulse[c.id]?.moved ?? 0), busy: c.state == .working && asks[c.conversation] == nil, now: now)
+            if c.state == .working { s[c.id] = x }
+        }
+        still = s
+        // Your teammates: chats in Claude are followed in bringAnswers.
+        for e in errands where e.state == .working && e.chat.hasPrefix("mate-") {
+            guard let x = still[e.chat], team.status[String(e.chat.dropFirst(5))]?.asks.isEmpty != false else { continue }
+            let tool = team.status[String(e.chat.dropFirst(5))].map { !$0.doing.isEmpty } ?? false
+            if x.still >= Errand.patience(tool: tool).stop { edit(e.id) { $0.hang(x.still, at: team.moved(String(e.chat.dropFirst(5))), now: now) } }
+        }
+        for e in errands where e.state == .stuck && e.chat.hasPrefix("mate-") { if let h = e.hung, team.moved(String(e.chat.dropFirst(5))) > h + 1 { edit(e.id) { let b = $0.begun; $0.working(now); $0.begun = b } } }
+    }
+    var cards: [HubCard] { Hub.cards(chats, errands, main: team.team.lead?.chatID, still: still.mapValues(\.still), now: Date().timeIntervalSince1970) }
+    /// Stopped at something with buttons, which the hub shows beside the chat.
+    func isAsking(_ c: HubCard) -> Bool { c.chat.hasPrefix("mate-") ? team.status[String(c.chat.dropFirst(5))]?.asks.isEmpty == false : chats.first { $0.id == c.chat }.map { asks[$0.conversation] != nil } ?? false }
+    func errand(_ c: HubCard) -> Errand? { errands.first { $0.id == c.errand } }
+
+    private func gave(_ chat: String, title: String?, _ text: String) {
+        let now = Date().timeIntervalSince1970, c = chats.first { $0.id == chat }, x = team.team[String(chat.dropFirst(5))]
+        var e = Errand(title: title, text: text, chat: chat, name: c?.title ?? x?.name ?? "Someone", project: c?.project ?? x.map { AgentProject.name($0.folder) } ?? "", at: now)
+        if x != nil { e.working(now) }
+        // The message that's on its way for it.
+        if let i = outbox.lastIndex(where: { $0.chat == chat && $0.job == nil && $0.text.hasSuffix(text) }) { outbox[i].job = e.id; e.asked = outbox[i].text }
+        errands = Errand.kept(errands + [e], now: now)
+    }
+    /// Somebody on the team is done with their turn. What they were given while they were at it is in there too.
+    private func came(_ mate: String, _ text: String, _ end: TeamModel.End) -> Bool {
+        let now = Date().timeIntervalSince1970
+        // It broke off by itself: once more, after a moment.
+        if case .crashed = end, errands.last(where: { $0.chat == "mate-" + mate && $0.state == .working })?.mayRestart(now) == true { cutOff.append(mate); brokeAt = now; return true }
+        // A limit isn't a crash: it goes on by itself once the limit is over.
+        if case .failed = end, Errand.isLimit(text) { for e in errands where e.state == .working && e.chat == "mate-" + mate { edit(e.id) { $0.pause(until: desk.limits?.fiveHourResets, text, now: now) } }; return false }
+        // Only what it was working on: an older question of its own still waits for you.
+        for e in errands where e.state == .working && e.chat == "mate-" + mate {
+            edit(e.id) {
+                switch end {
+                case .answer(let asks): $0.answered(BoardNote.clip(text, 6000), asks: asks, now: now)
+                case .stopped: $0.stop("You stopped it.", now: now)
+                case .failed, .crashed: $0.stop(text, now: now)
+                }
+            }
+        }
+        return false
+    }
+    private var brokeAt = 0.0
+    /// Whoever was cut off in the middle of a job of yours picks it up again.
+    private func carryOn(_ now: Double) {
+        if ready { for e in errands where e.mayResume(now) && e.chat.hasPrefix("mate-") && team.status[String(e.chat.dropFirst(5))]?.busy != true {
+            edit(e.id) { $0.pausedUntil = nil }; restart(e, quietly: "Claude's limit is over, so Gremlets asked \(e.name) to carry on.")
+        } }
+        guard !cutOff.isEmpty, ready, now - opened > 6, now - brokeAt > (cutOff.compactMap { id in errands.last { $0.chat == "mate-" + id && $0.isOpen }?.restartAfter }.max() ?? 6) else { return }
+        let l = cutOff; cutOff = []
+        // The main chat itself: what you said last is still unanswered, and nothing was handed out yet.
+        if let lead = team.team.lead, l.contains(lead.id), team.status[lead.id]?.busy != true, let t = team.talk(lead.id).last(where: { $0.who != .note }), t.who == .you, now - t.at < 86400 {
+            team.send(t.text, to: lead.id, quietly: "Gremlets was closed before this was answered, so \(lead.name) is on it again.")
+        }
+        for id in l where team.status[id]?.busy != true { if let e = errands.last(where: { $0.chat == "mate-" + id && $0.isOpen }) {
+            // (Gremlets being closed isn't their doing, so only a crash counts.)
+            if e.mayRestart(now) { if brokeAt > 0 { for x in open(e) { edit(x.id) { $0.tries += 1 } } }; restart(e, quietly: "This was cut off, so Gremlets asked \(e.name) to carry on.") }
+            else { for x in open(e) { edit(x.id) { $0.stop("It was cut off before it was finished.", now: now) } } }
+        } }
+    }
+    private func open(_ e: Errand) -> [Errand] { open(on: e.chat) }
+    private func open(on chat: String) -> [Errand] { errands.filter { $0.chat == chat && $0.isOpen && $0.state != .asks } }
+    /// Your words to somebody on the team, on their own page: they settle whatever waited for you there.
+    func tell(mate id: String, _ t: String) {
+        let now = Date().timeIntervalSince1970
+        for e in errands where e.isOpen && e.chat == "mate-" + id { edit(e.id) { $0.working(now) } }
+        team.send(t, to: id)
+    }
+    private func restart(_ e: Errand, quietly: String?) {
+        let now = Date().timeIntervalSince1970, id = String(e.chat.dropFirst(5))
+        guard team.team[id] != nil else { edit(e.id) { $0.stop("\($0.name) isn't on the team any more.", now: now) }; return }
+        // Everything it still has on its plate, not just the last thing.
+        var all = e; let l = open(e); all.text = l.map(\.text).joined(separator: "\n\n")
+        for x in l { edit(x.id) { $0.state = .stuck; $0.working(now) } }
+        team.send(all.carryOn, to: id, quietly: quietly)
+        if team.status[id]?.busy != true { for x in l { edit(x.id) { $0.stop("It wouldn't start again.", now: now) } } }
+    }
+    /// Your "Carry on" on a card that's stuck.
+    func again(_ c: HubCard) {
+        guard let e = errand(c) else { return }
+        // You're looking at it, so it gets its tries back.
+        edit(e.id) { $0.tries = 0; $0.pausedUntil = nil }
+        if e.chat.hasPrefix("mate-") {
+            // One that hangs is stopped first; it picks up from what it saved.
+            let id = String(e.chat.dropFirst(5))
+            if e.hung != nil, team.status[id]?.busy == true { team.close(id) }
+            restart(e, quietly: "You asked \(e.name) to carry on."); return
+        }
+        if let o = outbox.first(where: { Self.goes($0, e) }) {
+            guard typing != o.id else { return }
+            if let i = outbox.firstIndex(where: { $0.id == o.id }) { outbox[i].tries = nil; outbox[i].held = nil; outbox[i].sent = nil; outbox[i].after = nil }
+            edit(e.id) { $0.state = .sending; $0.why = nil }; go(o); return
+        }
+        guard let to = chats.first(where: { $0.id == e.chat }) else { say("That chat isn't there any more."); return }
+        if deliver(e.carryOn, to: to, job: e.id) { edit(e.id) { $0.state = .sending; $0.why = nil; $0.begun = Date().timeIntervalSince1970; $0.asked = e.carryOn } }
+    }
+    /// Off the hub: something finished that you've seen, or a job you don't want any more.
+    func dismiss(_ c: HubCard) {
+        if let e = errand(c) {
+            // What's still waiting to be typed for it goes too, a "Yes" as well: it must never turn up there later.
+            outbox.removeAll { Self.goes($0, e) && $0.id != typing }
+            edit(e.id) { if $0.isOpen { $0.state = .done; $0.ended = Date().timeIntervalSince1970 }; $0.seen = true }
+        }
+        if let x = chats.first(where: { $0.id == c.chat }), x.state != .working { handled(x, quietly: true) }
+    }
+    func clearFinished() {
+        // With the older ones of the same chat, which would only come up from behind it.
+        for c in cards where c.kind == .finished { dismiss(c); for e in errands where e.chat == c.chat && !e.isOpen && !e.seen { edit(e.id) { $0.seen = true } } }
+    }
+    /// Your answer to a card goes to whoever asked, and what they say next comes back here.
+    func hint(_ c: HubCard) -> Suggestion? { hints.on ? hints.found[SuggestModel.key(c.chat, c.line ?? "")] : nil }
+    /// Looks for a suggested answer to the first question that has none yet.
+    private func suggest() {
+        guard hints.on, isOpen || onPhone, ready else { return }
+        for c in cards where c.kind == .waiting && !isAsking(c) && c.at > Date().timeIntervalSince1970 - 86400 {
+            guard let line = c.line, let q = Suggest.fits(line), let x = chats.first(where: { $0.id == c.chat }), x.source != .codex else { continue }
+            let main = team.talk(team.team.lead?.id ?? "").filter { $0.who == .you }.map(\.text), here = x.source == .here ? team.talk(String(x.id.dropFirst(5))).filter { $0.who == .you }.map(\.text) : []
+            let known = team.team.lessons.map(\.text) + [team.team.about].filter { !$0.isEmpty }, conversation = x.conversation, about = "\(x.title), \(x.project). " + (errand(c)?.text ?? "")
+            hints.look(SuggestModel.key(c.chat, line), question: q, about: about, words: { [feed] in known + main.suffix(25) + here.suffix(25) + feed.peek(conversation, keep: 400).entries.filter { $0.role == .you }.map(\.text).suffix(25) }, on: feed.queue)
+        }
+    }
+    func answer(_ c: HubCard, _ t: String, away: Bool = false) {
+        let t = t.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, let x = chats.first(where: { $0.id == c.chat }) else { return }
+        ensureLead()
+        if x.source == .here {
+            let id = String(x.id.dropFirst(5)); if let e = errand(c) { edit(e.id) { $0.working(Date().timeIntervalSince1970) } }
+            team.tell(id, t, wrote: "@\(x.title) \(t)"); return
+        }
+        guard deliver(t, to: x, away: away, job: c.errand) else { return }
+        // The same job goes on; a chat's own question becomes one, so its answer comes back here too.
+        if let e = errand(c) { edit(e.id) { $0.state = .sending; $0.begun = Date().timeIntervalSince1970; $0.result = nil; $0.ended = nil; $0.asked = t } } else { gave(x.id, title: x.title, t) }
+        team.left(t, chat: x.id, wrote: "@\(x.title) \(t)")
+        handled(x, quietly: true)
+    }
+
+    /// Follows the jobs that are in your Claude chats, and brings their answers back.
     private func bringAnswers() {
-        for (id, at) in expecting {
-            guard let c = chats.first(where: { $0.id == id }), c.state != .working, c.lastActive > at, !outbox.contains(where: { $0.chat == id }) else { continue }
+        let now = Date().timeIntervalSince1970, stopped = waiting()
+        watch(now)
+        // Every message on its way: is it in its chat? Only the chat's own record counts, not that Return was pressed.
+        for o in outbox where o.id != typing {
+            guard let c = chats.first(where: { $0.id == o.chat }) else { continue }
+            let lost = o.held == nil && o.lost(chatBusy: c.state == .working, now: now)
+            guard c.lastActive > o.at - 2 || o.sent != nil else { continue }
             feed.queue.async { [feed] in
-                guard let t = ChatDelivery.answer(in: feed.peek(c.conversation).entries, since: at) else { return }
-                DispatchQueue.main.async { if self.expecting[id] == at { self.expecting[id] = nil; self.team.answered(chat: id, t) } }
+                let there = ChatDelivery.landed(o.text, in: feed.peek(c.conversation, keep: 200).entries, since: o.at)
+                DispatchQueue.main.async {
+                    guard self.typing != o.id, let i = self.outbox.firstIndex(where: { $0.id == o.id }), self.outbox[i].sent == o.sent else { return }
+                    if there { self.arrived(o); self.say("It's in the chat in Claude.") } else if lost { self.outbox[i].held = Outgoing.notThere }
+                }
+            }
+        }
+        for e in errands where e.isOpen && !e.chat.hasPrefix("mate-") {
+            let c = chats.first { $0.id == e.chat }, o = outbox.first { Self.goes($0, e) }
+            let left = c.map { c in self.left(c).contains { q in !q.text.isEmpty && (e.asked ?? e.text).hasPrefix(q.text) } } ?? false
+            let quiet = still[e.chat]?.still ?? 0, tool = pulse[e.chat]?.tool ?? false
+            var x = e
+            let look = x.follow(.init(pending: o != nil || left, held: o?.held, state: c?.state, approval: c.map { asks[$0.conversation] != nil || stopped.contains($0.conversation) } ?? false, lastActive: max(c?.lastActive ?? 0, pulse[e.chat]?.moved ?? 0), still: quiet, tool: tool), now: now)
+            if x != e { edit(e.id) { $0 = x } }
+            guard look, let c else { continue }
+            let since = x.begun, was = x.state
+            feed.queue.async { [feed] in
+                let l = feed.peek(c.conversation, keep: 400).entries
+                let r = ChatDelivery.reading(x.asked, in: l, since: since), next = was == .working ? nil : ChatDelivery.saidSince((x.ended ?? since) + 1, in: l)
+                DispatchQueue.main.async {
+                    guard let y = self.errands.first(where: { $0.id == e.id }), y.state == was, y.begun == since else { return }
+                    self.edit(e.id) { $0.read(r, next: next, lastActive: c.lastActive, now: now); if let t = $0.result { $0.result = BoardNote.clip(t, 6000) } }
+                    if case .answer(let t) = r, let z = self.errands.first(where: { $0.id == e.id }), z.state != was, z.state == .asks || z.state == .done { self.team.answered(chat: e.chat, t) }
+                }
             }
         }
     }
     /// The chats your main chat can hand something to: not Codex's (nothing can write to those) or cleaned-up ones.
     private var reachable: [AgentChat] { AgentBoard.list(chats, book: book, filter: .all).filter { $0.source != .here && $0.source != .codex && !$0.gone } }
     private func reach(_ title: String, _ text: String) -> String? {
-        let t = title.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”")).lowercased()
-        return reachable.first { $0.title.lowercased() == t }.flatMap { reach($0, text, away: true) }
+        // A project's name means the one chat you have for it, if there's only one it can be.
+        (reachable.first { Hub.sameName($0.title, title) } ?? Hub.only(title, in: reachable, now: Date().timeIntervalSince1970)).flatMap { reach($0, text, away: true) }
     }
     private func reach(_ c: AgentChat, _ text: String, away: Bool) -> String? {
-        expecting[c.id] = Date().timeIntervalSince1970
         return deliver(text, to: c, away: away) ? c.id : nil
     }
     /// The real chat an old copy was made from.
@@ -370,7 +599,7 @@ final class AgentsModel: ObservableObject {
     @discardableResult
     func hire(folder: String, name: String = "", job: String = "", keeper: String? = nil, _ more: (inout Teammate) -> Void = { _ in }) -> String? {
         let taken = Set(team.team.mates.compactMap { book.keepers[$0.chatID] })
-        let who = keeper.flatMap { taken.contains($0) ? nil : $0 } ?? cast.filter { !taken.contains($0) && !book.keepers.values.contains($0) }.randomElement() ?? cast.filter { !taken.contains($0) }.randomElement() ?? cast.randomElement()
+        let who = keeper.flatMap { taken.contains($0) ? nil : $0 } ?? cast.filter { !taken.contains($0) && !book.keepers.values.contains($0) }.pick ?? cast.filter { !taken.contains($0) }.pick ?? cast.pick
         var m = Teammate(name: team.team.free(name.isEmpty ? who.flatMap { species[$0]?.info.name } ?? "Agent" : name), job: job, folder: folder, at: Date().timeIntervalSince1970)
         more(&m)
         change { $0.keepers[m.chatID] = who }
@@ -429,9 +658,13 @@ final class AgentsModel: ObservableObject {
         let l = orphans.filter { p in !reachable.contains { $0.title.lowercased() == p.name.lowercased() } }, open = reachable
         // The longest name that fits wins, whoever has it.
         guard let (id, what) = Team.called(t, team.team.callable.map { ($0.0, "m" + $0.1) } + l.map { ($0.name, "p" + $0.folder!) } + open.map { ($0.title, "c" + $0.id) }), !id.hasPrefix("m") else { team.tellLead(t); return }
+        if id.hasPrefix("p"), let c = Hub.only(AgentProject.name(String(id.dropFirst())), in: open, now: Date().timeIntervalSince1970) {
+            if let r = reach(c, what, away: away) { gave(r, title: nil, what); team.left(what, chat: r, wrote: t) }
+            return
+        }
         if id.hasPrefix("p") { if let x = join(String(id.dropFirst())) { team.tell(x, what, wrote: t) }; return }
         guard let c = open.first(where: { "c" + $0.id == id }), let r = reach(c, what, away: away) else { return }
-        team.left(what, chat: r, wrote: t)
+        gave(r, title: nil, what); team.left(what, chat: r, wrote: t)
     }
     /// Puts "@name " in the main chat's box, with the cursor after it.
     func address(_ name: String) {

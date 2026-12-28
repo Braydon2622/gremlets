@@ -174,11 +174,45 @@ public struct AgentFileFacts: Codable, Equatable, Sendable {
 
 /// Reads new lines of a Claude conversation file: the words (for search and peeking) and its facts.
 public enum AgentTranscript {
+    /// One file of Claude's for a conversation.
+    public struct Log: Equatable, Sendable {
+        public var id: String, path: String, size: UInt64, changed: Double
+        public init(id: String, path: String, size: UInt64, changed: Double) { self.id = id; self.path = path; self.size = size; self.changed = changed }
+    }
+    /// The new file says the same as the old one up to `at`. (The old one may be gone: then the folder was only renamed.)
+    public static func goesOn(_ old: String, _ new: String, at: UInt64) -> Bool {
+        guard at > 0, let a = FileHandle(forReadingAtPath: old) else { return true }
+        defer { try? a.close() }
+        guard let b = FileHandle(forReadingAtPath: new) else { return false }
+        defer { try? b.close() }
+        let n = min(at, 65_536)
+        guard (try? a.seek(toOffset: at - n)) != nil, (try? b.seek(toOffset: at - n)) != nil, let x = try? a.read(upToCount: Int(n)), let y = try? b.read(upToCount: Int(n)) else { return false }
+        return x == y
+    }
+    /// The one that counts for each conversation. When a project's folder moves, Claude goes on in a copy beside the new
+    /// place and leaves the old one behind: only the newest is the conversation as it is now.
+    public static func current(_ l: [Log]) -> [Log] {
+        var best: [String: Log] = [:]
+        for x in l { if let b = best[x.id], (b.changed, b.size, b.path) >= (x.changed, x.size, x.path) { continue }; best[x.id] = x }
+        return l.filter { best[$0.id] == $0 }
+    }
     public struct Said: Codable, Equatable, Sendable {
         public var you: Bool
         public var text: String
         public var at: Double?
         public init(you: Bool, text: String, at: Double? = nil) { self.you = you; self.text = text; self.at = at }
+    }
+    /// The end of a conversation file: its last step was asking for a command, and the command isn't back yet.
+    public static func midTool(_ tail: Data) -> Bool {
+        var open = Set<String>()
+        for l in tail.split(separator: 10) {
+            guard let o = try? JSONSerialization.jsonObject(with: l) as? [String: Any], o["isSidechain"] as? Bool != true, let c = (o["message"] as? [String: Any])?["content"] as? [[String: Any]] else { continue }
+            for b in c {
+                if b["type"] as? String == "tool_use", let i = b["id"] as? String { open.insert(i) }
+                if b["type"] as? String == "tool_result", let i = b["tool_use_id"] as? String { open.remove(i) }
+            }
+        }
+        return !open.isEmpty
     }
     private static let marks = ["\"type\":\"user\"", "\"type\":\"assistant\"", "\"type\":\"custom-title\"", "\"type\":\"pr-link\""].map { Array($0.utf8) }
     private static let textMark = Array("\"type\":\"text\"".utf8), resultMark = Array("\"tool_result\"".utf8)
@@ -406,6 +440,8 @@ public enum AgentBoard {
     }
 
     /// "now", "5 min", "3 h", "2 d".
+    /// For a sentence: "just now", "7 min ago".
+    public static func ago(_ at: Double, now: Double) -> String { let a = age(at, now: now); return a == "now" || a.isEmpty ? "just now" : a + " ago" }
     public static func age(_ at: Double, now: Double) -> String {
         let s = max(0, now - at)
         if at <= 0 { return "" }

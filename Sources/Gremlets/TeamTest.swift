@@ -18,7 +18,7 @@ func teamTest(_ m: AgentsModel, _ op: String, _ q: [String: String]) -> String {
     case "quit": (NSApp.delegate as? AppDelegate)?.quitAnyway = true; DispatchQueue.main.async { NSApp.terminate(nil) }
     case "plan": if let p = m.book.plans.last { m.start(p) }
     case "page": m.page = ["home": .home, "playbooks": .playbooks, "lessons": .lessons, "copies": .copies, "running": .running, "room": .room(room), "all": .chats(.all)][q["to"] ?? ""] ?? .mate(id)
-    case "send": t.send(text, to: id)
+    case "send": m.tell(mate: id, text)
     case "stop": t.stop(key)
     case "allow": if let a = t.status[key]?.asks.first { t.allow(key, a, forNow: q["now"] != nil) }
     case "deny": if let a = t.status[key]?.asks.first { t.deny(key, a, why: text) }
@@ -40,12 +40,20 @@ func teamTest(_ m: AgentsModel, _ op: String, _ q: [String: String]) -> String {
     case "clear-out": m.outbox.forEach(m.takeBack)
     case "read": if let l = t.talk(id).last { t.readAloud(l) }
     case "terminal": m.newAgent(prompt: text); m.draft?.folder = q["folder"] ?? "/"; m.draft?.terminal = true; m.draft?.ownCopy = q["copy"] != nil; m.start()
+    case "answer": if let c = m.cards.first(where: { $0.who == q["who"] || $0.title == q["who"] }) { m.answer(c, text) }
+    case "again-card": if let c = m.cards.first(where: { $0.who == q["who"] || $0.title == q["who"] }) { m.again(c) }
+    case "dismiss": if let c = m.cards.first(where: { $0.who == q["who"] || $0.title == q["who"] }) { m.dismiss(c) }
+    case "clear-done": m.clearFinished()
+    case "need": m.need = m.cards.first { $0.title == text }?.id
+    case "size": AgentsWindow.last?.size(Double(q["w"] ?? "") ?? 1120, Double(q["h"] ?? "") ?? 740)
+    case "auto": m.hints.answers = text == "1"
+    case "look": m.look = text
     case "about": t.change { $0.about = text }
     default: break
     }
     func j<T: Encodable>(_ v: T) -> String { (try? JSONEncoder().encode(v)).map { String(decoding: $0, as: UTF8.self) } ?? "null" }
     let st = t.status.map { k, s in "\(j(k)):{\"busy\":\(s.busy),\"typing\":\(j(s.typing)),\"doing\":\(j(s.doing)),\"key\":\(s.key),\"subs\":\(j(s.subs.map { [$0.what, $0.back ? "back" : "out"] })),\"asks\":\(j(s.asks.map { [$0.tool, $0.title, $0.detail ?? ""] + $0.questions.flatMap(\.options) }))}" }
     let board = t.team.mates.map { x in "\(j(x.name)):[\(j(x.id)),\(j(m.chat(mate: x.id).map { "\($0.state)" } ?? "")),\(j(m.book.keepers[x.chatID] ?? ""))]" }
-    return "{\"outbox\":\(j(m.outbox)),\"pinned\":\(j(Array(m.book.pinned))),\"listed\":\(j(m.chats.map { [$0.id, $0.title, "\($0.source)", "\($0.state)"] })),\"may\":\(m.mayType),\"toast\":\(j(m.toast)),\"reading\":\(t.reading != nil),\"team\":\(j(t.team)),\"status\":{\(st.joined(separator: ","))},\"board\":{\(board.joined(separator: ","))},\"lines\":\(j(t.talk(id))),\"copies\":\(j((m.copies ?? []).map { [$0.project, $0.path, "\($0.changed)", "\($0.extra)"] })),\"running\":\(j((m.running ?? []).map { [$0.title, $0.place] })),\"others\":\(j(m.chats.filter { $0.source != .here && !$0.subs.isEmpty }.map { [$0.title] + $0.subs.map { $0.what + ($0.back ? " back" : " out") } })),\"left\":\(j(m.chats.filter { !m.left($0).isEmpty }.map(\.title))),\"needs\":\(m.count(.state(.needsYou)))}"
+    return "{\"hints\":\(j(m.hints.found)),\"cards\":\(j(m.cards.map { ["\($0.kind)", $0.title, $0.who, $0.line ?? ""] })),\"errands\":\(j(m.errands)),\"outbox\":\(j(m.outbox)),\"pinned\":\(j(Array(m.book.pinned))),\"listed\":\(j(m.chats.map { [$0.id, $0.title, "\($0.source)", "\($0.state)"] })),\"may\":\(m.mayType),\"toast\":\(j(m.toast)),\"reading\":\(t.reading != nil),\"team\":\(j(t.team)),\"status\":{\(st.joined(separator: ","))},\"board\":{\(board.joined(separator: ","))},\"lines\":\(j(t.talk(id))),\"copies\":\(j((m.copies ?? []).map { [$0.project, $0.path, "\($0.changed)", "\($0.extra)"] })),\"running\":\(j((m.running ?? []).map { [$0.title, $0.place] })),\"others\":\(j(m.chats.filter { $0.source != .here && !$0.subs.isEmpty }.map { [$0.title] + $0.subs.map { $0.what + ($0.back ? " back" : " out") } })),\"left\":\(j(m.chats.filter { !m.left($0).isEmpty }.map(\.title))),\"needs\":\(m.count(.state(.needsYou)))}"
 }
 #endif

@@ -6,7 +6,8 @@ import Foundation
 ///
 /// What the phone sends back, as `PhoneNote` actions: "board" (I'm looking), "main" (`text` for the main chat), "team"
 /// (answers question `ask` of agent `session`; `title` is allow, always, deny or choose, `text` your words or the picks
-/// from `picks(_:)`), "teamstop" (stops chat `session`) and "read" (send chat `session` as a `DeskTranscript`).
+/// from `picks(_:)`), "teamstop" (stops chat `session`), "card" (does `title`, answer, again or dismiss, on card `ask` as long as it still says `session`, its
+/// mark; `text` is your answer) and "read" (send chat `session` as a `DeskTranscript`).
 public struct BoardNote: Codable, Equatable, Sendable {
     public struct Sub: Codable, Equatable, Sendable {
         public var what: String
@@ -96,6 +97,34 @@ public struct BoardNote: Codable, Equatable, Sendable {
         public init(name: String, tell: Bool, rows: [Row], more: Int = 0) { self.name = name; self.tell = tell; self.rows = rows; self.more = more }
     }
 
+    /// One job on the hub: waiting, stuck, working, sending or finished, in the order they matter.
+    public struct Card: Codable, Equatable, Identifiable, Sendable {
+        public var id: String
+        public var kind: String
+        public var title: String
+        public var who: String
+        public var project: String
+        public var line: String?
+        public var face: String?
+        public var at: Double
+        /// The very question you see (`mark(_:)`). An answer goes nowhere once it's a different one.
+        public var mark: String
+        public var yesNo: Bool
+        /// A Claude chat or an agent: your words can reach it.
+        public var canAnswer: Bool
+        /// It goes on by itself then (a limit).
+        public var until: Double?
+        /// What you'd probably say, and your own words it rests on.
+        public var hint: String?
+        public var because: String?
+        public init(id: String, kind: String, title: String, who: String, project: String, line: String? = nil, face: String? = nil, at: Double, yesNo: Bool = false, canAnswer: Bool = true, until: Double? = nil, hint: String? = nil, because: String? = nil) {
+            self.id = id; self.kind = kind; self.title = title; self.who = who; self.project = project; self.line = line; self.face = face; self.at = at; self.mark = Self.mark(kind + (line ?? "")); self.yesNo = yesNo; self.canAnswer = canAnswer; self.until = until; self.hint = hint; self.because = because
+        }
+        /// The same on every device and after every restart, which Swift's own hashes aren't.
+        public static func mark(_ s: String) -> String { String(s.utf8.reduce(UInt64(14_695_981_039_346_656_037)) { ($0 ^ UInt64($1)) &* 1_099_511_628_211 }, radix: 36) }
+        public var needsYou: Bool { kind == "waiting" || kind == "stuck" }
+    }
+
     public var type = "board"
     public var at: Double
     /// The main chat's Gremlet.
@@ -107,6 +136,8 @@ public struct BoardNote: Codable, Equatable, Sendable {
     public var subs: [Sub] = []
     public var said: [Said] = []
     public var asks: [Ask] = []
+    /// The hub's cards. Nil from a Mac that doesn't know them yet.
+    public var cards: [Card]?
     public var groups: [Group] = []
     /// Answering from the iPhone is switched off on the Mac, so there's nothing here but that.
     public var off: Bool?
@@ -149,6 +180,7 @@ public struct BoardNote: Codable, Equatable, Sendable {
         while let d = try? JSONEncoder().encode(n), d.count > most {
             if let i = n.asks.lastIndex(where: { $0.picture != nil }) { n.asks[i].picture = nil }
             else if n.said.count > 10 { n.said.removeFirst(max(1, n.said.count / 4)) }
+            else if let c = n.cards, c.count > 5 { n.cards = c.filter(\.needsYou).isEmpty ? Array(c.prefix(5)) : c.count > c.filter(\.needsYou).count ? c.filter(\.needsYou) : Array(c.prefix(c.count / 2)) }
             else if n.groups.count > 1 { n.groups.removeLast(max(1, n.groups.count / 4)) }
             else { break }
         }
@@ -158,7 +190,7 @@ public struct BoardNote: Codable, Equatable, Sendable {
     // MARK: What the phone shows
 
     public var rows: [Row] { groups.flatMap(\.rows) }
-    public var needs: Int { max(asks.count, rows.filter { $0.state == "needsYou" }.count) }
+    public var needs: Int { max(asks.count + (cards ?? []).filter(\.needsYou).count, rows.filter { $0.state == "needsYou" }.count) }
     public var working: Int { rows.filter { $0.state == "working" }.count }
     public var out: Int { rows.reduce(0) { $0 + $1.out } + subs.filter { !$0.back }.count }
 

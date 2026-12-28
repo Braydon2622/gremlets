@@ -316,7 +316,7 @@ final class DeskLink {
                 open[id]?.answer = .reply(String(text.prefix(2000))); open[id]?.source = "queue"
             } else {
                 queue.append(DeskQueued(id: DeskAsk.newID(), session: target, text: String(text.prefix(2000)), at: now))
-                if queue.count > 10 { queue.removeFirst(queue.count - 10) }
+                if queue.count > 100 { queue.removeFirst(queue.count - 100) }
                 saveQueue()
                 say("Queued from your iPhone: \(DeskText.clip(text, 60))")
             }
@@ -392,6 +392,8 @@ final class DeskLink {
     var asksHere: [String: DeskAsk] {
         Dictionary(open.values.filter { $0.local && $0.answer == nil }.map { ($0.key, $0.ask) }, uniquingKeysWith: { a, b in a.at <= b.at ? a : b })
     }
+    /// Chats that finished their turn and only wait for a reply from the phone. Claude still calls those busy.
+    var finished: Set<String> { Set(open.values.filter { $0.event == "Stop" && $0.answer == nil }.map(\.key)) }
     /// Not here after all: Claude asks in its own window.
     func handBack(_ id: String) { if open[id]?.local == true { open[id]?.answer = .pass; changed() } }
     /// Claude's plan limits, as last heard.
@@ -399,7 +401,7 @@ final class DeskLink {
     /// Your next message for a session: it starts on it as soon as it finishes what it's doing.
     func leave(_ text: String, for key: String) {
         queue.append(DeskQueued(id: DeskAsk.newID(), session: shortID(key) ?? String(key.prefix(6)), text: String(text.prefix(2000)), at: Date().timeIntervalSince1970))
-        if queue.count > 10 { queue.removeFirst(queue.count - 10) }
+        if queue.count > 100 { queue.removeFirst(queue.count - 100) }
         saveQueue(); changed()
     }
     func left(for key: String) -> [DeskQueued] { queue.filter { $0.session == (shortID(key) ?? String(key.prefix(6))) } }

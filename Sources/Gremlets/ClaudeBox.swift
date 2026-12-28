@@ -8,7 +8,9 @@ import GremletsCore
 /// Needs macOS Accessibility. It only ever types into the text box of the very chat you wrote to, only when that box is
 /// empty, and presses Return only when the box holds exactly your words. If you switch away meanwhile, it stops.
 final class ClaudeBox {
-    enum Result: Equatable { case sent, held(String) }
+    enum Result: Equatable { case sent, held(String)
+        /// Its page wasn't there, so not a letter was typed: safe to try again.
+        case missed(String) }
 #if DEBUG
     /// The isolated test copy types into a pretend chat page, never into the real Claude.
     static let pretend = ProcessInfo.processInfo.environment["GREMLETS_FAKE_CLAUDE"] != nil
@@ -65,11 +67,12 @@ final class ClaudeBox {
             front = true
             box = find(pid, page)
         }
-        guard let box else { note(pid, page); return .held("Couldn't find that chat's text box in Claude.") }
+        guard let box else { note(pid, page); return .missed("Claude shows that chat without a text box. Open it to see what it wants, then carry on.") }
         if look { return .held("Found after \(String(format: "%.1f", Date().timeIntervalSince(began))) s, empty: \(empty(box))") }
         let mine = { NSWorkspace.shared.frontmostApplication?.processIdentifier == pid && holds(box, page) }
-        // Something of yours half-written in there stays yours.
-        guard empty(box) else { return .held("There's already something in that chat's text box. Send or clear it, then try again.") }
+        // Something of yours half-written in there stays yours. This same message, left from an earlier try, only needs its Return.
+        let left = ChatDelivery.leftover(text, value(box))
+        guard left || empty(box) else { return .held(ChatDelivery.inTheWay(value(box))) }
         if !focused(box) { AXUIElementSetAttributeValue(box, kAXFocusedAttribute as CFString, true as CFTypeRef); Thread.sleep(forTimeInterval: 0.15) }
         guard focused(box), mine() else { return .held("Couldn't get into that chat's text box.") }
 
@@ -83,12 +86,12 @@ final class ClaudeBox {
             }
             Thread.sleep(forTimeInterval: 0.006)
         }
-        for (i, p) in ChatDelivery.pieces(text).enumerated() {
+        for (i, p) in (left ? [] : ChatDelivery.pieces(text)).enumerated() {
             if i % 8 == 0, !(focused(box) && mine()) { return .held("You switched away while it was being typed, so it wasn't sent.") }
             switch p { case .words(let w): press(0, w); case .newLine: press(36, shift: true) }
         }
         // (A space at the end closes a list of names or commands that would otherwise take the Return.)
-        press(49, " ")
+        if !left { press(49, " ") }
         let read = Date().addingTimeInterval(4)
         while !ChatDelivery.same(text, value(box)), Date() < read { Thread.sleep(forTimeInterval: 0.1) }
         guard ChatDelivery.same(text, value(box)) else { return .held("The text box in Claude doesn't match what you wrote, so it wasn't sent. It's still there to look at.") }

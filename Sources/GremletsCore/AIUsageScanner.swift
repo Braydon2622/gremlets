@@ -69,7 +69,13 @@ public final class AIUsageScanner {
 
     func scanClaudeCode() {
         let root = home.appendingPathComponent(".claude/projects")
+        var known: [String: String]?
         for f in files(under: root, ending: ".jsonl") {
+            // A project's folder moved: Claude goes on in a copy of the log. What the first one said is counted already.
+            if state.offsets[f.path] == nil {
+                if known == nil { known = state.offsets.keys.filter { $0.contains("/.claude/projects/") }.reduce(into: [:]) { m, p in let n = (p as NSString).lastPathComponent; if state.offsets[p]! > m[n].map({ state.offsets[$0]! }) ?? 0 { m[n] = p } } }
+                if let old = known?[f.lastPathComponent], let at = state.offsets[old], fileSize(f) >= at, AgentTranscript.goesOn(old, f.path, at: at) { state.offsets[f.path] = at; state.lastIDs[f.path] = state.lastIDs[old] }
+            }
             let lines = newLines(f)
             if lines.isEmpty { continue }
             var last = state.lastIDs[f.path]

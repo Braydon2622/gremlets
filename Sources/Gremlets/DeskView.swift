@@ -1,7 +1,9 @@
 import SwiftUI
 import GremletsCore
 
-// The front page of the Agents window: the one chat you talk to, and beside it everybody there is, by project.
+// The hub, the front page of the Gremlets window: the one thing that needs you now on top, the one chat you talk to
+// under it, and beside them a line for everything else that's moving. Nothing is on it twice, and nothing that's
+// resting is on it at all (that's what All chats is for).
 
 struct DeskView: View {
     @ObservedObject var m: AgentsModel
@@ -13,8 +15,7 @@ struct DeskView: View {
             GeometryReader { g in
                 HStack(spacing: 0) {
                     MateChat(m: m, team: team, id: lead.id, focus: focus).id(lead.id).frame(maxWidth: .infinity)
-                    Rectangle().fill(Color.edge).frame(width: 1)
-                    BoardView(m: m, team: team, lead: lead).frame(width: min(460, max(330, g.size.width * 0.44)))
+                    HubBoard(m: m, team: team).frame(width: min(340, max(250, g.size.width * 0.31)))
                 }
             }
         } else { Color.clear }
@@ -28,118 +29,228 @@ struct SubRow: View {
         let out = subs.filter { !$0.back }, back = subs.count - out.count
         HStack(spacing: 5) {
             HStack(spacing: 2.5) { ForEach(subs.sorted { !$0.back && $1.back }.prefix(14)) { a in Circle().fill(a.back ? Color.leaf.opacity(0.35) : .leaf).frame(width: 6, height: 6) } }
-            Text(out.isEmpty ? "\(back) sub-agent\(back == 1 ? "" : "s") back" : "\(out.count) sub-agent\(out.count == 1 ? "" : "s") out" + (back > 0 ? ", \(back) back" : "")).font(rounded(11, .medium)).foregroundColor(.leafDark)
+            Text(out.isEmpty ? "\(back) helper\(back == 1 ? "" : "s") back" : "\(out.count) helper\(out.count == 1 ? "" : "s") out" + (back > 0 ? ", \(back) back" : "")).font(rounded(12, .medium)).foregroundColor(.leafDark)
         }.help(subs.prefix(30).map { ($0.back ? "Back: " : "Out: ") + $0.what }.joined(separator: "\n")).accessibilityElement(children: .combine)
     }
 }
 
-/// Every project with whoever leads it, their sub-agents and every other chat in it.
-struct BoardView: View {
+/// One thing that needs you: a question with buttons, a question in words, or something that stopped.
+enum Need: Identifiable {
+    case ask(AgentChat, LiveAsk), desk(AgentChat, DeskAsk), card(HubCard)
+    var id: String { switch self { case .ask(_, let a): return a.id; case .desk(_, let a): return a.id; case .card(let c): return c.id } }
+    var chat: String { switch self { case .ask(let c, _), .desk(let c, _): return c.id; case .card(let c): return c.chat } }
+    var title: String { switch self { case .ask(let c, _), .desk(let c, _): return c.title; case .card(let c): return c.title } }
+    var short: String {
+        switch self { case .ask(_, let a): return a.questions.first?.text ?? a.title; case .desk(_, let a): return a.title; case .card(let c): return c.line ?? c.status }
+    }
+}
+
+extension AgentsModel {
+    /// Everything that needs you, what holds somebody up right now first.
+    var needsYouNow: [Need] {
+        let lead = team.team.lead?.chatID
+        let mine = chats.compactMap { c -> Need? in guard c.source == .here, c.id != lead, let a = team.status[String(c.id.dropFirst(5))]?.asks.first else { return nil }; return .ask(c, a) }
+        let others = chats.compactMap { c in asks[c.conversation].map { Need.desk(c, $0) } }
+        return mine + others + cards.filter { ($0.kind == .waiting || $0.kind == .stuck) && !isAsking($0) }.map(Need.card)
+    }
+    /// The same cards for the iPhone, where permission questions have cards of their own.
+    var phoneCards: [HubCard] { cards.filter { !isAsking($0) } }
+    func step(_ n: Int) {
+        let l = needsYouNow; guard !l.isEmpty else { return }
+        let i = l.firstIndex { $0.id == need } ?? 0; need = l[(i + n + l.count) % l.count].id
+    }
+}
+
+/// The one thing to decide now, big enough to see from across the room, and answered right there.
+struct FocusCard: View {
     @ObservedObject var m: AgentsModel
     @ObservedObject var team: TeamModel
-    let lead: Teammate
-    /// Projects showing all their chats, and chats showing what their sub-agents do.
-    @State private var wide: Set<String> = []
-    @State private var opened: Set<String> = []
-    @FocusState private var finding: Bool
-
-    private var groups: [AgentBoard.Group] { AgentBoard.groups(m.chats, book: m.book, leads: Set(team.team.mates.filter(\.looksAfter).map(\.chatID)), main: lead.chatID) }
+    @ObservedObject var hints: SuggestModel
+    @State private var own = ""
+    @State private var whole = false
+    @FocusState private var typing: Bool
 
     var body: some View {
-        let l = groups, found = m.search.trimmingCharacters(in: .whitespaces).isEmpty ? nil : AgentBoard.list(m.chats, book: m.book, filter: .all, search: m.search, hits: Set(m.chats.filter { m.hits[$0.conversation] != nil }.map(\.id))).filter { $0.id != lead.chatID }
-        VStack(alignment: .leading, spacing: 10) {
-            levels(l)
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundColor(.soft).font(.system(size: 11))
-                TextField("Find any chat", text: $m.search).textFieldStyle(.plain).focused($finding)
-                if !m.search.isEmpty { Button { m.search = "" } label: { Image(systemName: "xmark.circle.fill").foregroundColor(.soft) }.buttonStyle(.plain).accessibilityLabel("Clear the search") }
-            }.padding(.horizontal, 10).frame(height: 29).background(Capsule().fill(.white)).overlay(Capsule().stroke(Color.edge))
-            ScrollView(showsIndicators: false) {
-                LazyVStack(alignment: .leading, spacing: 9) {
-                    if let found {
-                        if found.isEmpty { Text("No chat mentions that.").foregroundColor(.soft).padding(.top, 6) }
-                        VStack(spacing: 0) { ForEach(found.prefix(40)) { c in row(c, hit: m.hits[c.conversation]) } }.modifier(Card())
-                    } else if l.isEmpty { Text(m.ready ? "No chats yet. Say what you want done, and the first agent joins." : "Reading your chats…").foregroundColor(.soft).padding(.top, 6) }
-                    else { ForEach(l) { card($0) } }
-                }.padding(.bottom, 16)
-            }
-        }.font(rounded(13)).padding(.horizontal, 14).padding(.top, 18).frame(maxHeight: .infinity, alignment: .top).background(Color.white.opacity(0.35))
-    }
-
-    /// You, the main chat, whoever leads a project, and their sub-agents: how many are up at each level.
-    private func levels(_ l: [AgentBoard.Group]) -> some View {
-        let all = l.flatMap(\.everyone), out = all.reduce(0) { $0 + $1.subs.filter { !$0.back }.count }
-        let needs = all.filter { $0.state == .needsYou }.count, busy = all.filter { $0.state == .working }.count, done = all.filter { $0.state == .done }.count
-        return VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                level("You", needs == 0 ? "Nothing waiting" : "\(needs) waiting", needs > 0 ? .berry : .soft) { m.nextWaiting() }
-                chevron
-                level("Main chat", team.status[lead.id]?.busy == true ? "Thinking" : "Ready", .leafDark) { m.talkFocus += 1 }
-                chevron
-                level("Agents", busy == 0 ? "Resting" : "\(busy) working", busy > 0 ? .leafDark : .soft) { m.page = .chats(.state(.working)) }
-                chevron
-                level("Sub-agents", out == 0 ? "None out" : "\(out) out", out > 0 ? .leafDark : .soft) { opened.formUnion(all.filter { !$0.subs.isEmpty }.map(\.id)) }
-            }
-            if done > 0 { Button { m.page = .chats(.state(.done)) } label: { Text("\(done) finished since you looked").font(rounded(11.5)).foregroundColor(.soft) }.buttonStyle(.plain) }
-        }
-    }
-    private var chevron: some View { Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundColor(.soft.opacity(0.6)) }
-    private func level(_ t: String, _ d: String, _ c: Color, _ go: @escaping () -> Void) -> some View {
-        Button(action: go) { VStack(alignment: .leading, spacing: 1) { Text(t).font(rounded(12, .semibold)).foregroundColor(.moss); Text(d).font(rounded(11)).foregroundColor(c) }.lineLimit(1).fixedSize().contentShape(Rectangle()) }.buttonStyle(.plain)
-    }
-
-    private struct Card: ViewModifier {
-        func body(content: Content) -> some View { content.background(RoundedRectangle(cornerRadius: 12).fill(.white)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge)) }
-    }
-
-    private func card(_ g: AgentBoard.Group) -> some View {
-        // Whoever is up is always there; of the resting ones only the latest, until you ask for the rest.
-        let all = wide.contains(g.id), up = g.chats.filter { $0.state != .idle }, resting = g.chats.filter { $0.state == .idle }
-        let shown = up + (all ? resting : Array(resting.prefix(g.up > 0 ? 0 : g.lead == nil ? 1 : 0))), more = g.chats.count - shown.count
-        return VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Button { m.search = ""; m.page = .chats(.project(g.name)) } label: { Text(g.name).font(rounded(13.5, .semibold)).foregroundColor(.moss).lineLimit(1) }.buttonStyle(.plain).help("Every chat in \(g.name)")
-                Spacer(minLength: 4)
-                if g.folder != nil || g.lead != nil { Button("Tell it") { m.address(g.name) }.buttonStyle(.plain).font(rounded(12, .semibold)).foregroundColor(.leafDark).help("Writes @\(g.name) in the main chat, so it goes straight there.") }
-            }.padding(.horizontal, 12).padding(.top, 9).padding(.bottom, 3)
-            if let x = g.lead { row(x) }
-            ForEach(shown) { row($0) }
-            if more > 0 || all && !resting.isEmpty {
-                Button { if all { wide.remove(g.id) } else { wide.insert(g.id) } } label: { Text(all ? "Show less" : "\(more) \(shown.isEmpty && g.lead == nil ? "" : "more ")resting").font(rounded(11.5)).foregroundColor(.soft).padding(.horizontal, 12).padding(.vertical, 5).contentShape(Rectangle()) }.buttonStyle(.plain)
-            }
-        }.padding(.bottom, 4).frame(maxWidth: .infinity, alignment: .leading).modifier(Card())
-    }
-
-    private func row(_ c: AgentChat, hit: String? = nil) -> some View {
-        let up = c.state != .idle, note = hit.flatMap { $0.isEmpty ? nil : $0 } ?? (up ? c.note : nil)
-        return VStack(alignment: .leading, spacing: 3) {
-            Button { m.show(c) } label: {
-                HStack(alignment: .top, spacing: 7) {
-                    Keeper(chat: c, species: m.keeper(c), size: up ? 32 : 24).frame(width: 40)
-                    VStack(alignment: .leading, spacing: 1) {
-                        HStack(spacing: 6) {
-                            Text(c.title).font(rounded(12.5, up ? .semibold : .regular)).lineLimit(1)
-                            Spacer(minLength: 4)
-                            Text(up ? c.state.title : AgentBoard.age(c.lastActive, now: Date().timeIntervalSince1970)).font(rounded(11, up ? .medium : .regular)).foregroundColor(c.state == .needsYou ? .berry : c.state == .working ? .leafDark : .soft).fixedSize()
+        let l = m.needsYouNow
+        if let i = l.firstIndex(where: { $0.id == m.need }) ?? l.indices.first {
+            let n = l[i], c = m.chats.first { $0.id == n.chat }
+            HStack(alignment: .top, spacing: 18) {
+                if let c { Keeper(chat: c, species: m.keeper(c), size: 76).frame(width: 84).padding(.top, 2) }
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 6) {
+                        Button { if let c { m.show(c) } } label: { Text(about(n, c)).font(rounded(12.5)).foregroundColor(.soft).lineLimit(1).contentShape(Rectangle()) }.buttonStyle(.plain).help("Open this chat")
+                        Spacer(minLength: 8)
+                        if l.count > 1 {
+                            Text("\(i + 1) of \(l.count)").font(rounded(12.5, .medium)).foregroundColor(.soft).monospacedDigit()
+                            turn("chevron.left", "The one before", "[") { m.step(-1) }; turn("chevron.right", "The next one", "]") { m.step(1) }
                         }
-                        if let note { Text(note).font(rounded(11.5)).foregroundColor(.soft).lineLimit(2).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
-                    }.padding(.top, up ? 3 : 4)
-                }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
-            if !c.subs.isEmpty {
-                VStack(alignment: .leading, spacing: 3) {
-                    Button { if opened.remove(c.id) == nil { opened.insert(c.id) } } label: { HStack(spacing: 5) { SubRow(subs: c.subs); Image(systemName: opened.contains(c.id) ? "chevron.down" : "chevron.right").font(.system(size: 7, weight: .bold)).foregroundColor(.soft) }.contentShape(Rectangle()) }.buttonStyle(.plain)
-                    if opened.contains(c.id) { ForEach(c.subs.prefix(20)) { a in HStack(spacing: 6) { Circle().fill(a.back ? Color.leaf.opacity(0.35) : .leaf).frame(width: 6, height: 6); Text(a.what).font(rounded(11.5)).foregroundColor(a.back ? .soft : .ink).lineLimit(1) } } }
-                }.padding(.leading, 47)
+                    }
+                    switch n {
+                    case .ask(let c, let a): AskCard(team: team, key: String(c.id.dropFirst(5)), ask: a, big: true)
+                    case .desk(_, let a): DeskAskCard(m: m, ask: a, big: true)
+                    case .card(let k): plain(k, c)
+                    }
+                }
             }
-        }.padding(.horizontal, 10).padding(.vertical, 4)
-        .contextMenu {
-            Button("Open") { m.open(c) }
-            if c.source != .codex, !c.gone { Button("Tell it something") { m.address(c.title) } }
-            if c.state == .working, c.source != .codex { Button("Stop") { m.stop(c) } }
-            if c.state == .needsYou || c.state == .done { Button("Mark as handled") { m.handled(c) } }
-            Button(m.book.pinned.contains(c.id) ? "Unpin" : "Pin") { m.pin(c) }
-            if !c.archived, c.source != .here { Button("Tidy away") { m.tidy(c) } }
+            .padding(18).background(RoundedRectangle(cornerRadius: 18).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 18).stroke(Color.berry.opacity(0.45)))
+            .id(n.id).onChange(of: n.id) { _ in own = ""; whole = false }.accessibilityElement(children: .contain)
         }
+    }
+
+    private func turn(_ icon: String, _ help: String, _ key: KeyEquivalent, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Image(systemName: icon).font(.system(size: 11, weight: .bold)).foregroundColor(.moss).frame(width: 26, height: 24).background(RoundedRectangle(cornerRadius: 7).fill(Color.mint)) }.buttonStyle(.plain).help(help).accessibilityLabel(help).keyboardShortcut(key, modifiers: .command)
+    }
+    private func about(_ n: Need, _ c: AgentChat?) -> String {
+        guard case .card(let k) = n else { return [c?.title, c?.project].compactMap { $0 }.joined(separator: ", ") }
+        let who = k.errand == nil || k.who == k.title ? [k.title, k.project] : [k.title, k.who]
+        return who.joined(separator: ", ") + (k.kind == .stuck ? ", stopped " : ", asked ") + AgentBoard.ago(k.at, now: Date().timeIntervalSince1970)
+    }
+
+    @ViewBuilder private func plain(_ k: HubCard, _ c: AgentChat?) -> some View {
+        let all = m.errand(k)?.result, q = k.line ?? (k.kind == .stuck ? "It stopped." : "It's waiting for you.")
+        Text(q).font(rounded(q.count > 150 ? 15 : 19, .semibold)).foregroundColor(.ink).lineLimit(6).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+        if let all, k.kind == .waiting, all.count > q.count + 40 {
+            if whole { ScrollView { Words(text: all).frame(maxWidth: .infinity, alignment: .leading) }.frame(maxHeight: 180).fixedSize(horizontal: false, vertical: true) }
+            Button(whole ? "Just the question" : "Read all of it") { whole.toggle() }.buttonStyle(.plain).font(rounded(12.5, .medium)).foregroundColor(.leafDark)
+        }
+        if k.kind == .stuck {
+            if let u = m.errand(k)?.pausedUntil { Text("It goes on by itself after \(Date(timeIntervalSince1970: u).formatted(date: .omitted, time: .shortened)).").font(rounded(13)).foregroundColor(.soft) }
+            HStack(spacing: 8) {
+                Button(m.errand(k)?.pausedUntil == nil ? "Carry on" : "Try now") { m.again(k) }.buttonStyle(Big(primary: true)).frame(maxWidth: 170)
+                if let c, c.source == .app { Button("Open the chat") { m.open(c) }.buttonStyle(Big()).frame(maxWidth: 150) }
+                Button("Drop it") { m.dismiss(k) }.buttonStyle(Big()).frame(maxWidth: 110)
+                Spacer(minLength: 0)
+            }
+        } else if c?.source != .codex {
+            if let s = m.hint(k) {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Button("Answer \u{201C}\(s.answer)\u{201D}") { m.answer(k, s.answer) }.buttonStyle(Pill(primary: true)).lineLimit(1)
+                    Text("You said: \u{201C}\(s.because)\u{201D}").font(rounded(12.5)).foregroundColor(.soft).lineLimit(2)
+                    Spacer(minLength: 0)
+                    Button { m.hints.forget(SuggestModel.key(k.chat, k.line ?? "")) } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .bold)).foregroundColor(.soft) }.buttonStyle(.plain).help("Not that").accessibilityLabel("Not that")
+                }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                if Hub.yesNo(k.line) {
+                    Button("Yes") { m.answer(k, "Yes") }.buttonStyle(Big(primary: true)).frame(width: 92)
+                    Button("No") { m.answer(k, "No") }.buttonStyle(Big()).frame(width: 78)
+                }
+                TextField(Hub.yesNo(k.line) ? "Or write your answer" : "Your answer", text: $own, axis: .vertical).textFieldStyle(.plain).font(rounded(14)).lineLimit(1...5).focused($typing).onSubmit { send(k) }
+                    .padding(.horizontal, 12).padding(.vertical, 10).background(RoundedRectangle(cornerRadius: 10).fill(Color.paper)).overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.edge))
+                if !own.isEmpty || !Hub.yesNo(k.line) { Button("Send") { send(k) }.buttonStyle(Big(primary: true)).frame(width: 78).disabled(own.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+                Menu {
+                    if let c { Button("Open the chat") { m.open(c) } }
+                    Button(k.errand == nil ? "Mark as handled" : "Drop this job") { m.dismiss(k) }
+                } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)) }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(.soft).fixedSize().padding(.bottom, 11).accessibilityLabel("More for \(k.title)")
+            }
+        } else if let c { Button("Open the chat") { m.open(c) }.buttonStyle(Big(primary: true)).frame(maxWidth: 170) }
+    }
+    private func send(_ k: HubCard) { let t = own.trimmingCharacters(in: .whitespacesAndNewlines); guard !t.isEmpty else { return }; own = ""; m.answer(k, t) }
+}
+
+/// Everything else that's moving, one quiet line each.
+struct HubBoard: View {
+    @ObservedObject var m: AgentsModel
+    @ObservedObject var team: TeamModel
+    @State private var allDone = false
+
+    var body: some View {
+        let l = m.cards, busy = l.filter { $0.kind == .working || $0.kind == .sending }, done = l.filter { $0.kind == .finished }
+        let need = m.needsYouNow, now = need.first { $0.id == m.need }?.id ?? need.first?.id, later = need.filter { $0.id != now }
+        let next = m.book.plans.filter { ($0.lane == .now || $0.lane == .next) && $0.chat == nil }
+        ScrollView(showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 22) {
+                if need.isEmpty, busy.isEmpty, next.isEmpty, done.isEmpty { quiet }
+                if !later.isEmpty { part("Also needs you") { ForEach(later) { n in
+                    BoardRow(m: m, chat: n.chat, title: n.title, line: n.short, loud: true) { m.need = n.id }
+                } } }
+                if !busy.isEmpty { part("Working") { ForEach(busy) { k in BoardRow(m: m, chat: k.chat, title: k.title, line: doing(k), card: k) { open(k) } } } }
+                if !next.isEmpty { part("Up next") { ForEach(next.prefix(6)) { p in
+                    HStack(spacing: 10) {
+                        Text(p.text).font(rounded(13.5)).foregroundColor(.ink).lineLimit(2).fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 6)
+                        Button("Start") { m.start(p) }.buttonStyle(Pill()).help("Your main chat hands it to the right agent.")
+                    }.padding(.vertical, 7)
+                } } }
+                if !done.isEmpty {
+                    part("Finished", clear: true) {
+                        ForEach(allDone ? done : Array(done.prefix(5))) { k in BoardRow(m: m, chat: k.chat, title: k.title, line: k.line ?? "", card: k) { open(k) } }
+                        if done.count > 5 { Button(allDone ? "Show fewer" : "\(done.count - 5) more") { allDone.toggle() }.buttonStyle(.plain).font(rounded(12.5, .medium)).foregroundColor(.leafDark).padding(.top, 6) }
+                    }
+                }
+            }.padding(.horizontal, 18).padding(.top, 22).padding(.bottom, 20)
+        }.frame(maxHeight: .infinity, alignment: .top).background(Color.side)
+    }
+
+    private func open(_ k: HubCard) { if let c = m.chats.first(where: { $0.id == k.chat }) { m.show(c) } }
+    private func doing(_ k: HubCard) -> String {
+        if let q = k.quiet { return "No sign of life for \(Int(q / 60)) min. Gremlets keeps an eye on it." }
+        if k.kind == .sending { return m.outbox.first { $0.chat == k.chat }?.where(now: Date().timeIntervalSince1970) ?? "Handed over after the step it's on" }
+        return k.line.flatMap { $0.isEmpty ? nil : $0 } ?? "Started \(AgentBoard.ago(k.at, now: Date().timeIntervalSince1970))"
+    }
+    private func part<C: View>(_ t: String, clear: Bool = false, @ViewBuilder _ rows: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack { Text(t).font(rounded(13, .semibold)).foregroundColor(.moss); Spacer(); if clear { Button("Clear") { m.clearFinished() }.buttonStyle(.plain).font(rounded(12.5, .medium)).foregroundColor(.leafDark).help("Takes them off the hub. The chats stay as they are.") } }.padding(.bottom, 2)
+            rows()
+        }
+    }
+    private var quiet: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(m.ready ? "Nobody is working" : "Reading your chats…").font(rounded(15, .semibold)).foregroundColor(.moss)
+            if m.ready { Text("Say what you want done. Each job shows up here until its answer is back.").font(rounded(13)).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true) }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct BoardRow: View {
+    @ObservedObject var m: AgentsModel
+    let chat: String, title: String, line: String
+    var card: HubCard? = nil
+    var loud = false
+    let go: () -> Void
+    @State private var over = false
+    var body: some View {
+        let c = m.chats.first { $0.id == chat }
+        HStack(spacing: 4) {
+            Button(action: go) {
+                HStack(alignment: .center, spacing: 9) {
+                    if let c { Keeper(chat: c, species: m.keeper(c), size: 32) }
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(rounded(13.5, .medium)).foregroundColor(.ink).lineLimit(1)
+                        Text(line.split(whereSeparator: \.isNewline).joined(separator: " ")).font(rounded(12)).foregroundColor(loud || card?.quiet != nil ? .berry : .soft).lineLimit(1)
+                        if let c, !c.subs.isEmpty, card?.kind == .working { SubRow(subs: c.subs).padding(.top, 2) }
+                    }
+                    Spacer(minLength: 0)
+                }.contentShape(Rectangle())
+            }.buttonStyle(.plain).help(title + "\n" + DeskText.clip(line, 400))
+            if let k = card { menu(k, c).opacity(over ? 1 : 0.001) }
+        }.padding(.vertical, 6).padding(.horizontal, 6).background(RoundedRectangle(cornerRadius: 9).fill(over ? Color.mint.opacity(0.6) : .clear)).padding(.horizontal, -6).onHover { over = $0 }
+    }
+    private func menu(_ k: HubCard, _ c: AgentChat?) -> some View {
+        Menu {
+            if let c { Button("Open the chat") { m.open(c) }; if c.source != .codex, !c.gone { Button("Tell it something") { m.address(c.title) } } }
+            if let c, c.state == .working, c.source != .codex { Button("Stop") { m.stop(c) } }
+            Button(k.kind == .finished ? "Clear" : "Drop this job") { m.dismiss(k) }.disabled(k.errand == nil && k.kind == .working)
+        } label: { Image(systemName: "ellipsis").font(.system(size: 13, weight: .semibold)).foregroundColor(.soft) }.menuStyle(.borderlessButton).menuIndicator(.hidden).tint(.soft).fixedSize().accessibilityLabel("More for \(k.title)")
+    }
+}
+
+/// The white (or dark) plate things lie on.
+struct Plate: ViewModifier {
+    var on = false
+    func body(content: Content) -> some View {
+        content.frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 14).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 14).stroke(on ? Color.berry.opacity(0.55) : .edge))
+    }
+}
+
+/// A button you can't miss.
+struct Big: ButtonStyle {
+    var primary = false, narrow = false
+    var height: CGFloat = 38
+    @Environment(\.isEnabled) private var on
+    func makeBody(configuration c: Configuration) -> some View {
+        c.label.font(rounded(14, .semibold)).lineLimit(1).frame(maxWidth: narrow ? 42 : .infinity).frame(height: height)
+            .foregroundColor(primary ? .white : .moss).background(RoundedRectangle(cornerRadius: 10).fill(primary ? Color.go : .mint))
+            .opacity(on ? c.isPressed ? 0.75 : 1 : 0.45).contentShape(RoundedRectangle(cornerRadius: 10))
     }
 }

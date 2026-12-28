@@ -12,6 +12,8 @@ final class LiveAgent {
     var on: ([LiveEvent]) -> Void = { _ in }
     var ended: (String) -> Void = { _ in }
     var lastUsed = Date().timeIntervalSince1970
+    /// When anything last came from it, or was sent to it.
+    private(set) var heard = Date().timeIntervalSince1970
     var pid: Int32 { process.processIdentifier }
 
     /// Your Mac's settings, minus anything that would make Claude bill an API key or think it's inside another Claude.
@@ -54,6 +56,7 @@ final class LiveAgent {
     /// On the reading thread only.
     private func took(_ d: Data) {
         rest.append(d)
+        DispatchQueue.main.async { [weak self] in self?.heard = Date().timeIntervalSince1970 }
         var events: [LiveEvent] = []
         while let nl = rest.firstIndex(of: 10) {
             events += LiveLine.parse(rest[rest.startIndex..<nl])
@@ -63,6 +66,7 @@ final class LiveAgent {
     }
 
     func send(_ d: Data) {
+        heard = Date().timeIntervalSince1970
         lastUsed = Date().timeIntervalSince1970
         writing.async { [input] in try? input.fileHandleForWriting.write(contentsOf: d) }
     }

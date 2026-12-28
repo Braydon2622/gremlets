@@ -87,4 +87,25 @@ struct BoardNoteTests {
         #expect(BoardNote.picks(from: BoardNote.picks(p)) == p)
         #expect(BoardNote.picks(from: "nonsense") == nil); #expect(BoardNote.picks(from: nil) == nil)
     }
+
+    @Test func cardsTravelAndOldMacsHaveNone() throws {
+        var n = note()
+        n.cards = [.init(id: "c", kind: "waiting", title: "Faster page", who: "Site", project: "Site", line: "Should I?", at: 1, yesNo: true)]
+        #expect(BoardNote.decode(try JSONEncoder().encode(n))?.cards == n.cards); #expect(n.cards?[0].needsYou == true)
+        // A Mac from before the cards.
+        var o = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(n)) as? [String: Any]); o["cards"] = nil
+        let old = try #require(BoardNote.decode(JSONSerialization.data(withJSONObject: o))); #expect(old.cards == nil)
+    }
+
+    @Test func aNewQuestionHasANewMark() {
+        let a = BoardNote.Card(id: "c", kind: "waiting", title: "", who: "", project: "", line: "Green?", at: 1), b = BoardNote.Card(id: "c", kind: "waiting", title: "", who: "", project: "", line: "Blue?", at: 1)
+        #expect(a.mark != b.mark); #expect(BoardNote.Card.mark("a") == "\(String(UInt64(0xaf63dc4c8601ec8c), radix: 36))")
+    }
+
+    @Test func aFullPageKeepsWhatNeedsYou() {
+        var n = note()
+        n.cards = (0..<30).map { .init(id: "\($0)", kind: $0 < 7 ? "waiting" : "finished", title: "t", who: "w", project: "p", line: String(repeating: "x", count: 1200), at: 1) }
+        n.said = []
+        #expect(n.fitted(20_000).cards?.filter(\.needsYou).count == 7)
+    }
 }

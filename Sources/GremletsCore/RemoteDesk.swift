@@ -203,7 +203,7 @@ public struct DeskChat: Codable, Equatable, Sendable {
     public static func from(stop message: String, session: String, project: String, at: Double) -> DeskChat? {
         let text = DeskText.excerpt(DeskText.message(message), textLimit)
         guard !text.isEmpty else { return nil }
-        return DeskChat(session: session, project: project, text: text, at: at, asking: DeskText.lastQuestion(message).contains("?"))
+        return DeskChat(session: session, project: project, text: text, at: at, asking: DeskText.question(message) != nil)
     }
 
     /// Adds (or replaces) a session's chat, keeping the newest `keep` from the last three days.
@@ -555,13 +555,40 @@ public enum DeskText {
         }
     }
 
-    /// The part of Claude's last message worth showing on a Lock Screen: its last paragraph (where a question goes).
+    /// The part of Claude's last message worth showing on a Lock Screen: what it asks, or its last paragraph.
     public static func lastQuestion(_ message: String) -> String {
-        let cleaned = message.replacingOccurrences(of: "```", with: "")
-            .replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
-        let paras = cleaned.components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
-        let pick = paras.last(where: { $0.contains("?") }) ?? paras.last ?? ""
-        return clip(pick, 240)
+        if let q = question(message) { return q }
+        return clip(paragraphs(message).last ?? "", 240)
+    }
+    private static func paragraphs(_ message: String) -> [String] {
+        message.replacingOccurrences(of: "```", with: "").replacingOccurrences(of: "**", with: "").replacingOccurrences(of: "`", with: "")
+            .components(separatedBy: "\n\n").map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+    }
+    /// The question a message ends on, or nil: a question mark in the middle of a report, in code or in a link asks
+    /// nobody anything. A list of choices or a short remark may still follow it.
+    public static func question(_ message: String) -> String? {
+        let bare = message.replacingOccurrences(of: #"(?s)```.*?(```|$)"#, with: "", options: .regularExpression)
+            .replacingOccurrences(of: #"`[^`\n]*`"#, with: "code", options: .regularExpression)
+            .replacingOccurrences(of: #"\]\([^)\s]*\)"#, with: "]", options: .regularExpression)
+            .replacingOccurrences(of: #"[a-zA-Z][a-zA-Z0-9+.-]*://\S*"#, with: "link", options: .regularExpression)
+        let paras = paragraphs(bare)
+        func asks(_ p: String) -> Bool { p.range(of: #"\?["”’')\]*_]*(\s|$)"#, options: .regularExpression) != nil }
+        func choice(_ line: Substring) -> Bool { line.trimmingCharacters(in: .whitespaces).range(of: #"^([-•*]|\(?[0-9a-zA-Z][.)])\s"#, options: .regularExpression) != nil }
+        var left = 0
+        for p in paras.reversed() {
+            if asks(p) {
+                // The whole of it if it's short, else from the sentence that asks.
+                guard p.count > 240, let q = p.range(of: #"\?["”’')\]*_]*(\s|$)"#, options: [.regularExpression, .backwards]) else { return p }
+                let upto = p[..<q.upperBound], from = upto.dropLast(2).range(of: #"[.!?:\n]\s"#, options: [.regularExpression, .backwards])?.upperBound ?? upto.startIndex
+                let s = upto[from...].trimmingCharacters(in: .whitespacesAndNewlines)
+                return s.count > 240 ? "…" + String(s.suffix(239)) : s
+            }
+            // Past choices as far as they go, and past one short remark.
+            if p.split(whereSeparator: \.isNewline).allSatisfy(choice) { continue }
+            left += 1
+            if left > 1 || p.count > 160 { return nil }
+        }
+        return nil
     }
 
     /// A reply like "2" picks the second option.

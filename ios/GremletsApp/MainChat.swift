@@ -17,6 +17,17 @@ final class BoardStore: ObservableObject {
     private var lookedAt = 0.0, toldAt = 0.0, heardAt = 0.0
     private var now: Double { Date().timeIntervalSince1970 }
 
+    /// Cards you've dealt with, by what they said, until the Mac's page shows it (or a minute has gone by without).
+    @Published private(set) var dealt: [String: Double] = [:]
+    private func key(_ c: BoardNote.Card) -> String { c.id + "|" + c.mark }
+    var cards: [BoardNote.Card] { (note?.cards ?? []).filter { dealt[key($0)] == nil } }
+    /// Everything that needs you: what holds somebody up right now first.
+    var needs: [Need] { asks.map(Need.ask) + cards.filter { $0.kind == "waiting" }.map(Need.card) + cards.filter { $0.kind == "stuck" }.map(Need.card) }
+    enum Need: Identifiable {
+        case ask(BoardNote.Ask), card(BoardNote.Card)
+        var id: String { switch self { case .ask(let a): a.id; case .card(let c): c.id + c.mark } }
+    }
+
     var asks: [BoardNote.Ask] { (note?.asks ?? []).filter { !answered.contains($0.id) } }
 
     // The trip to the Mac and back.
@@ -52,10 +63,10 @@ final class BoardStore: ObservableObject {
 
     func setDemo(_ on: Bool) {
         guard !bridged, on != demo else { return }
-        demo = on; sending = []; answered = []; problem = nil; draft = ""
+        demo = on; sending = []; answered = []; dealt = [:]; problem = nil; draft = ""
         note = on ? Demo.board() : nil; fresh = on
     }
-    func forget() { note = nil; sending = []; answered = []; fresh = false; problem = nil }
+    func forget() { note = nil; sending = []; answered = []; dealt = [:]; fresh = false; problem = nil }
 
     /// Runs for as long as the page is in front of you.
     func look() async {
@@ -86,7 +97,10 @@ final class BoardStore: ObservableObject {
             let left = BoardSending.left(sending, in: n)
             if left != sending { sending = left }
             answered.formIntersection(n.asks.map(\.id))
+            let there = Set((n.cards ?? []).map(key)); if dealt.keys.contains(where: { !there.contains($0) }) { dealt = dealt.filter { there.contains($0.key) } }
         }
+        // Still there after a minute: it didn't take, so you get it back.
+        if dealt.values.contains(where: { now - $0 > 60 }) { dealt = dealt.filter { now - $0.value <= 60 } }
         // The Mac lets go of anything older than two minutes, so by now it won't come through late and be done twice.
         for i in sending.indices where !sending[i].failed && now - sending[i].at > 130 { sending[i].failed = true }
         let p: String?
@@ -125,6 +139,15 @@ final class BoardStore: ObservableObject {
         Task {
             guard !(await post("team", session: a.key, ask: a.id, text: text, title: how)) else { return }
             answered.remove(a.id); problem = "That didn't get through. Try again."
+        }
+    }
+    /// `how`: answer, again or dismiss.
+    func deal(_ c: BoardNote.Card, _ how: String, _ text: String? = nil) {
+        dealt[key(c)] = now
+        if demo { Demo.dealt(c, how, text, self); return }
+        Task {
+            guard !(await post("card", session: c.mark, ask: c.id, text: text, title: how)) else { return }
+            dealt[key(c)] = nil; problem = "That didn't get through. Try again."
         }
     }
     func stop(_ id: String) {
@@ -209,7 +232,7 @@ struct MainChatView: View {
                         ForEach(n.said) { SaidRow(said: $0, main: n, tell: tell) }
                         ForEach(board.sending) { SendingRow(s: $0) }
                         if n.busy { Working(note: n) }
-                        ForEach(board.asks) { BoardAskCard(ask: $0).id("ask-" + $0.id) }
+                        NeedDeck()
                     } else if board.problem == nil {
                         ProgressView("Asking your Mac…").frame(maxWidth: .infinity).padding(.top, 120)
                     }
@@ -224,7 +247,7 @@ struct MainChatView: View {
         }
     }
     /// What makes the chat scroll to its end.
-    private var last: [String] { [board.note?.said.last?.id ?? "", board.sending.last?.id ?? "", board.asks.last?.id ?? "", "\(board.note?.busy == true)", "\((board.note?.typing?.count ?? 0) / 80)"] }
+    private var last: [String] { [board.note?.said.last?.id ?? "", board.sending.last?.id ?? "", board.needs.first?.id ?? "", "\(board.note?.busy == true)", "\((board.note?.typing?.count ?? 0) / 80)"] }
 
     /// Something in the way, and chats elsewhere that wait for you.
     @ViewBuilder private var notices: some View {
@@ -233,7 +256,7 @@ struct MainChatView: View {
             if let p = board.problem {
                 Label(p, systemImage: "wifi.exclamationmark").font(.footnote).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal).padding(.vertical, 9)
             }
-            if others > 0 {
+            if others > 0, board.note?.cards == nil {
                 Button(action: openClaude) {
                     HStack { Label(others == 1 ? "Another chat needs you" : "\(others) other chats need you", systemImage: "hand.raised.fill"); Spacer(); Image(systemName: "chevron.right").font(.caption.weight(.semibold)) }
                         .font(.footnote.weight(.semibold)).padding(.horizontal).padding(.vertical, 10).contentShape(Rectangle())
@@ -552,6 +575,108 @@ struct BoardAskCard: View {
     }
 }
 
+/// What needs you, one at a time.
+struct NeedDeck: View {
+    @EnvironmentObject private var board: BoardStore
+    @State private var at: String?
+    var body: some View {
+        let l = board.needs
+        if let i = l.firstIndex(where: { $0.id == at }) ?? l.indices.first {
+            VStack(alignment: .leading, spacing: 8) {
+                if l.count > 1 {
+                    HStack(spacing: 2) {
+                        Text("\(i + 1) of \(l.count) need you").font(.footnote.weight(.semibold)).foregroundStyle(Color.asking).monospacedDigit()
+                        Spacer()
+                        turn("chevron.left", "The one before") { at = l[(i + l.count - 1) % l.count].id }
+                        turn("chevron.right", "The next one") { at = l[(i + 1) % l.count].id }
+                    }
+                }
+                switch l[i] {
+                case .ask(let a): BoardAskCard(ask: a).id(a.id)
+                case .card(let c): JobCard(card: c).id(c.id + c.mark)
+                }
+            }
+        }
+    }
+    private func turn(_ i: String, _ t: String, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) { Image(systemName: i).font(.subheadline.weight(.semibold)).frame(width: 44, height: 36).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(.tint).accessibilityLabel(t)
+    }
+}
+
+/// A job that asks something in words, or one that stopped.
+private struct JobCard: View {
+    @EnvironmentObject private var board: BoardStore
+    var card: BoardNote.Card
+    @State private var own = ""
+    private var trimmed: String { own.trimmingCharacters(in: .whitespacesAndNewlines) }
+
+    var body: some View {
+        let stuck = card.kind == "stuck", line = card.line ?? (stuck ? "It stopped." : "It's waiting for you.")
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 9) {
+                Face(id: card.face, state: "needsYou", size: 44)
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(card.title).font(.subheadline.weight(.semibold)).lineLimit(2)
+                    Text((stuck ? "Stopped " : "Asked ") + SceneState.ago(card.at)).font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
+                Menu { Button(stuck ? "Drop This Job" : "Mark as Handled", systemImage: "checkmark") { board.deal(card, "dismiss") } } label: { Image(systemName: "ellipsis").frame(width: 40, height: 40).contentShape(Rectangle()) }.accessibilityLabel("More for \(card.title)")
+            }
+            Text(ChatWords.markdown(line)).font(line.count > 160 ? .body : .title3.weight(.semibold)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if stuck {
+                if let u = card.until { Text("It goes on by itself after \(Date(timeIntervalSince1970: u).formatted(date: .omitted, time: .shortened)).").font(.footnote).foregroundStyle(.secondary) }
+                HStack(spacing: 8) { big(card.until == nil ? "Carry On" : "Try Now", true) { board.deal(card, "again") }; big("Drop It", false) { board.deal(card, "dismiss") } }
+            } else if card.canAnswer {
+                if let h = card.hint {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button("Answer \u{201C}\(h)\u{201D}") { board.deal(card, "answer", h) }.buttonStyle(.bordered).buttonBorderShape(.capsule).lineLimit(2)
+                        if let b = card.because { Text("You said: \u{201C}\(b)\u{201D}").font(.caption).foregroundStyle(.secondary).lineLimit(2) }
+                    }
+                }
+                if card.yesNo { HStack(spacing: 8) { big("Yes", true) { board.deal(card, "answer", "Yes") }; big("No", false) { board.deal(card, "answer", "No") } } }
+                HStack(alignment: .bottom, spacing: 6) {
+                    TextField(card.yesNo ? "Or write your answer" : "Your answer", text: $own, axis: .vertical).lineLimit(1...4).padding(.horizontal, 13).padding(.vertical, 10)
+                        .background(.background, in: RoundedRectangle(cornerRadius: 19, style: .continuous))
+                    if !trimmed.isEmpty { Button { board.deal(card, "answer", trimmed) } label: { Image(systemName: "arrow.up.circle.fill").font(.system(size: 34)) }.accessibilityLabel("Send this answer") }
+                }
+            } else { Text("Answer this one on your Mac.").font(.footnote).foregroundStyle(.secondary) }
+        }
+        .padding(15).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.asking.opacity(0.10), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+    private func big(_ t: String, _ first: Bool, _ go: @escaping () -> Void) -> some View {
+        Button(action: go) {
+            Text(t).font(.headline).frame(maxWidth: .infinity, minHeight: 48).foregroundStyle(first ? Color(uiColor: .systemBackground) : .primary)
+                .background(first ? AnyShapeStyle(Color.atWork) : AnyShapeStyle(.background), in: RoundedRectangle(cornerRadius: 14, style: .continuous)).contentShape(Rectangle())
+        }.buttonStyle(.plain)
+    }
+}
+
+/// The jobs that don't need you, a line each.
+private struct JobLines: View {
+    @EnvironmentObject private var board: BoardStore
+    @Binding var reading: TranscriptRef?
+    var body: some View {
+        let l = board.cards, busy = l.filter { $0.kind == "working" || $0.kind == "sending" }, done = l.filter { $0.kind == "finished" }
+        if !busy.isEmpty { part("Working") { ForEach(busy) { line($0) } } }
+        if !done.isEmpty { part("Finished") { ForEach(done.prefix(6)) { line($0) } } }
+    }
+    private func part<C: View>(_ t: String, @ViewBuilder _ rows: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 2) { Text(t).font(.headline); rows() }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+    private func line(_ c: BoardNote.Card) -> some View {
+        HStack(spacing: 10) {
+            Face(id: c.face, state: c.kind == "finished" ? "idle" : "working", size: 38)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.title).font(.subheadline.weight(.medium)).lineLimit(1)
+                Text(c.kind == "sending" ? "On its way" : (c.line ?? c.who).split(whereSeparator: \.isNewline).joined(separator: " ")).font(.footnote).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            if c.kind == "finished" { Button { board.deal(c, "dismiss") } label: { Image(systemName: "checkmark").font(.footnote.weight(.semibold)).frame(width: 44, height: 44).contentShape(Rectangle()) }.buttonStyle(.plain).foregroundStyle(.secondary).accessibilityLabel("Clear \(c.title)") }
+        }.frame(minHeight: 48).accessibilityElement(children: .combine)
+    }
+}
+
 /// Every project with who looks after it, the other chats in it, and whoever they've sent out.
 private struct BoardPage: View {
     @EnvironmentObject private var board: BoardStore
@@ -567,7 +692,8 @@ private struct BoardPage: View {
                 if let p = board.problem { Label(p, systemImage: "wifi.exclamationmark").font(.footnote).foregroundStyle(.secondary) }
                 if let n = board.note, n.off != true {
                     levels(n)
-                    ForEach(board.asks) { BoardAskCard(ask: $0) }
+                    NeedDeck()
+                    if search.isEmpty { JobLines(reading: $reading) }
                     HStack(spacing: 7) {
                         Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                         TextField("Find any chat", text: $search).autocorrectionDisabled()

@@ -568,6 +568,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // No windows of its own, so macOS's automatic termination thought it could quietly quit it (Nov 11: it kept
         // vanishing). It's always meant to be running.
         ProcessInfo.processInfo.disableAutomaticTermination("Gremlets live on the desktop")
+        // Replies from the network are used once. Keeping them wrote gigabytes a day to the disk.
+        URLCache.shared = URLCache(memoryCapacity: 1 << 20, diskCapacity: 0)
         ProcessInfo.processInfo.disableSuddenTermination()
         // First launch: open Home, so a new user sees where things are (the menu bar icon is easy to miss).
         if !UserDefaults.standard.bool(forKey: "home.welcomed") {
@@ -1291,7 +1293,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         return a.runModal() == .alertSecondButtonReturn ? .terminateNow : .terminateCancel
     }
 
-    func applicationWillTerminate(_ notification: Notification) { saveAll(); agents.model.team.quitAll() }
+    func applicationWillTerminate(_ notification: Notification) { saveAll(); agents.model.feed.queue.sync { agents.model.feed.flush() }; agents.model.team.quitAll() }
 
     @objc private func addRandomParty() {
         var picks: [LoadedSpecies] = []

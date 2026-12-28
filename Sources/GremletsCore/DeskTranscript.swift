@@ -12,8 +12,11 @@ public struct DeskTranscript: Codable, Equatable, Sendable {
         /// For `.tool`: the tool's name (Bash, Edit, Write...).
         public var tool: String?
         public var at: Double?
-        public init(role: Role, text: String, tool: String? = nil, at: Double? = nil) {
-            self.role = role; self.text = text; self.tool = tool; self.at = at
+        /// How Claude's message ended: "end_turn" when it was finished, "tool_use" when it went on to do something, or
+        /// "error:" and the kind when it's Claude Code saying that something went wrong.
+        public var end: String?
+        public init(role: Role, text: String, tool: String? = nil, at: Double? = nil, end: String? = nil) {
+            self.role = role; self.text = text; self.tool = tool; self.at = at; self.end = end
         }
     }
 
@@ -49,12 +52,21 @@ public struct DeskTranscript: Codable, Equatable, Sendable {
             guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
             if let c = o["cwd"] as? String, !c.isEmpty { cwd = c }
             let type = o["type"] as? String
+            // What you said while Claude was busy, handed over between two steps.
+            if type == "attachment", let a = o["attachment"] as? [String: Any], a["type"] as? String == "queued_command", a["isMeta"] as? Bool != true, (a["origin"] as? [String: Any])?["kind"] as? String == "human" {
+                let words = a["prompt"] as? String ?? (a["prompt"] as? [[String: Any]])?.compactMap { $0["text"] as? String }.joined(separator: "\n")
+                if let t = words.flatMap(userText) { entries.append(.init(role: .you, text: clip(t), at: (o["timestamp"] as? String).flatMap { iso.date(from: $0)?.timeIntervalSince1970 })) }
+                continue
+            }
+            // Written by an agent or by the app, not by you.
+            if type == "user", let k = (o["origin"] as? [String: Any])?["kind"] as? String, k != "human" { continue }
             guard type == "user" || type == "assistant", o["isMeta"] as? Bool != true, o["isCompactSummary"] as? Bool != true,
                   let msg = o["message"] as? [String: Any] else { continue }
             let at = (o["timestamp"] as? String).flatMap { iso.date(from: $0)?.timeIntervalSince1970 }
+            let end = type == "assistant" ? o["isApiErrorMessage"] as? Bool == true ? "error:" + (o["error"] as? String ?? "unknown") : msg["stop_reason"] as? String : nil
             if let s = msg["content"] as? String {
                 if type == "user", let t = userText(s) { entries.append(.init(role: .you, text: clip(t), at: at)) }
-                else if type == "assistant", !s.isEmpty { entries.append(.init(role: .claude, text: clip(s), at: at)) }
+                else if type == "assistant", !s.isEmpty { entries.append(.init(role: .claude, text: clip(s), at: at, end: end)) }
                 continue
             }
             for b in msg["content"] as? [[String: Any]] ?? [] {
@@ -62,7 +74,7 @@ public struct DeskTranscript: Codable, Equatable, Sendable {
                 case "text":
                     guard let t = b["text"] as? String else { continue }
                     if type == "user" { if let t = userText(t) { entries.append(.init(role: .you, text: clip(t), at: at)) } }
-                    else if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { entries.append(.init(role: .claude, text: clip(t), at: at)) }
+                    else if !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { entries.append(.init(role: .claude, text: clip(t), at: at, end: end)) }
                 case "tool_use" where type == "assistant":
                     let name = b["name"] as? String ?? "Tool"
                     let input = b["input"] as? [String: Any] ?? [:]
@@ -70,7 +82,7 @@ public struct DeskTranscript: Codable, Equatable, Sendable {
                        let f = (input["file_path"] ?? input["notebook_path"]) as? String {
                         files.removeAll { $0 == f }; files.append(f)
                     }
-                    entries.append(.init(role: .tool, text: clip(describe(name, input), 600), tool: name, at: at))
+                    entries.append(.init(role: .tool, text: clip(describe(name, input), 600), tool: name, at: at, end: end))
                 default: continue
                 }
             }
@@ -85,7 +97,7 @@ public struct DeskTranscript: Codable, Equatable, Sendable {
     /// What you typed, minus the wrappers Claude Code puts around commands, hooks and pasted output.
     static func userText(_ s: String) -> String? {
         let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
-        if t.isEmpty || t.hasPrefix("<local-command") || t.hasPrefix("<system-reminder>") || t.hasPrefix("Caveat:")
+        if t.isEmpty || t.hasPrefix("<local-command") || t.hasPrefix("<system-reminder>") || t.hasPrefix("<task-notification>") || t.hasPrefix("Caveat:")
             || t.hasPrefix("[Request interrupted") { return nil }
         if t.hasPrefix("<command-name>") {
             // A slash command: show it as typed.

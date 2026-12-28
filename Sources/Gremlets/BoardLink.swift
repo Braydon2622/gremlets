@@ -20,7 +20,7 @@ final class BoardLink {
 
     /// True if the note was for the main chat or the board.
     func phone(_ n: PhoneNote) -> Bool {
-        guard let action = n.action, ["board", "main", "team", "teamstop", "read"].contains(action) else { return false }
+        guard let action = n.action, ["board", "main", "team", "teamstop", "card", "read"].contains(action) else { return false }
         let now = Date().timeIntervalSince1970
         // It has just opened the page, or wants to know this Mac is awake: show it something at once.
         if !watched || action == "board" && now - lastAt > 8 { last = nil }
@@ -45,6 +45,15 @@ final class BoardLink {
         case "teamstop":
             if n.session == "main" { if let l = team.team.lead { team.stop(l.id) } }
             else if let c = model.chats.first(where: { $0.id == n.session }), c.source != .codex { model.stop(c) }
+        case "card":
+            // Only the very card you saw, and never one that's at a permission question.
+            guard let c = model.phoneCards.first(where: { $0.id == n.ask }), card(c).mark == n.session else { break }
+            switch n.title {
+            case "answer" where c.kind == .waiting: model.answer(c, BoardNote.clip(n.text ?? "", 20_000), away: true)
+            case "again" where c.kind == .stuck: model.again(c)
+            case "dismiss" where c.kind != .working: model.dismiss(c)
+            default: break
+            }
         case "read": if let id = n.session { read(id) }
         default: break
         }
@@ -94,6 +103,11 @@ final class BoardLink {
         smalls[path] = out as Data
         return out.length == 0 ? nil : out as Data
     }
+    private func card(_ c: HubCard) -> BoardNote.Card {
+        let x = model.chats.first { $0.id == c.chat }, h = c.kind == .waiting ? model.hint(c) : nil
+        return .init(id: c.id, kind: "\(c.kind)", title: BoardNote.clip(c.title, 200), who: c.who, project: c.project, line: c.line.map { BoardNote.clip($0, 1200) }, face: face(x), at: c.at.rounded(),
+                     yesNo: c.kind == .waiting && Hub.yesNo(c.line), canAnswer: x != nil && x?.source != .codex && x?.gone != true, until: model.errand(c)?.pausedUntil, hint: h?.answer, because: h?.because)
+    }
     private func sub(_ a: SubAgent) -> BoardNote.Sub { .init(what: BoardNote.clip(a.what, 120), back: a.back) }
 
     func note(_ now: Double) -> BoardNote {
@@ -125,6 +139,7 @@ final class BoardLink {
                       plan: a.tool == "ExitPlanMode", always: a.canKeep, questions: a.questions.map { .init(text: $0.text, options: $0.options, many: $0.many) }, picture: a.picture.flatMap(small))
             }
         }
+        n.cards = model.phoneCards.prefix(30).map(card)
         n.groups = AgentBoard.groups(model.others, book: model.book, leads: Set(team.team.mates.filter(\.looksAfter).map(\.chatID)), main: lead.chatID).prefix(40).map { g in
             let r = BoardNote.rows(g.everyone.map { c in
                 .init(id: c.id, name: c.title, face: face(c), state: "\(c.state)", note: c.note.map { BoardNote.clip($0, 300) }, at: c.lastActive.rounded(), leads: c.id == g.lead?.id,

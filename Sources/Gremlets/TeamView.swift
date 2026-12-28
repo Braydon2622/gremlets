@@ -42,12 +42,14 @@ struct AskCard: View {
     let ask: LiveAsk
     /// In the side panel: what you'd rather goes under the buttons.
     var narrow = false
+    /// On the hub: buttons you can't miss, on the card that's already there.
+    var big = false
     @State private var picks: [String: Set<String>] = [:]
     @State private var own = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(ask.title).font(rounded(14, .semibold))
+            Text(ask.title).font(rounded(big ? 16 : 14, .semibold)).fixedSize(horizontal: false, vertical: true)
             if ask.questions.isEmpty {
                 if let p = ask.picture, let i = NSImage(contentsOfFile: p) {
                     Button { NSWorkspace.shared.open(URL(fileURLWithPath: p)) } label: { Image(nsImage: i).resizable().aspectRatio(contentMode: .fit).frame(maxWidth: narrow ? 260 : 460, maxHeight: narrow ? 170 : 300, alignment: .leading).clipShape(RoundedRectangle(cornerRadius: 10)) }
@@ -57,6 +59,16 @@ struct AskCard: View {
                     ScrollView { Group { if ask.tool == "ExitPlanMode" { Words(text: d) } else { Text(d).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled) } }.frame(maxWidth: .infinity, alignment: .leading) }
                         .frame(maxHeight: narrow ? 130 : 240).fixedSize(horizontal: false, vertical: true)
                 }
+                if big {
+                    HStack(spacing: 8) {
+                        Button(ask.tool == "ExitPlanMode" ? "Yes, go ahead" : "Yes, this once") { team.allow(key, ask) }.buttonStyle(Big(primary: true, height: 44))
+                        Button("No") { team.deny(key, ask, why: own) }.buttonStyle(Big(height: 44))
+                    }
+                    HStack(spacing: 12) {
+                        TextField("Or say what you'd rather", text: $own).textFieldStyle(.plain).font(rounded(13)).onSubmit { if !own.isEmpty { team.deny(key, ask, why: own) } }
+                        if ask.canKeep { Button("Yes, for this whole chat") { team.allow(key, ask, forNow: true) }.buttonStyle(.plain).font(rounded(12.5, .medium)).foregroundColor(.leafDark).fixedSize().help("It stops asking about this kind of thing until this chat ends.") }
+                    }
+                } else {
                 (narrow ? AnyLayout(VStackLayout(alignment: .leading, spacing: 9)) : AnyLayout(HStackLayout(spacing: 7))) {
                     HStack(spacing: 6) {
                     Button(narrow && ask.tool != "ExitPlanMode" ? "Allow" : ask.tool == "ExitPlanMode" ? "Go ahead" : "Allow once") { team.allow(key, ask) }.buttonStyle(Pill(primary: true))
@@ -64,6 +76,7 @@ struct AskCard: View {
                     Button("No") { team.deny(key, ask, why: own) }.buttonStyle(Pill())
                     }
                     TextField("Or say what you'd rather", text: $own).textFieldStyle(.plain).font(rounded(12.5)).onSubmit { if !own.isEmpty { team.deny(key, ask, why: own) } }
+                }
                 }
                 if ask.tool != "ExitPlanMode", let m = team.team[key], m.leads != true, m.trust != .auto {
                     Button("Asked too often? Put \(m.name) on Auto") { team.trust(key, .auto) }.buttonStyle(.plain).font(rounded(12, .semibold)).foregroundColor(.moss).help(Teammate.Trust.auto.explained + " This question still needs your answer.")
@@ -78,7 +91,7 @@ struct AskCard: View {
                                 if q.many { if on { picks[q.text]?.remove(o) } else { picks[q.text, default: []].insert(o) } } else { picks[q.text] = [o]; if ask.questions.count == 1 { send() } }
                             } label: {
                                 HStack(spacing: 8) { Image(systemName: on ? (q.many ? "checkmark.square.fill" : "largecircle.fill.circle") : q.many ? "square" : "circle").foregroundColor(on ? .leafDark : .soft); Text(o).multilineTextAlignment(.leading); Spacer(minLength: 0) }
-                                    .font(rounded(13)).padding(.horizontal, 11).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 9).fill(on ? Color.mint : .white)).contentShape(Rectangle())
+                                    .font(rounded(13)).padding(.horizontal, 11).padding(.vertical, 7).background(RoundedRectangle(cornerRadius: 9).fill(on ? Color.mint : .card)).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                         }
                     }
@@ -88,7 +101,7 @@ struct AskCard: View {
                     Button("Answer", action: send).buttonStyle(Pill(primary: true)).disabled(!ready)
                 }
             }
-        }.padding(14).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 13).fill(Color.berry.opacity(narrow ? 0.07 : 0.10)))
+        }.padding(big ? 0 : 14).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 13).fill(Color.berry.opacity(big ? 0 : narrow ? 0.07 : 0.10)))
     }
     private var ready: Bool { !own.trimmingCharacters(in: .whitespaces).isEmpty || ask.questions.allSatisfy { picks[$0.text]?.isEmpty == false } }
     private func send() {
@@ -114,7 +127,7 @@ struct Composer: View {
         return VStack(alignment: .leading, spacing: 4) {
         HStack(alignment: .bottom, spacing: 7) {
             TextField(hint, text: t, axis: .vertical).textFieldStyle(.plain).font(rounded(13.5)).lineLimit(1...9).focused(focus, equals: .talk).onSubmit { go(t, send) }
-                .padding(.horizontal, 13).padding(.vertical, 9).background(RoundedRectangle(cornerRadius: 16).fill(.white)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.edge))
+                .padding(.horizontal, 13).padding(.vertical, 9).background(RoundedRectangle(cornerRadius: 16).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 16).stroke(Color.edge))
                 .dropDestination(for: URL.self) { urls, _ in
                     // A file you drop in goes along as its path: Claude can open it from there.
                     let p = urls.filter(\.isFileURL).map(\.path).joined(separator: "\n")
@@ -159,13 +172,13 @@ struct MateChat: View {
             let s = team.status[id] ?? .init(), leads = mate.leads == true
             VStack(spacing: 0) {
                 head(mate, s).padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 10)
+                if leads { FocusCard(m: m, team: team, hints: m.hints).frame(maxWidth: column).padding(.horizontal, 20).padding(.bottom, 12) }
                 Rectangle().fill(Color.edge).frame(height: 1)
                 talk(mate, s)
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(s.asks) { AskCard(team: team, key: id, ask: $0) }
-                    if leads { asked }
                     if let j = team.job(waitingWith: id), !s.busy { jobCard(j) }
-                    Composer(team: team, key: id, hint: leads ? "Say what you want done, or @ a project or chat" : s.busy ? "Add something. \(mate.name) reads it between steps." : "Message \(mate.name)", focus: focus, send: { leads ? m.tellLead($0) : team.send($0, to: id) },
+                    Composer(team: team, key: id, hint: leads ? "Say what you want done, or @ a project or chat" : s.busy ? "Add something. \(mate.name) reads it between steps." : "Message \(mate.name)", focus: focus, send: { leads ? m.tellLead($0) : m.tell(mate: id, $0) },
                              extra: s.busy && !leads ? ("Send a helper", "Someone new takes this one now, with their own copy of the project, while \(mate.name) carries on.", { m.helper(for: id, $0) }) : nil)
                 }.frame(maxWidth: column).padding(.horizontal, 20).padding(.vertical, 14)
             }.id(id).onAppear { team.load(id) }
@@ -174,11 +187,10 @@ struct MateChat: View {
 
     private func head(_ mate: Teammate, _ s: TeamModel.Status) -> some View {
         HStack(spacing: 12) {
-            if let c = m.chat(mate: id) { Keeper(chat: c, species: m.keeper(mate: id), size: 58) }
+            if let c = m.chat(mate: id) { Keeper(chat: c, species: m.keeper(mate: id), size: mate.leads == true ? 40 : 58) }
             VStack(alignment: .leading, spacing: 2) {
-                Text(mate.name).font(rounded(18, .semibold)).foregroundColor(.moss)
-                if mate.leads == true { Text("Your main chat. Say what you want, and it goes to the right agent.").font(rounded(12)).foregroundColor(.soft).lineLimit(1) }
-                else { Text([AgentProject.name(mate.folder) + (mate.workFolder.flatMap(AgentProject.copy).map { ", its own copy (\($0))" } ?? ""), mate.job].filter { !$0.isEmpty }.joined(separator: "  ·  ")).font(rounded(12)).foregroundColor(.soft).lineLimit(1).help(mate.job) }
+                Text(mate.leads == true ? Hub.headline(m.cards) : mate.name).font(rounded(mate.leads == true ? 21 : 18, .semibold)).foregroundColor(.moss).lineLimit(1).minimumScaleFactor(0.8)
+                if mate.leads != true { Text([AgentProject.name(mate.folder) + (mate.workFolder.flatMap(AgentProject.copy).map { ", its own copy (\($0))" } ?? ""), mate.job].filter { !$0.isEmpty }.joined(separator: "  ·  ")).font(rounded(12)).foregroundColor(.soft).lineLimit(1).help(mate.job) }
                 if !s.subs.isEmpty { SubRow(subs: s.subs) }
                 if s.key { Text("Running on an API key, so this is billed apart from your Claude plan.").font(rounded(11, .medium)).foregroundColor(.berry) }
             }
@@ -189,6 +201,11 @@ struct MateChat: View {
                 Button("Name, job and settings…") { editing = true }
                 if mate.leads == true {
                     Menu("What everyone may do alone") { ForEach(Teammate.Trust.allCases, id: \.self) { t in Button((team.team.newTrust ?? .ask) == t ? "✓ \(t.title)" : t.title) { m.trustAll(t) }.help(t.explained) } }
+                    Menu("Small questions") {
+                        Toggle("Suggest an answer from what I've said", isOn: Binding(get: { m.hints.on }, set: { m.hints.on = $0; m.objectWillChange.send() }))
+                        Toggle("Answer them for me", isOn: Binding(get: { m.hints.answers }, set: { m.hints.answers = $0; m.objectWillChange.send() })).disabled(!m.hints.on)
+                        Text("Never about publishing, paying, deleting, messaging people or permissions.")
+                    }
                 }
                 Button("Send it something at a set time…") { timing = true }
                 Button("Start fresh") { team.startFresh(id) }.disabled(s.busy)
@@ -243,7 +260,7 @@ struct MateChat: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(mate.leads == true ? "Hi, I'm \(mate.name). What should we get done?" : "Say hello to \(mate.name).").font(rounded(16, .semibold)).foregroundColor(.moss)
             if mate.leads == true {
-                Text("Write it the way you'd tell a person, as vague as you like. I split it up and hand it to an agent for each project, and they send out sub-agents to do the work. Answers and questions come back here, so this is the only chat you need.").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+                Text("Write it the way you'd tell a person, as vague as you like. I split it up and hand it to an agent for each project, and they send out helpers to do the work. Answers and questions come back here, so this is the only chat you need.").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
                 ForEach(["Where does everything stand?", "What needs me first?", "What should I work on today, and why?"], id: \.self) { t in Button(t) { m.tellLead(t) }.buttonStyle(.plain).foregroundColor(.leafDark) }
             } else {
             Text("\(mate.trust.explained) It uses your Claude plan, and only when you write to it.").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
@@ -288,22 +305,6 @@ struct MateChat: View {
             }
         }
     }
-    /// Everybody's questions, whoever asks: answered here, so this is the only chat you need.
-    @ViewBuilder private var asked: some View {
-        let mine = m.chats.compactMap { c -> (AgentChat, LiveAsk)? in guard c.source == .here, c.id != "mate-" + id, let a = team.status[String(c.id.dropFirst(5))]?.asks.first else { return nil }; return (c, a) }
-        let others = m.chats.compactMap { c in m.asks[c.conversation].map { (c, $0) } }
-        if !mine.isEmpty || !others.isEmpty {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(mine, id: \.1.id) { c, a in VStack(alignment: .leading, spacing: 4) { asker(c); AskCard(team: team, key: String(c.id.dropFirst(5)), ask: a, narrow: true) } }
-                    ForEach(others, id: \.1.id) { c, a in VStack(alignment: .leading, spacing: 4) { asker(c); DeskAskCard(m: m, ask: a) } }
-                }
-            }.frame(maxHeight: 330).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-    private func asker(_ c: AgentChat) -> some View {
-        Button { m.show(c) } label: { HStack(spacing: 6) { Keeper(chat: c, species: m.keeper(c), size: 26); Text(c.title).font(rounded(12.5, .semibold)).foregroundColor(.moss); Text(c.project).font(rounded(11.5)).foregroundColor(.soft) }.lineLimit(1).contentShape(Rectangle()) }.buttonStyle(.plain)
-    }
     /// Work the lead passed on, with how it's going.
     private func isLatest(_ l: TeamModel.Line, _ g: TeamModel.Line.Given) -> Bool {
         team.talk(id).last { x in g.chat == nil && x.from == g.mate || x.given?.contains { $0.mate == g.mate && $0.chat == g.chat } == true }?.id == l.id
@@ -316,12 +317,12 @@ struct MateChat: View {
             HStack(alignment: .top, spacing: 9) {
                 if let c { Keeper(chat: c, species: m.keeper(c), size: 34) }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) { Text("\(who) \(how)").lineLimit(2).multilineTextAlignment(.leading).font(rounded(12.5, .semibold)).foregroundColor(.moss); if now, let c, c.state == .working || c.state == .needsYou { Text(c.state.title).font(rounded(11, .medium)).foregroundColor(c.state == .needsYou ? .berry : .leafDark) } }
+                    HStack(spacing: 6) { Text(g.title.map { "\($0): \(who) \(how == "has this" ? "has it" : how)" } ?? "\(who) \(how)").lineLimit(2).multilineTextAlignment(.leading).font(rounded(12.5, .semibold)).foregroundColor(.moss); if now, let c, c.state == .working || c.state == .needsYou { Text(c.state.title).font(rounded(11, .medium)).foregroundColor(c.state == .needsYou ? .berry : .leafDark) } }
                     Text(g.text).font(rounded(12.5)).foregroundColor(.soft).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if now, let c, !c.subs.isEmpty { SubRow(subs: c.subs) }
                 }
                 Spacer(minLength: 0)
-            }.padding(10).background(RoundedRectangle(cornerRadius: 12).fill(.white)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge)).contentShape(Rectangle())
+            }.padding(10).background(RoundedRectangle(cornerRadius: 12).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge)).contentShape(Rectangle())
         }.buttonStyle(.plain)
     }
     /// A teammate's answer, brought back to the lead's chat.
@@ -339,7 +340,7 @@ struct MateChat: View {
     }
     private func offer<B: View>(_ title: String, _ text: String, @ViewBuilder _ buttons: () -> B) -> some View {
         VStack(alignment: .leading, spacing: 8) { Text(title).font(rounded(12, .semibold)).foregroundColor(.moss); Text(text).font(rounded(13)).fixedSize(horizontal: false, vertical: true); HStack(spacing: 7) { buttons() } }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 12).fill(.white)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge))
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 12).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 12).stroke(Color.edge))
     }
     private func steps(_ i: String, _ l: [TeamModel.Line], now: Bool) -> some View {
         VStack(alignment: .leading, spacing: 3) {
@@ -473,9 +474,9 @@ struct RoomView: View {
         c.live = who == x
         return VStack(spacing: 0) {
             Spacer(minLength: 0)
-            if who == x { Text("…").font(rounded(15, .bold)).foregroundColor(.moss).frame(width: 30, height: 18).background(Capsule().fill(.white)) }
+            if who == x { Text("…").font(rounded(15, .bold)).foregroundColor(.moss).frame(width: 30, height: 18).background(Capsule().fill(Color.card)) }
             Keeper(chat: c, species: m.keeper(mate: x), size: 64)
-            Text(team.team[x]?.name ?? "").font(rounded(11, who == x ? .bold : .medium)).foregroundColor(Color(red: 0.13, green: 0.25, blue: 0.09)).lineLimit(1).frame(height: 24)
+            Text(team.team[x]?.name ?? "").font(rounded(11, who == x ? .bold : .medium)).foregroundColor(Color.sign).lineLimit(1).frame(height: 24)
         }.frame(maxWidth: .infinity)
     }
 
@@ -493,7 +494,7 @@ struct RoomView: View {
                         VStack(alignment: .leading, spacing: 4) { Text(team.team[w]?.name ?? "").font(rounded(12, .semibold)).foregroundColor(.leafDark); if st.typing.isEmpty { Text(st.doing.isEmpty ? "Thinking…" : "Looking something up…").foregroundColor(.soft) } else { Words(text: st.typing) } } }
                     if let o = r.outcome {
                         HStack(alignment: .top, spacing: 8) { Image(systemName: "checkmark.seal.fill").foregroundColor(.leafDark); VStack(alignment: .leading, spacing: 2) { Text("Decided").font(rounded(12, .semibold)).foregroundColor(.moss); Text(o).textSelection(.enabled) }; Spacer(); Button("Put it on the plan") { m.addPlan(o); m.say("It's on the plan, under Next.") }.buttonStyle(Pill()) }
-                            .padding(13).background(RoundedRectangle(cornerRadius: 13).fill(.white)).overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.leaf.opacity(0.5)))
+                            .padding(13).background(RoundedRectangle(cornerRadius: 13).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.leaf.opacity(0.5)))
                     }
                     Color.clear.frame(height: 1).id("end")
                 }.font(rounded(13)).frame(maxWidth: column, alignment: .leading).padding(.horizontal, 20).padding(.vertical, 16).frame(maxWidth: .infinity)
@@ -612,7 +613,7 @@ struct LessonsView: View {
                 if about != team.team.about { Button("Save") { let a = about; team.change { $0.about = a }; m.say("Everyone knows now.") }.buttonStyle(Pill(primary: true)) }
                 Text("Things they had to learn").font(rounded(14, .semibold)).foregroundColor(.moss)
                 HStack {
-                    TextField("Never…, always…", text: $text).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).background(Capsule().fill(.white)).overlay(Capsule().stroke(Color.edge)).onSubmit(add)
+                    TextField("Never…, always…", text: $text).textFieldStyle(.plain).padding(.horizontal, 12).frame(height: 32).background(Capsule().fill(Color.card)).overlay(Capsule().stroke(Color.edge)).onSubmit(add)
                     Picker("", selection: $project) { Text("Everyone").tag(""); ForEach(Set(team.team.mates.map { AgentProject.name($0.folder) }).sorted(), id: \.self) { Text($0).tag($0) } }.labelsHidden().frame(width: 150)
                     Button("Add", action: add).buttonStyle(Pill())
                 }
@@ -681,5 +682,5 @@ struct PageTitle: View {
     var body: some View { VStack(alignment: .leading, spacing: 4) { Text(title).font(rounded(22, .semibold)).foregroundColor(.moss); Text(text).foregroundColor(.soft).fixedSize(horizontal: false, vertical: true) }.padding(.top, 6) }
 }
 struct Card: ViewModifier {
-    func body(content: Content) -> some View { content.frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 13).fill(.white)).overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.edge)) }
+    func body(content: Content) -> some View { content.frame(maxWidth: .infinity, alignment: .leading).background(RoundedRectangle(cornerRadius: 13).fill(Color.card)).overlay(RoundedRectangle(cornerRadius: 13).stroke(Color.edge)) }
 }

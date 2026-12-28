@@ -49,7 +49,7 @@ public struct DeskTranscript: Codable, Equatable, Sendable {
             guard let o = try? JSONSerialization.jsonObject(with: Data(line)) as? [String: Any] else { continue }
             if let c = o["cwd"] as? String, !c.isEmpty { cwd = c }
             let type = o["type"] as? String
-            guard type == "user" || type == "assistant", o["isMeta"] as? Bool != true,
+            guard type == "user" || type == "assistant", o["isMeta"] as? Bool != true, o["isCompactSummary"] as? Bool != true,
                   let msg = o["message"] as? [String: Any] else { continue }
             let at = (o["timestamp"] as? String).flatMap { iso.date(from: $0)?.timeIntervalSince1970 }
             if let s = msg["content"] as? String {

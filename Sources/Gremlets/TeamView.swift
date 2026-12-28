@@ -193,7 +193,6 @@ struct MateChat: View {
                 Button("Send it something at a set time…") { timing = true }
                 Button("Start fresh") { team.startFresh(id) }.disabled(s.busy)
                 Button("Show the folder") { NSWorkspace.shared.open(URL(fileURLWithPath: mate.workFolder ?? mate.folder)) }
-                if let c = mate.conversation { Button("Open a copy in Terminal") { m.say(PinShelf.launch(folder: mate.workFolder ?? mate.folder, claude: ["--resume", c, "--fork-session"]) ? "A copy is opening in Terminal." : "Terminal wouldn't open.") } }
                 Divider()
                 Button("Let \(mate.name) go…") { m.letGo(mate) }
             } label: { Text("More").font(rounded(12, .semibold)).foregroundColor(.moss) }.menuStyle(.borderlessButton).tint(.moss).fixedSize()
@@ -311,12 +310,13 @@ struct MateChat: View {
     }
     /// `now`: it's the last thing they were given, so how they're doing is about this.
     private func given(_ g: TeamModel.Line.Given, now: Bool) -> some View {
-        let x = team.team[g.mate], c = g.chat.map { id in m.chats.first { $0.id == id } } ?? m.chat(mate: g.mate), who = g.chat == nil ? x?.name ?? "Someone who left" : c?.title ?? "A chat that's gone"
+        let x = team.team[g.mate], real = m.original(g.mate), c = g.chat.map { id in m.chats.first { $0.id == id } } ?? m.chat(mate: g.mate) ?? real, who = g.chat == nil && real == nil ? x?.name ?? "Someone who left" : c?.title ?? "A chat that's gone"
+        let how = c.map { c in m.left(c).contains { $0.text.hasSuffix(g.text) } ? "gets this when it's done with this step" : m.outgoing(c).contains { $0.text.hasSuffix(g.text) } ? "gets this as soon as it can be sent" : "has this" } ?? "has this"
         return Button { if let c { m.show(c) } } label: {
             HStack(alignment: .top, spacing: 9) {
                 if let c { Keeper(chat: c, species: m.keeper(c), size: 34) }
                 VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) { Text(g.chat == nil ? "\(who) has this" : "\(who) gets this when it's done with this step").lineLimit(2).multilineTextAlignment(.leading).font(rounded(12.5, .semibold)).foregroundColor(.moss); if now, let c, c.state == .working || c.state == .needsYou { Text(c.state.title).font(rounded(11, .medium)).foregroundColor(c.state == .needsYou ? .berry : .leafDark) } }
+                    HStack(spacing: 6) { Text("\(who) \(how)").lineLimit(2).multilineTextAlignment(.leading).font(rounded(12.5, .semibold)).foregroundColor(.moss); if now, let c, c.state == .working || c.state == .needsYou { Text(c.state.title).font(rounded(11, .medium)).foregroundColor(c.state == .needsYou ? .berry : .leafDark) } }
                     Text(g.text).font(rounded(12.5)).foregroundColor(.soft).lineLimit(3).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                     if now, let c, !c.subs.isEmpty { SubRow(subs: c.subs) }
                 }
@@ -326,13 +326,13 @@ struct MateChat: View {
     }
     /// A teammate's answer, brought back to the lead's chat.
     private func answer(_ l: TeamModel.Line) -> some View {
-        let who = l.from ?? "", x = team.team[who], c = m.chat(mate: who)
+        let who = l.from ?? "", x = team.team[who], c = m.chat(mate: who) ?? m.original(who) ?? m.chats.first { $0.id == who }, name = x?.name ?? c?.title
         return HStack(alignment: .top, spacing: 9) {
-            if let c { Keeper(chat: c, species: m.keeper(mate: who), size: 34) }
+            if let c { Keeper(chat: c, species: m.keeper(c), size: 34) }
             VStack(alignment: .leading, spacing: 7) {
-                Text(x.map { "\($0.name) · \(AgentProject.name($0.folder))" } ?? "Someone who left").font(rounded(12.5, .semibold)).foregroundColor(.moss)
+                Text(name.map { "\($0) · \(c?.project ?? x.map { AgentProject.name($0.folder) } ?? "")" } ?? "Someone who left").font(rounded(12.5, .semibold)).foregroundColor(.moss)
                 Words(text: l.text)
-                if let c { HStack(spacing: 7) { Button("Answer \(x?.name ?? "")") { m.address(x?.name ?? "") }.buttonStyle(Pill()); Button("See its chat") { m.show(c) }.buttonStyle(.plain).font(rounded(12)).foregroundColor(.leafDark) } }
+                if let c { HStack(spacing: 7) { Button("Answer") { m.address(name ?? "") }.buttonStyle(Pill()); Button("See its chat") { m.show(c) }.buttonStyle(.plain).font(rounded(12)).foregroundColor(.leafDark) } }
             }
             Spacer(minLength: 0)
         }.padding(12).background(RoundedRectangle(cornerRadius: 12).fill(Color.mint.opacity(0.55)))

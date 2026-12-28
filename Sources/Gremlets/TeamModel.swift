@@ -52,8 +52,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
     var find: (String) -> String? = { _ in nil }
     var task: (String) -> Void = { _ in }
     /// Another chat by its title: it joins the team, or (while it's busy) the words are left for it.
-    enum Reached { case joined(String), left(chat: String) }
-    var reach: (_ title: String, _ text: String) -> Reached? = { _, _ in nil }
+    var reach: (_ title: String, _ text: String) -> String? = { _, _ in nil }
     /// Who is doing something for the lead, and how much it has handed out for this message of yours.
     private var errands = Set<String>(), handedOut = 0
     /// You answered the last thing this conversation was waiting for.
@@ -114,7 +113,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
 
     // MARK: The board
 
-    var conversations: Set<String> { Set(team.mates.compactMap(\.conversation) + team.rooms.flatMap { $0.conversations.values }) }
+    var conversations: Set<String> { Set((team.mates + (team.old ?? [])).compactMap(\.conversation) + team.rooms.flatMap { $0.conversations.values }) }
     /// Whose conversation this is.
     func mate(conversation c: String) -> Teammate? { team.mates.first { $0.conversation == c } ?? starting[c].flatMap { team[$0] } }
     /// A room where they're waiting for your answer.
@@ -143,7 +142,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         if m.leads == true { handedOut = 0 }
         let new = UUID().uuidString.lowercased(); starting[new] = id
         guard let a = agent(id, folder: m.workFolder.flatMap { m.conversation != nil && FileManager.default.fileExists(atPath: $0) ? $0 : nil } ?? m.folder,
-                            arguments: LiveLine.arguments(m, brief: team.brief(m), conversation: m.conversation, branchOff: m.branchOff, talkOnly: m.leads == true, newID: new)) else {
+                            arguments: LiveLine.arguments(m, brief: team.brief(m), conversation: m.conversation, talkOnly: m.leads == true, newID: new)) else {
             add(id, Line(who: .note, text: FileManager.default.fileExists(atPath: m.folder) ? "Claude Code wouldn't start." : "Its folder isn't there any more: \(m.folder)")); return
         }
         status[id, default: Status()].busy = true
@@ -156,12 +155,9 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         var out: [Line.Given] = []
         for h in hands {
             guard handedOut < Team.mostHands else { add(lead, Line(who: .note, text: "That's enough for one message, so \(h.name) wasn't given anything. Say so if you want it.")); break }
-            if find(h.name) == nil, let r = reach(h.name, h.text) {
+            if find(h.name) == nil, let c = reach(h.name, h.text) {
                 handedOut += 1
-                switch r {
-                case .joined(let to): pass(h.text, to: to, by: lead); out.append(.init(mate: to, text: h.text))
-                case .left(let c): out.append(.init(mate: "", text: h.text, chat: c))
-                }
+                out.append(.init(mate: "", text: h.text, chat: c))
                 continue
             }
             guard let to = find(h.name), to != lead else { add(lead, Line(who: .note, text: "Nobody is called \(h.name), so this wasn't handed over: \(h.text)")); continue }
@@ -188,6 +184,12 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
         if status[id]?.busy != true { errands.remove(id) }
         add(lead.id, Line(who: .agent, text: "", given: [.init(mate: id, text: t)]))
     }
+    /// A real chat's answer, brought back to the main chat that passed your words on.
+    func answered(chat: String, _ text: String) {
+        guard let lead = team.lead else { return }
+        add(lead.id, Line(who: .agent, text: BoardNote.clip(text, 6000), from: chat)); changed()
+    }
+    func note(_ text: String) { if let l = team.lead { add(l.id, Line(who: .note, text: text)); changed() } }
     func left(_ t: String, chat: String, wrote: String) {
         guard let lead = team.lead else { return }
         add(lead.id, Line(who: .you, text: wrote)); add(lead.id, Line(who: .agent, text: "", given: [.init(mate: "", text: t, chat: chat)]))
@@ -216,7 +218,7 @@ final class TeamModel: NSObject, ObservableObject, AVSpeechSynthesizerDelegate {
             if let t = turn[key], !t.isEmpty { before[key] = t; turn[key] = "" }
             status[key, default: Status()].busy = true; status[key]!.key = k
             if let room { if team.rooms.first(where: { $0.id == room.room })?.conversations[room.mate] != c { change { t in if let i = t.rooms.firstIndex(where: { $0.id == room.room }) { t.rooms[i].conversations[room.mate] = c } } } }
-            else { change { $0[key]?.conversation = c; $0[key]?.workFolder = f; $0[key]?.branchOff = false; $0[key]?.busy = true } }
+            else { change { $0[key]?.conversation = c; $0[key]?.workFolder = f; $0[key]?.busy = true } }
         case .typing(let t):
             coming[key, default: ""] += t
             // A few times a second is plenty to read along.

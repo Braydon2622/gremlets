@@ -401,7 +401,6 @@ struct AgentsView: View {
         .onTapGesture(count: 2) { m.open(c) }.onTapGesture { focus = nil; m.selected = c.id }
         .contextMenu {
             Button("Open") { m.open(c) }
-            if c.source != .codex, !c.gone { Button("Start a copy from here") { m.resume(c, copy: true) } }
             Button(m.book.pinned.contains(c.id) ? "Unpin" : "Pin") { m.pin(c) }
             if c.state == .needsYou || c.state == .done { Button("Mark as handled") { m.handled(c) } }
             if !c.archived { Button(m.isTidied(c) ? "Bring back" : "Tidy away") { m.tidy(c) } }
@@ -430,7 +429,6 @@ struct AgentsView: View {
                 if c.state == .needsYou || c.state == .done { Button("Handled") { m.handled(c) }.buttonStyle(Pill()) }
                 if c.state == .working, c.source != .codex { Button("Stop") { m.stop(c) }.buttonStyle(Pill()).help("It stops before its next step.") }
                 Menu {
-                    if c.source != .codex, !c.gone { Button("Start a copy from here") { m.resume(c, copy: true) } }
                     Button("Put it on the plan") { m.addPlan(c.title, chat: c) }
                     if c.projectFolder != nil { Button("Show the folder") { m.reveal(c) } }
                     if c.pullRequest != nil { Button("Open the pull request") { m.openPullRequest(c) } }
@@ -496,12 +494,27 @@ struct AgentsView: View {
             ForEach(m.left(c), id: \.id) { q in
                 HStack(spacing: 6) { Text("Waiting to be handed over: \(q.text)").font(rounded(11)).foregroundColor(.leafDark).lineLimit(2); Spacer(); Button("Take back") { m.takeBack(q) }.buttonStyle(.plain).font(rounded(11)).foregroundColor(.berry) }
             }
-            HStack(alignment: .bottom, spacing: 6) {
-                TextField(c.state == .working ? "Leave a message for when it's done" : "Reply here", text: $m.reply, axis: .vertical).textFieldStyle(.plain).lineLimit(1...5).focused($focus, equals: .reply).onSubmit { m.send(c) }
-                    .padding(.horizontal, 11).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 14).fill(.white)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.edge))
-                Button(c.state == .working ? "Leave" : "Send") { m.send(c) }.buttonStyle(Pill(primary: true)).disabled(m.reply.trimmingCharacters(in: .whitespaces).isEmpty)
+            ForEach(m.outgoing(c)) { o in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text((o.held == nil ? "On its way: " : "Not sent: ") + o.text).font(rounded(11)).foregroundColor(.leafDark).lineLimit(2)
+                    if let w = o.held { Text(w).font(rounded(11)).foregroundColor(.berry).fixedSize(horizontal: false, vertical: true) }
+                    HStack(spacing: 10) { if o.held != nil { Button("Try again") { m.go(o) } }; Button("Take back") { m.takeBack(o) } }.buttonStyle(.plain).font(rounded(11, .semibold)).foregroundColor(.leafDark)
+                }
             }
-            if c.state != .working { Text("Carries on in this window. The original chat stays as it is.").font(rounded(10.5)).foregroundColor(.soft) }
+            HStack(alignment: .bottom, spacing: 6) {
+                TextField(c.state == .working && !m.mayType ? "Leave a message for when it's done" : "Message this chat", text: $m.reply, axis: .vertical).textFieldStyle(.plain).lineLimit(1...5).focused($focus, equals: .reply).onSubmit { m.send(c) }
+                    .padding(.horizontal, 11).padding(.vertical, 8).background(RoundedRectangle(cornerRadius: 14).fill(.white)).overlay(RoundedRectangle(cornerRadius: 14).stroke(Color.edge))
+                Button(c.state == .working && !m.mayType ? "Leave" : "Send") { m.send(c) }.buttonStyle(Pill(primary: true)).disabled(m.reply.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+            if c.source == .app {
+                if m.mayType { Text("Goes straight into this chat in the Claude app.").font(rounded(10.5)).foregroundColor(.soft) }
+                else {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text("Let Gremlets type into Claude, and Send does it all. Until then you paste it there.").foregroundColor(.soft).fixedSize(horizontal: false, vertical: true)
+                        Button("Turn on") { ClaudeBox.ask() }.buttonStyle(.plain).foregroundColor(.leafDark)
+                    }.font(rounded(10.5))
+                }
+            }
         }
     }
 

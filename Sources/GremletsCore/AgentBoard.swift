@@ -214,7 +214,7 @@ public enum AgentTranscript {
             case "custom-title": facts.title = AgentChat.tidy(o["customTitle"] as? String) ?? facts.title
             case "pr-link": facts.pullRequest = o["prUrl"] as? String ?? facts.pullRequest
             case "user", "assistant":
-                guard o["isMeta"] as? Bool != true, o["isSidechain"] as? Bool != true, let msg = o["message"] as? [String: Any] else { continue }
+                guard o["isMeta"] as? Bool != true, o["isCompactSummary"] as? Bool != true, o["isSidechain"] as? Bool != true, let msg = o["message"] as? [String: Any] else { continue }
                 let you = o["type"] as? String == "user"
                 if let c = o["cwd"] as? String, !c.isEmpty { facts.folder = c }
                 if let b = o["gitBranch"] as? String, !b.isEmpty, b != "HEAD" { facts.branch = b }

@@ -1538,6 +1538,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setOn((query["on"] ?? "1") != "0")
             return (200, #"{"ok":true,"on":\#(!paused)}"#)
         case "agents":
+            // Opens a chat in Claude and says whether its text box can be found. Types and sends nothing.
+            if let c = query["look"] { agents.model.look(c); return (200, #"{"ok":true}"#) }
             // `gremlet agents`: open the Agents window.
 #if DEBUG
             if query["unseen"] == nil { agents.show() }

@@ -199,10 +199,9 @@ import Testing
         #expect(!LiveLine.arguments(m, brief: "b", conversation: nil).contains { $0.contains("bypass") || $0.contains("skip-permissions") })
         m.ownCopy = true
         #expect(LiveLine.arguments(m, brief: "b", conversation: nil).last == "--worktree=gremlet-moss-2-abcd")
-        #expect(LiveLine.arguments(m, brief: "b", conversation: "s", branchOff: true).suffix(3) == ["--resume", "s", "--fork-session"])
+        #expect(LiveLine.arguments(m, brief: "b", conversation: "s").suffix(2) == ["--resume", "s"], "Never a copy of a conversation")
         // A chat of its own gets its id from us; carrying on never does.
         #expect(LiveLine.arguments(m, brief: "b", conversation: nil, newID: "n").contains("n") && !LiveLine.arguments(m, brief: "b", conversation: "s", newID: "n").contains("n"))
-        #expect(LiveLine.arguments(m, brief: "b", conversation: "s", branchOff: true, newID: "n").contains("n"))
         m.trust = .auto
         #expect(LiveLine.arguments(m, brief: "b", conversation: nil).contains("auto") && !LiveLine.arguments(m, brief: "b", conversation: nil, talkOnly: true).contains("auto"))
         let sw = json(LiveLine.trust(.auto, id: "x"))["request"] as? [String: Any]

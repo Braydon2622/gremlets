@@ -64,7 +64,7 @@ final class AgentsModel: ObservableObject {
     private var scanning = false
     private var lastScan = 0.0, lastCatchUp = 0.0
     private var searchTurn = 0
-    private let bookFile: URL
+    private let bookFile: URL, outFile: URL
     var isOpen = false
     /// Your phone shows the board, so it's kept as fresh as an open window.
     var onPhone = false
@@ -76,7 +76,7 @@ final class AgentsModel: ObservableObject {
         cast = species.values.filter { $0.info.family != "versiontwo" }.map(\.info.id).sorted()
         feed = AgentFeed()
         team = TeamModel(folder: feed.folder)
-        bookFile = feed.folder.appendingPathComponent("book.json")
+        bookFile = feed.folder.appendingPathComponent("book.json"); outFile = feed.folder.appendingPathComponent("outbox.json")
         if let b = Salvage.file(AgentBook.self, bookFile) { book = b }
         if let p = UserDefaults.standard.savedList(SavedPrompt.self, "agents.prompts") { prompts = p }
         else {
@@ -84,6 +84,11 @@ final class AgentsModel: ObservableObject {
                        "Run every test. If one fails, tell me why before changing anything.", "Look over the latest changes and tell me what could go wrong."]
                 .enumerated().map { SavedPrompt(id: "p\($0.offset)", text: $0.element, used: 0, at: 0) }
         }
+        if let d = try? Data(contentsOf: outFile), let l = try? JSONDecoder().decode([Outgoing].self, from: d) { outbox = l }
+        // Copies older versions made step aside for the real chats, which are pinned so they're easy to find.
+        var real: [String] = []; team.change { real = $0.retireCopies() }
+        for id in real where !book.pinned.contains(id) { book.togglePin(id) }
+        if !real.isEmpty { save() }
         team.changed = { [weak self] in self?.teamChanged() }
         team.say = { [weak self] in self?.say($0) }
         team.looking = { [weak self] id in guard let self else { return false }; return self.inUse() && self.isOpen && (self.page == .mate(id) || self.page == .home && self.team.team.lead?.id == id) }
@@ -98,7 +103,8 @@ final class AgentsModel: ObservableObject {
             guard let p = self.orphans.first(where: { $0.name.lowercased() == name.trimmingCharacters(in: .whitespaces).lowercased() }) else { return nil }
             return self.join(p.folder!)
         }
-        team.reach = { [weak self] title, text in self?.reach(title, text) }
+        // (Written by the main chat, not by you, and it says so.)
+        team.reach = { [weak self] title, text in self?.reach(title, "(Passed on by my Gremlets main chat, an AI, from what I asked it.) " + text) }
         team.task = { [weak self] in self?.addPlan($0) }
         team.handled = { [weak self] id in self?.change { $0.seen["mate-" + id] = Date().timeIntervalSince1970 } }
     }
@@ -108,7 +114,7 @@ final class AgentsModel: ObservableObject {
     /// Called every second or so. Looks at the files every few seconds while the window is open, now and then otherwise.
     func tick(force: Bool = false) {
         let now = Date().timeIntervalSince1970
-        team.tick()
+        team.tick(); pump()
         if isOpen {
             if asks != desk.asksHere { asks = desk.asksHere }
             if limits != desk.limits { limits = desk.limits }
@@ -148,6 +154,7 @@ final class AgentsModel: ObservableObject {
         if b != book { book = b; save() }
         if !first { for c in new where c.state == .needsYou && !c.archived { if let was = before[c.id], was == .working { needsYou(c) } } }
         if moved, isOpen { loadPeek() }
+        bringAnswers()
         if isOpen, selected == nil { keepSelection() }
     }
 
@@ -231,7 +238,7 @@ final class AgentsModel: ObservableObject {
         switch c.source {
         case .here: let id = String(c.id.dropFirst(5)); if id == team.team.lead?.id { page = .home; talkFocus += 1; return }; page = team.askingRoom(id).map { .room($0.id) } ?? .mate(id)
         case .app where !c.gone && c.id.hasPrefix("local_"):
-            if let u = URL(string: "claude://claude.ai/epitaxy/\(c.id)") { NSWorkspace.shared.open(u) }
+            ClaudeBox.open(c.id)
         case .codex:
             if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.openai.codex") { NSWorkspace.shared.openApplication(at: u, configuration: .init()) }
             else { say("Codex isn't installed on this Mac any more.") }
@@ -245,50 +252,117 @@ final class AgentsModel: ObservableObject {
             .compactMap { (try? Data(contentsOf: $0)).flatMap(AgentProcess.parse) }.first { $0.conversation == c.conversation }?.pid
     }
 
-    /// Carry on with it in Terminal; `copy` starts a second conversation from the same point and leaves this one alone.
-    func resume(_ c: AgentChat, copy: Bool = false) {
+    /// Carry on with it in Terminal: the same conversation, never a copy.
+    func resume(_ c: AgentChat, saying t: String? = nil) {
         guard c.source != .codex, c.source != .here else { return open(c) }
         guard !c.gone else { say("Claude has cleaned this one up, so it can only be read here."); return }
         let folder = FileManager.default.fileExists(atPath: c.folder) ? c.folder : FileManager.default.homeDirectoryForCurrentUser.path
-        let ok = PinShelf.launch(folder: folder, claude: ["--resume", c.conversation] + (copy ? ["--fork-session"] : []))
-        say(ok ? (copy ? "A copy is opening in Terminal. The original stays as it is." : "Opening it in Terminal.") : "Terminal wouldn't open.")
+        let ok = PinShelf.launch(folder: folder, claude: ["--resume", c.conversation] + (t.map { ["--", $0] } ?? []))
+        say(ok ? "Opening it in Terminal." : "Terminal wouldn't open.")
     }
 
-    /// Your words to an agent. Busy somewhere else: it gets them the moment it finishes. Otherwise the conversation
-    /// carries on in this window, as a copy, so nothing else that has it open gets mixed up.
+    /// Your words to a chat: they go into that chat, in the Claude app or in Terminal, never into a copy.
     func send(_ c: AgentChat) {
         let t = reply.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return }
-        if c.state == .working {
-            desk.leave(t, for: c.conversation); say("\(keeper(c)?.info.name ?? "Your Gremlet") will hand it over as soon as this step is finished.")
-            objectWillChange.send(); reply = ""
-        } else if c.gone { say("Claude has cleaned this one up, so it can only be read here.") } else { bringIn(c, saying: t); reply = "" }
+        if deliver(t, to: c) { reply = "" }
     }
-    func bringIn(_ c: AgentChat, saying t: String) {
-        guard let id = join(c) else { return }
-        page = .mate(id); team.send(t, to: id)
+
+    // MARK: Into the real chat
+
+    /// What hasn't reached its chat yet, oldest first.
+    @Published private(set) var outbox: [Outgoing] = [] { didSet { if outbox != oldValue { saveOutbox() } } }
+    /// Gremlets may type into Claude's text box (macOS Accessibility). Without it, you paste and press Return yourself.
+    @Published private(set) var mayType = ClaudeBox.allowed
+    private let claude = ClaudeBox()
+    private var typing: String?
+    /// Chats the main chat passed something to, and when: their answer comes back to it.
+    private var expecting: [String: Double] = [:]
+    private func saveOutbox() {
+        guard let d = try? JSONEncoder().encode(outbox) else { return }
+        try? d.write(to: outFile, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: outFile.path)
+    }
+    func outgoing(_ c: AgentChat) -> [Outgoing] { outbox.filter { $0.chat == c.id } }
+    func takeBack(_ o: Outgoing) { if typing != o.id { outbox.removeAll { $0.id == o.id } } }
+
+    /// `away`: written on your phone, so nothing here can wait for you to press a key.
+    @discardableResult
+    func deliver(_ t: String, to c: AgentChat, away: Bool = false) -> Bool {
+        if c.gone { say("Claude has cleaned this one up, so it can only be read here."); return false }
+        if c.source == .codex || c.source == .here { return false }
+        // A step it's in the middle of: Claude's own hook hands short words over when that's done.
+        func leave() { desk.leave(t, for: c.conversation); say("\(c.title) gets it as soon as this step is finished."); objectWillChange.send() }
+        // (One the Claude app no longer lists carries on in Terminal: still the same conversation.)
+        if c.source == .terminal || !c.id.hasPrefix("local_") {
+            if c.state == .working, t.count <= 2000 { leave() } else if !c.live { resume(c, saying: t) } else { paste(t, c) }
+            return true
+        }
+        mayType = ClaudeBox.allowed
+        if mayType || away {
+            let o = Outgoing(chat: c.id, text: t, at: Date().timeIntervalSince1970)
+            outbox.append(o)
+            if away {
+                if !mayType { team.note("This waits on your Mac: Gremlets isn't allowed to type into Claude yet. Turn it on in System Settings, Privacy & Security, Accessibility.") }
+                else if ClaudeBox.locked { team.note("Your Mac is locked. This goes to \(c.title) as soon as it's unlocked.") }
+            } else { go(o) }
+        } else if c.state == .working, t.count <= 2000 { leave() } else { paste(t, c) }
+        return true
+    }
+    /// Without permission to type: the chat opens with your words ready to paste.
+    private func paste(_ t: String, _ c: AgentChat) {
+        NSPasteboard.general.clearContents(); NSPasteboard.general.setString(t, forType: .string)
+        open(c); say("Your words are copied and the chat is open. Press ⌘V, then Return.")
+    }
+    /// Sends one now.
+    func go(_ o: Outgoing) {
+        guard typing == nil, let i = outbox.firstIndex(where: { $0.id == o.id }) else { return }
+        guard ClaudeBox.allowed else { if let c = chats.first(where: { $0.id == o.chat }) { outbox.remove(at: i); paste(o.text, c) }; return }
+        typing = o.id; outbox[i].held = nil
+        claude.send(o.text, to: o.chat) { [weak self] r in
+            guard let self else { return }
+            self.typing = nil
+            switch r {
+            case .sent: self.outbox.removeAll { $0.id == o.id }; self.say("Sent. It's in the chat in Claude too."); self.tick(force: true)
+            case .held(let why):
+                if let i = self.outbox.firstIndex(where: { $0.id == o.id }) { self.outbox[i].held = why }
+                self.say(why)
+            }
+        }
+    }
+    /// Only looks for the chat's text box, for checking: nothing is typed.
+    func look(_ chat: String) {
+        guard typing == nil, ClaudeBox.allowed else { return }
+        typing = "look"
+        claude.send("", to: chat, look: true) { [weak self] r in self?.typing = nil; if case .held(let why) = r { self?.say(why); try? why.write(to: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Application Support/Gremlets/Agents/claude-look.txt"), atomically: true, encoding: .utf8) } }
+    }
+    /// What came while the Mac was locked or you were typing goes once neither is true. Something that didn't work waits for you.
+    private func pump() {
+        if isOpen, mayType != ClaudeBox.allowed { mayType = ClaudeBox.allowed }
+        guard typing == nil, let o = outbox.first(where: { $0.held == nil }), ClaudeBox.allowed, !ClaudeBox.locked, ClaudeBox.quiet > 3 else { return }
+        go(o)
+    }
+    private func bringAnswers() {
+        for (id, at) in expecting {
+            guard let c = chats.first(where: { $0.id == id }), c.state != .working, c.lastActive > at, !outbox.contains(where: { $0.chat == id }) else { continue }
+            feed.queue.async { [feed] in
+                guard let t = ChatDelivery.answer(in: feed.peek(c.conversation).entries, since: at) else { return }
+                DispatchQueue.main.async { if self.expecting[id] == at { self.expecting[id] = nil; self.team.answered(chat: id, t) } }
+            }
+        }
     }
     /// The chats your main chat can hand something to: not Codex's (nothing can write to those) or cleaned-up ones.
     private var reachable: [AgentChat] { AgentBoard.list(chats, book: book, filter: .all).filter { $0.source != .here && $0.source != .codex && !$0.gone } }
-    private func reach(_ title: String, _ text: String) -> TeamModel.Reached? {
+    private func reach(_ title: String, _ text: String) -> String? {
         let t = title.trimmingCharacters(in: CharacterSet(charactersIn: " \"“”")).lowercased()
-        return reachable.first { $0.title.lowercased() == t }.flatMap { reach($0, text) }
+        return reachable.first { $0.title.lowercased() == t }.flatMap { reach($0, text, away: true) }
     }
-    private func reach(_ c: AgentChat, _ text: String) -> TeamModel.Reached? {
-        if c.state == .working { desk.leave(text, for: c.conversation); return .left(chat: c.id) }
-        return join(c).map { .joined($0) }
+    private func reach(_ c: AgentChat, _ text: String, away: Bool) -> String? {
+        expecting[c.id] = Date().timeIntervalSince1970
+        return deliver(text, to: c, away: away) ? c.id : nil
     }
-    /// A chat from the Claude app or Terminal joins the team, knowing everything it knew there.
-    private func join(_ c: AgentChat) -> String? {
-        if let x = team.team.mates.first(where: { $0.from == c.id }) { return x.id }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        guard let id = hire(folder: FileManager.default.fileExists(atPath: c.folder) ? c.folder : home, name: AgentBoard.short(c.title), keeper: book.keepers[c.id], { $0.trust = team.team.newTrust ?? .ask; $0.from = c.id }) else { return nil }
-        let old = (selected == c.id ? peek?.entries ?? [] : []).filter { $0.role != .tool }.suffix(30).map { e in TeamModel.Line(who: e.role == .you ? .you : .agent, text: e.text, at: e.at ?? c.lastActive) }
-        team.seed(id, old + [.init(who: .note, text: "Carrying on here. The original chat stays as it was.")])
-        team.change { $0[id]?.conversation = c.conversation; $0[id]?.workFolder = c.folder; $0[id]?.branchOff = true }
-        change { $0.seen[c.id] = Date().timeIntervalSince1970 }
-        return id
-    }
+    /// The real chat an old copy was made from.
+    func original(_ mate: String) -> AgentChat? { team.team.old?.first { $0.id == mate }?.from.flatMap { id in chats.first { $0.id == id } } }
 
     // MARK: The team
 
@@ -356,8 +430,8 @@ final class AgentsModel: ObservableObject {
         // The longest name that fits wins, whoever has it.
         guard let (id, what) = Team.called(t, team.team.callable.map { ($0.0, "m" + $0.1) } + l.map { ($0.name, "p" + $0.folder!) } + open.map { ($0.title, "c" + $0.id) }), !id.hasPrefix("m") else { team.tellLead(t); return }
         if id.hasPrefix("p") { if let x = join(String(id.dropFirst())) { team.tell(x, what, wrote: t) }; return }
-        guard let c = open.first(where: { "c" + $0.id == id }), let r = reach(c, what) else { return }
-        switch r { case .joined(let x): team.tell(x, what, wrote: t); case .left(let c): team.left(what, chat: c, wrote: t) }
+        guard let c = open.first(where: { "c" + $0.id == id }), let r = reach(c, what, away: away) else { return }
+        team.left(what, chat: r, wrote: t)
     }
     /// Puts "@name " in the main chat's box, with the cursor after it.
     func address(_ name: String) {

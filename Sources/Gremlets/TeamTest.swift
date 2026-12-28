@@ -35,7 +35,9 @@ func teamTest(_ m: AgentsModel, _ op: String, _ q: [String: String]) -> String {
     case "timer": let c = Calendar.current.dateComponents([.hour, .minute], from: Date()); t.change { $0.timers.append(TeamTimer(mate: id, text: text, hour: c.hour!, minute: c.minute!, days: [], at: Date().timeIntervalSince1970 - 120)) }
     case "fresh": t.startFresh(id)
     case "go": t.letGo(id)
-    case "bring": if let c = m.chats.first(where: { $0.id == q["chat"] }) { m.bringIn(c, saying: text) }
+    case "bring": if let c = m.chats.first(where: { $0.id == q["chat"] }) { m.deliver(text, to: c, away: q["away"] != nil) }
+    case "again-out": if let o = m.outbox.first { m.go(o) }
+    case "clear-out": m.outbox.forEach(m.takeBack)
     case "read": if let l = t.talk(id).last { t.readAloud(l) }
     case "terminal": m.newAgent(prompt: text); m.draft?.folder = q["folder"] ?? "/"; m.draft?.terminal = true; m.draft?.ownCopy = q["copy"] != nil; m.start()
     case "about": t.change { $0.about = text }
@@ -44,6 +46,6 @@ func teamTest(_ m: AgentsModel, _ op: String, _ q: [String: String]) -> String {
     func j<T: Encodable>(_ v: T) -> String { (try? JSONEncoder().encode(v)).map { String(decoding: $0, as: UTF8.self) } ?? "null" }
     let st = t.status.map { k, s in "\(j(k)):{\"busy\":\(s.busy),\"typing\":\(j(s.typing)),\"doing\":\(j(s.doing)),\"key\":\(s.key),\"subs\":\(j(s.subs.map { [$0.what, $0.back ? "back" : "out"] })),\"asks\":\(j(s.asks.map { [$0.tool, $0.title, $0.detail ?? ""] + $0.questions.flatMap(\.options) }))}" }
     let board = t.team.mates.map { x in "\(j(x.name)):[\(j(x.id)),\(j(m.chat(mate: x.id).map { "\($0.state)" } ?? "")),\(j(m.book.keepers[x.chatID] ?? ""))]" }
-    return "{\"reading\":\(t.reading != nil),\"team\":\(j(t.team)),\"status\":{\(st.joined(separator: ","))},\"board\":{\(board.joined(separator: ","))},\"lines\":\(j(t.talk(id))),\"copies\":\(j((m.copies ?? []).map { [$0.project, $0.path, "\($0.changed)", "\($0.extra)"] })),\"running\":\(j((m.running ?? []).map { [$0.title, $0.place] })),\"others\":\(j(m.chats.filter { $0.source != .here && !$0.subs.isEmpty }.map { [$0.title] + $0.subs.map { $0.what + ($0.back ? " back" : " out") } })),\"left\":\(j(m.chats.filter { !m.left($0).isEmpty }.map(\.title))),\"needs\":\(m.count(.state(.needsYou)))}"
+    return "{\"outbox\":\(j(m.outbox)),\"pinned\":\(j(Array(m.book.pinned))),\"listed\":\(j(m.chats.map { [$0.id, $0.title, "\($0.source)", "\($0.state)"] })),\"may\":\(m.mayType),\"toast\":\(j(m.toast)),\"reading\":\(t.reading != nil),\"team\":\(j(t.team)),\"status\":{\(st.joined(separator: ","))},\"board\":{\(board.joined(separator: ","))},\"lines\":\(j(t.talk(id))),\"copies\":\(j((m.copies ?? []).map { [$0.project, $0.path, "\($0.changed)", "\($0.extra)"] })),\"running\":\(j((m.running ?? []).map { [$0.title, $0.place] })),\"others\":\(j(m.chats.filter { $0.source != .here && !$0.subs.isEmpty }.map { [$0.title] + $0.subs.map { $0.what + ($0.back ? " back" : " out") } })),\"left\":\(j(m.chats.filter { !m.left($0).isEmpty }.map(\.title))),\"needs\":\(m.count(.state(.needsYou)))}"
 }
 #endif

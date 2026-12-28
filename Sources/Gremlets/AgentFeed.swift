@@ -229,7 +229,9 @@ final class AgentFeed {
             for size in [600_000, 6_000_000] as [UInt64] {
                 try? h.seek(toOffset: end > size ? end - size : 0)
                 let t = DeskTranscript.parse((try? h.readToEnd()) ?? Data(), session: id, project: "", now: 0).transcript
-                if t.entries.contains(where: { $0.role != .tool }) || end <= size { return Peek(entries: Array(t.entries.suffix(60)), files: t.files) }
+                // (A chat waking up writes a lot that isn't talk, so look further back until there's some of each.)
+                let said = t.entries.filter { $0.role != .tool }
+                if (said.count >= 6 && said.contains { $0.role == .you }) || end <= size || (size > 1_000_000 && !said.isEmpty) { return Peek(entries: Array(t.entries.suffix(60)), files: t.files) }
             }
         }
         guard let d = try? Data(contentsOf: words(id)) else { return Peek() }

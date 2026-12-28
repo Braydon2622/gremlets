@@ -108,9 +108,9 @@ final class BoardLink {
         var latest: [String: String] = [:]
         for l in talk { if let f = l.from { latest[f] = l.id }; for g in l.given ?? [] { latest[g.chat ?? g.mate] = l.id } }
         n.said = talk.map { l in
-            let from = l.from.flatMap { id in team.team[id] }
+            let from = l.from.flatMap { id in team.team[id] }, there = l.from.flatMap { id in from == nil ? model.original(id) ?? model.chats.first { $0.id == id } : nil }
             return .init(id: l.id, who: l.who == .you ? .you : l.who == .note ? .note : .agent, text: BoardNote.clip(l.text), at: l.at,
-                         from: l.from.map { _ in from?.name ?? "Someone who left" }, about: l.from.flatMap(about), face: l.from.flatMap { face(model.chat(mate: $0)) },
+                         from: l.from.map { _ in from?.name ?? there?.title ?? "Someone who left" }, about: l.from.flatMap(about), face: l.from.flatMap { face(model.chat(mate: $0) ?? there) },
                          given: l.given?.map { g in
                              let c = g.chat.map { id in model.chats.first { $0.id == id } } ?? model.chat(mate: g.mate), now = latest[g.chat ?? g.mate] == l.id
                              return .init(name: g.chat == nil ? team.team[g.mate]?.name ?? "Someone who left" : c?.title ?? "A chat that's gone", about: g.chat == nil ? about(g.mate) : nil, face: face(c), text: BoardNote.clip(g.text, 600),
